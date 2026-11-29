@@ -3054,10 +3054,1024 @@ Adds `solveBC` (bisection solver, 0.05–1.5 G1/G7) and the BC Truing card (Tool
 
 ---
 
-## Sprint 25 — ADR 011 E2E & BC Truing Validation
+## Sprint 25 — Post-ADR 011 Follow-Through & Analysis Tools
+
+**Sprint goal:** Shooters using the standard drag engine get a BC truing tool that works correctly in G7 mode, the physics changes are documented, and a regression net guards future engine changes. The new realistic drag physics unlocks higher-value analysis tools (effective range, range cards, FRHP) that were not worth building before.
+
+Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds G7 E2E after S25-2) → S25-9, S25-11 → S25-4, S25-6, S25-8, S25-12 in parallel → S25-3 and S25-7 after architect passes → S25-10, S25-14 after architect passes.
 
 ---
 
-### S25-1 — E2E smoke tests for ADR 011 drag engine and BC truing ✅ Done (PR #229)
+### S25-1 — E2E smoke tests for ADR 011 drag engine and BC truing tool · FE · Size S [Must Have] ✅ Done (PR #229)
 
-Adds four Puppeteer smoke tests to `tests/e2e/app.e2e.test.js` validating the ADR 011 drag engine and BC truing workflow: G1 drop at 500 m in expected range; G7 vs G1 drop diverges ≥ 2% at 1000 m (1.7% at 500 m is below threshold); BC truing solves a numeric G1 BC and Apply saves a `(trued-BC)` custom bullet; `#physicsNotice` is hidden on a clean first visit and `bv_physicsNotice='adr011'` is written to localStorage (proving init code ran). 25/25 E2E tests pass against `dist/`.
+**As a** developer maintaining the physics engine, **I want** Puppeteer smoke tests that verify the standard drag formula produces physically plausible drop and that BC truing resolves to a numeric result, **so that** a silent regression in the drag constants, the solver, or the BC truing wire-up is caught in CI before it reaches users.
+
+**Acceptance criteria:**
+- After a G1 simulation with the default `.308 Win 168gr` bullet at 500 m range and 100 m zero, the stat card or data table shows a drop between 150 cm and 450 cm below line of sight — ruling out the near-vacuum values the old engine produced.
+- Switching the drag model selector to G7 and re-computing produces a drop value that differs from the G1 result by at least 2% — confirming the G7 Cd table is active.
+- Opening the Tools tab, entering range 500 and an observed drop within the plausible envelope for the default bullet, clicking SOLVE BC, and waiting for the result shows a numeric G1 BC value with no error text in `#bcTruingError`.
+- Clicking APPLY after a successful BC solve saves a custom bullet whose name ends in `(trued-BC)` and that bullet appears in the bullet list.
+- Loading the app with clean `localStorage` (no `bv_physicsNotice` key) on a session that has never had any `(trued)` bullets does not display the re-truing notice.
+
+**Dependencies:** none. G7 BC truing E2E test held until S25-2 merges.
+
+---
+
+### S25-2 — Fix BC truing to bisect over the active drag model's BC field · FE · Size S [Must Have] ✓ Done (PR #226)
+
+**As a** shooter using G7 drag mode for catalog ammunition, **I want** BC truing to find a G7 ballistic coefficient that reproduces my observed drop, **so that** I can apply a trued G7 BC to my custom bullet rather than receiving a "Cannot converge" error.
+
+**Bug:** `solveBC()` in `app/tools.js` always bisects over `ballisticCoefficient` (G1 field) regardless of `dragModel`. When `dragModel === 'G7'`, the engine reads `ballisticCoefficientG7` from the bullet and ignores the bisected G1 value → every trial produces the same drop → `fLo ≈ fHi` → returns `null`. G5 mode has the same structural problem. Existing Jest tests use a synthetic simulate keyed on `ballisticCoefficient` and do not catch the bug.
+
+**Acceptance criteria:**
+- `solveBC()` determines the BC field to bisect over from `req.dragModel`: `'G7' → ballisticCoefficientG7`, `'G5' → ballisticCoefficientG5`, otherwise `ballisticCoefficient`. Each simulation trial passes `{ ...base, [bcField]: bc }`.
+- A Jest test with a synthetic simulate that reads `b.ballisticCoefficientG7` converges to a known G7 BC within 1% when `dragModel === 'G7'`. An equivalent G5 test also passes.
+- The result display shows label `'G5'` when `dragModel === 'G5'` and the solved BC is non-null.
+- `truedBcBulletFields()` and the `saveTrued` callback write the solved BC to the correct field (`ballisticCoefficientG7` or `ballisticCoefficientG5` as appropriate).
+- `npm test` passes at 100/100/100/100.
+
+**Notes for architect:** `saveTrued` callback in `app/ballistics.js` currently passes `(baseBullet, bc, useG7: boolean)`. Confirm the right change to `(baseBullet, bc, dragModel: string)` and count call sites before the builder starts.
+
+---
+
+### S25-3 — Catalog G5 BCs for all 37 rounds · FE · Size S [Should Have] ⚠️ Needs architect pass
+
+**As a** shooter comparing VLD boat-tail bullets using the G5 drag model, **I want** every catalog round to carry a G5 BC, **so that** selecting G5 drag actually uses the G5 Cd table rather than silently falling back to G1 for every built-in round.
+
+**Acceptance criteria:**
+- Every one of the 37 rounds in `app/data/bullets.yaml` carries a numeric `ballisticCoefficientG5` field, positive and less than the round's G1 `ballisticCoefficient`.
+- `catalog-projection.cjs` includes `ballisticCoefficientG5`; `virtual:bullet-catalog` emits the field for all 37 rounds.
+- A Jest test iterating all 37 rounds confirms type, positivity, and that it is less than the G1 BC.
+- Selecting G5 drag for a catalog round produces `result.dragModel === 'G5'` (not G1 fallback); the model pill shows "MODEL: G5".
+- `npm test` passes at 100/100/100/100 and `spa1-golden.json` passes unchanged.
+
+**Notes for architect:** Key decision before builder starts — G5 BCs are rarely published directly by manufacturers. Options: (a) derive from G7 BC via established G5-to-G7 form-factor ratio (~1.20–1.25× for boattail spitzers); (b) source from JBM/py-ballisticcalc published tables; (c) block G5 for catalog bullets with a clear fallback indicator until authoritative data exists. Wrong G5 BCs harm shooters. Document derivation method in a contract or `bullets.yaml` comment before the builder starts.
+
+**Dependencies:** S25-2 (so the truing tool correctly uses G5 BCs once they exist).
+
+---
+
+### S25-4 — Per-bullet supersonic limit annotations in multi-bullet compare mode · FE · Size XS [Should Have]
+
+**As a** shooter comparing two bullets with different transonic thresholds, **I want** each bullet's supersonic limit annotated on the drop and velocity charts, **so that** I can see at a glance which comparison round is still supersonic at my intended engagement distance.
+
+**Acceptance criteria:**
+- When two or more bullets have different `supersonicLimitMeters` (within 5 m = same, draw one line), the drop and velocity charts show one vertical annotation line per bullet in that bullet's series color labeled "Trans. N m".
+- Annotation labels stagger vertically when limits are within 20 m of each other to avoid overlap.
+- When only one bullet is simulated, the existing single "SUPERSONIC ←" annotation behavior is preserved.
+- `npm test` passes at 100/100/100/100.
+
+**Notes:** `sonicAnn` and `dropAnns` in `app/charts.js` currently read only `results[0]`; this story iterates `results`.
+
+---
+
+### S25-5 — CHANGELOG update for Sprints 23–24 · DX · Size XS [Must Have] (`.md`-only — no devsecops)
+
+**As a** developer or deployer checking what physics version is running in production, **I want** the `[Unreleased]` section of `CHANGELOG.md` to document every engine change since v3.0.0, **so that** I know all trajectory values changed when the standard drag formula was introduced.
+
+**Acceptance criteria:**
+- `[Unreleased]` gains an `### Added` block covering: temperature-aligned sound speed (S24-1, PR #216); transonic/subsonic Mach markers (S23-2, PR #212); MV truing tool (S23-4, PR #214); scope click values and share URL (S23-3/S24-2, PRs #213/#217); standard drag formula with BRL G1/G5/G7 Cd tables (ADR 011/S24-4, PRs #220/#221); G5 BC model selection; BC truing tool (S24-4b, PR #219); MV temperature sensitivity (S23-1, PR #211).
+- `[Unreleased]` gains a `### Changed` block noting all previously computed trajectory values changed when the standard drag formula replaced the near-vacuum approximation; previously trued MV and BC custom bullets may need re-truing.
+- `grep -c 'standard drag\|ADR 011\|BC truing' CHANGELOG.md` returns at least 2.
+- `npx markdownlint CHANGELOG.md --config '{"MD013": false}'` exits 0.
+
+---
+
+### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have]
+
+**As a** long-range shooter whose field wind speed differs from my modeled wind speed, **I want** the DOPE card to show a "hold per 10 mph" (or per 10 kph) column, **so that** I can quickly scale my windage correction to any observed wind speed without mental arithmetic.
+
+**Acceptance criteria:**
+- DOPE table shows "Hold/10 MPH" (metric: "Hold/10 KPH") column immediately after the Wind MRAD column: `windDriftMOA ÷ (windSpeedInChosenUnits / 10)`, one decimal place.
+- When simulated wind speed is zero the entire column (including header) is omitted from the table, COPY TEXT output, and printed card.
+- Column is included in COPY TEXT and `@media print` layout.
+- Column respects Metric / Imperial unit toggle.
+- `npm test` passes at 100/100/100/100 including tests for the column value at a known wind speed and for absence when wind speed is zero.
+
+---
+
+### S25-7 — Multi-bullet sweep comparison · FE · Size M [Should Have] ⚠️ Needs architect pass
+
+**As a** shooter comparing two or three loads, **I want** to sweep wind or altitude across all selected bullets simultaneously, **so that** I can see how each load performs across the sweep range without running sweep manually per bullet.
+
+**Acceptance criteria:**
+- When two or more bullets are selected and sweep mode is active, each bullet appears as a distinct series on the sweep drop, drift, and velocity charts (not just the first bullet as today).
+- Each bullet's sweep series uses the same color as that bullet's main trajectory chart series.
+- Sweep runs all bullets in parallel using the existing worker pool; `AbortSignal` cancellation applies to all in-flight requests.
+- Partial results render as individual workers resolve (no "all or nothing" wait).
+- Single-bullet behavior is unchanged.
+
+**Notes for architect:** `buildSweepRequests` in `app/sweep.js` accepts a single `bulletId`. The extension loops over `ctx.bullets` and merges resulting `sweepResultsList` arrays into the chart renderer. The chart renderer (`renderSweepCharts`) needs a new multi-series variant or a legend scheme that separates bullet identity from sweep-step identity — architect must decide the data shape before the builder starts.
+
+---
+
+### S25-8 — Terminal / effective range calculator · Full · Size M [Should Have]
+
+**As a** hunter, **I want** to see the exact range at which my load drops below the minimum ethical kinetic energy for my target game, **so that** I can make an ethical shot-distance decision from real physics rather than a rule-of-thumb chart.
+
+**Acceptance criteria:**
+- Tools tab gains an "Effective Range" card with an energy-threshold input (100–5000 ft-lbf, default 1500) and a game preset selector: Small Game (500), Deer (1500), Elk (2500), Large Bear (3000 ft-lbf). Selecting a preset populates the input; editing the input deselects the preset.
+- Card shows the range (yards or meters per unit toggle) at which KE crosses the threshold, linearly interpolated; if KE never drops below the threshold within `maxRange`, displays "> maxRange".
+- When multiple bullets are selected, each bullet's effective range is shown in a compact per-row table (bullet name | range | energy at that range).
+- Result updates live on every simulation rerun; no separate "Calculate" button.
+- `npm test` passes at 100/100/100/100.
+
+**Notes:** `energyJoules` is already in the packed `Float64Array` (POINT_STRIDE slot [3]). No new physics needed.
+
+---
+
+### S25-9 — Profile file backup and restore · FE · Size M [Must Have]
+
+**As a** shooter who moves to a new device, **I want** to export all saved profiles to a JSON file and import them on the new device, **so that** I do not have to re-enter every rifle profile manually.
+
+**Acceptance criteria:**
+- Profiles panel gains an "Export" button that downloads all saved profiles as `ballistics-profiles-YYYY-MM-DD.json` — a JSON array where every element passes `isValidProfile()`.
+- An "Import" button opens a file picker restricted to `.json`; valid profiles are merged into existing storage. Name collisions (case-insensitive) prompt a "Replace existing?" confirmation before overwriting.
+- Profiles that fail `isValidProfile()` are silently skipped; a summary toast shows "Imported N of M profiles".
+- Import respects `MAX_PROFILES=20` limit; user is told how many were skipped and why if the merge would exceed it.
+- `npm test` passes at 100/100/100/100.
+
+**Notes for architect:** Confirm whether the name-collision confirmation is a modal or an inline confirmation row in the profiles list, and document that decision in a contract update before the builder starts.
+
+---
+
+### S25-10 — Share URL custom bullet embedding · FE · Size L [Should Have] ⚠️ Needs architect pass
+
+**As a** shooter who creates a custom load, **I want** to share a link that opens the exact configuration on a recipient's device, **so that** the recipient does not need to have the same custom bullet saved locally.
+
+**Acceptance criteria:**
+- When the share URL is generated and one or more selected bullets is a custom bullet, each is compact-encoded into the URL as one `cb=` query parameter per bullet.
+- A share URL containing up to three custom bullets remains within 2048 characters total.
+- On load, `cb=` parameters are decoded, validated, and injected into the in-memory bullet registry before the first simulation runs; they are NOT written to `localStorage` automatically.
+- Bullets injected from a share URL display a "shared" badge in the bullet selector. A one-click "Save" action persists the bullet to `localStorage`.
+- Malformed, oversized (> 512 chars per param), or schema-invalid `cb=` values are silently dropped; the app loads remaining state correctly.
+
+**Notes for architect:** Key decisions before builder starts: (1) encoding format (compact abbreviations vs. Base64 JSON vs. bespoke binary); (2) which fields are required vs. optional; (3) injection whitelist for field names to prevent prototype-pollution during `JSON.parse`; (4) whether `cb=` params should be excluded from the existing `OWNED_KEYS` deduplication in `url-state.js`. The 2048-char URL budget is the binding constraint and must be verified against the encoding scheme before the builder starts.
+
+---
+
+### S25-11 — Atmospheric condition presets · FE · Size S [Must Have]
+
+**As a** shooter adjusting for a known location or weather condition, **I want** to populate altitude, temperature, and pressure in one click, **so that** I do not have to look up and enter three numbers manually.
+
+**Acceptance criteria:**
+- Atmospheric inputs section gains a "Presets" dropdown with at least five entries: ISA Sea Level (15 °C, 1013.25 hPa, 0 m), Denver (1 °C, 843 hPa, 1609 m), Cold Morning (−10 °C, 1013 hPa, 0 m), Hot Desert (40 °C, 980 hPa, 300 m), Mile High + Hot (30 °C, 843 hPa, 1609 m).
+- Selecting a preset populates altitude, temperature, and `pressureHpa`; `humidityPercent` is not changed.
+- After any manual edit to any atmospheric field, the active-preset indicator clears.
+- Preset selection is NOT included in profiles or share URLs.
+- Preset definitions live in a single exported constant in a new `app/presets.js` module so future presets require no UI changes.
+
+---
+
+### S25-12 — Printable step-interval range card · FE · Size M [Should Have]
+
+**As a** shooter heading to the range, **I want** to print a clean single-page data card at every step interval, **so that** I have drop, drift, and energy without manually entering individual distances in the DOPE tool.
+
+**Acceptance criteria:**
+- A "Range Card" section (distinct from the custom-distance DOPE card) renders a table from 0 to `maxRange` at the current `step` interval showing: range (yd or m), drop (MOA and in/cm), wind drift (MOA and in/cm at current wind input), velocity (fps or m/s), energy (ft-lbf or J).
+- If multiple bullets are selected, each bullet is a separate section with its name as a heading row; a single "Print" action covers all sections.
+- Clicking "Print" triggers `window.print()`. An `@media print` rule hides all UI chrome outside the range card container.
+- Table updates live when any simulation parameter changes; no separate "Generate" button.
+- Accessible: `<th scope="col">` headers, keyboard-focusable print button, respects unit toggle.
+
+**Notes for architect:** Trajectory data is already in the packed `Float64Array` (slots: [0] rangeMeters, [1] dropCm, [2] velocityMps, [3] energyJoules, [4] windDriftCm). Architect should decide whether range card rendering lives in `table.js` as a new export or in a new `range-card.js` module.
+
+---
+
+### S25-13 — Drag curve (Cd vs Mach) preview for custom bullets · FE · Size M [Could Have]
+
+**As an** advanced user importing a custom drag CSV, **I want** to see a preview of my Cd values before saving, **so that** I can catch data entry errors that would otherwise silently produce wrong trajectories.
+
+**Acceptance criteria:**
+- After a custom drag CSV is successfully parsed (before it is saved), a "Cd curve preview" chart appears showing the user's data points as Cd (y-axis) vs Mach (x-axis) using the existing Chart.js instance.
+- A dashed reference overlay shows the standard G1 Cd curve. A three-way toggle (G1/G5/G7) switches the reference overlay; defaults to G1.
+- Data points where Cd < 0.1 or Cd > 1.5 are rendered in red with a hover tooltip "Unusual value — verify source data."
+- The same preview chart is accessible from the custom bullet detail/edit view for bullets that already have a saved drag table.
+- The preview renders immediately from the parsed CSV data alone (no full simulation run required).
+
+**Notes for architect:** The compiled G1/G5/G7 `Float64Array` drag tables already exist in `engine.ts`. A read-only accessor returning `{mach, cd}[]` pairs needs to be exposed — decide whether to export a thin function from `engine.ts` or add a new `app/drag-tables.js` re-export module so the frontend can consume the table data without importing from the TypeScript physics module.
+
+---
+
+### S25-14 — First-round hit probability (FRHP) card · Full · Size L [Could Have] ⚠️ Needs architect pass
+
+**As a** precision shooter, **I want** to enter my system's expected dispersion and a target size to see at what range my first-round hit probability drops below 95%, **so that** I can derive a true effective-range verdict from real physics rather than a rule-of-thumb chart.
+
+**Acceptance criteria:**
+- Tools tab gains an "FRHP" card with two inputs: target diameter (1–100 in or 2.5–250 cm per unit toggle, default 10 in / 25 cm) and system dispersion (0.1–10 MOA, default 1.0 MOA). Both validate inline.
+- Card shows FRHP % at the current zero range and at each step-interval range to `maxRange`; the 95% and 50% crossover ranges are highlighted or labeled.
+- FRHP is computed on the main thread synchronously: `P = erf(r_target / (√2 × σ_linear))` where `σ_linear = range_m × tan(dispersion_moa × π / (60 × 180))` and `r_target` is half target diameter in meters.
+- When multiple bullets are selected, each bullet's 95% crossover range is shown as a single comparison row; the full per-range table shows only the first selected bullet.
+- Card updates live on every simulation rerun and whenever either input changes.
+
+**Notes for architect:** Key decisions before builder starts: (1) UX treatment of the per-range table vs. sparkline on mobile viewports; (2) whether the circular Gaussian assumption is called out explicitly in a tooltip; (3) whether to use a native JS Horner-series `erf` approximation (error < 1.5×10⁻⁷) — the codebase currently has no `erf` implementation. Architect must provide the formula constant derivation and the `erf` approximation in a contract so both the builder and test author use the same reference.
+
+---
+
+## Sprint 26 — App Experience Optimization
+
+**Sprint Goal:** Eliminate mobile, layout, light-theme, keyboard-accessibility, and daily workflow friction across the SPA so desktop and field-mobile shooters get scrollable panels at every viewport, legible charts in both themes, actionable hover/tap holdovers, organized parameters, frictionless DOPE/truing tools, and clear visual feedback — while preserving 100/100/100/100 Jest coverage, `knip` cleanliness, and strict CSP compliance.
+
+**Measured post-Sprint-24 UX & layout baseline (`main` @ `596df07`):**
+- **Viewport clipping & mobile controls (`app/ballistics.css`):** `.main` (`lines 637–643`) sets `overflow: hidden` inside `height: calc(100dvh - 70px)`, while `.tools-panel` (`lines 1218–1222`) lacks `flex: 1; min-height: 0; overflow-y: auto` — clipping lower cards among the 7 Tools cards with no scrollbar. At `@media (max-width: 500px)` (`line 948`), `.header-status { display: none }` hides `#unitToggle` (Metric/Imperial), `#themeToggle` (Light/Dark for outdoor glare), and `#modelStatus` on phones. `.sidebar-tools` (`lines 276–283`) uses `position: sticky; bottom: 0` without bounded height/scroll, causing `#customBulletForm` (~420 px tall) to cover the sidebar and clip fields on shorter viewports. At `≤ 900px`, the slide-up `.sidebar` sheet (`lines 885–900`) covers `#paramsToggle` and provides neither an in-drawer Close/Done button, `Escape`-to-close, `aria-expanded`, nor focus restoration.
+- **Light-theme chart legibility & Range Readout (`app/charts.js`, `app/prefs.js`):** `buildChartConfig()` (`lines 536–586`), `adjustChart` (`lines 955–958`), and `crosshairPlugin` (`line 134`) hardcode dark-theme palette values (`legend.labels.color: '#c8dde8'` → **1.36:1** contrast on `#ffffff` light panels; ticks/titles `#3a5060`; grid `rgba(30,48,64,0.6)`), and `_applyChartTheme()` (`lines 709–724`) updates only tooltips. `initThemeToggle()` (`app/prefs.js:306`) ignores `prefers-color-scheme: light` when `bv_theme` is unset. `#rangeReadout` (`app/index.html:368–386`, `app/charts.js:182–256`) omits MOA/MRAD elevation holdovers, appends unlabelled `<td>` cells (`spinCell`, `corCell`) without matching `<th>` headers when Spin Drift or Coriolis are active, and `_attachTouchForwarder()` (`line 145`) forwards `touchmove` but not single-tap `touchstart`.
+- **Keyboard semantics, navigation & visual feedback (`app/index.html`, `app/ballistics.js`, `app/prefs.js`):** `.tabs` (`app/index.html:336–340`) uses non-focusable `<div>`s with no `role="tablist"`/`tab`/`tabpanel` or arrow-key support, and active tab state is lost on reload. `.export-dropdown` (`lines 318–325`) lacks `type="button"`, `aria-expanded`, `Escape` close, close-on-selection, and empty-state `disabled`, while `#exportCsvBtn` (`line 388`) exports a legacy 5-column `Drop (m)` CSV (`exportTrajectoryCSV`) inconsistent with the sidebar's 10-column unit-aware `exportCSV`. Since `UX-11` removed `#runBtn`, in-flight worker simulations and initial Chart.js chunk loads show zero visual busy indicator, and `showToast()` (`app/prefs.js:152–163`) uses untracked `setTimeout`s that truncate rapid consecutive toasts.
+- **Sidebar & Tools ergonomics (`app/index.html`, `app/tools.js`, `app/custom-bullets.js`):** `.params` (`lines 91–194`) flattens 17 inputs without grouping, a Reset button, `<label for>` on 8 controls, or keyboard/touch-accessible `ℹ` tooltips. `#customBulletForm` forces Imperial-only (`gr`, `in`, `fps`) entry with no "Copy from round…" starter. `#dopeCard` (`app/tools.js:173–237`) has no way to remove/reset distances, does not convert distances on unit toggle, and gives no toast on `COPY TEXT`. `#bcCalcCard` uses negative drop (`-45.0`) adjacent to positive-drop MV/BC Truing cards (`45.0`), requires manual re-entry of active round/atmosphere specs, and MOA/MRAD + Unit Converter require manual button clicks instead of reactive updates.
+
+**Merge & execution order:**
+- **Wave 1 — Core Layout, Mobile & Visual Polish (`[Must Have]`):** `S26-1` (Tools scroll, `≤500px` header controls, sticky custom-bullet form overflow) → `S26-2` (mobile drawer close/Escape/ARIA/focus) & `S26-3` (light/dark Chart.js theme fidelity + `prefers-color-scheme`) & `S26-4` (Range Readout MOA/MRAD, header parity & tap-to-inspect) in parallel.
+- **Wave 2 — Accessibility, Navigation & Feedback (`[Must Have]`):** `S26-5` (ARIA `tablist` + URL tab state + Export menu keyboard UX & unified CSV) → `S26-6` (non-blocking compute indicator & race-free `showToast`).
+- **Wave 3 — Sidebar & Tools Workflow Ergonomics (`[Should Have]`):** `S26-7` (grouped/collapsible parameters, Reset defaults, inline validation & accessible `ℹ` tips), `S26-8` (unit-aware Custom Bullet form + clone starter), `S26-9` (DOPE distance delete/reset/copy toast, BC prefill & drop-sign consistency, live calculators) in parallel.
+- **Wave 4 — Catalog Filtering & E2E UX Gate (`[Could Have]`):** `S26-10` (quick-filter chips & Puppeteer mobile/UX regression suite, stacked after Waves 1–3).
+
+---
+
+### S26-1 — Fix Tools tab scrolling, `≤ 500px` mobile header controls & sticky custom-bullet form overflow · FE · Size S [Must Have]
+
+**As a** shooter on a phone or laptop screen, **I want** every card in the Tools tab, the Metric/Imperial and Light/Dark toggles in the mobile header, and the full Custom Bullet form to remain reachable without clipping, **so that** core app controls never disappear off-screen.
+
+**Work items:**
+1. **`app/ballistics.css` (`.tools-panel`, `lines 1218–1222`):** Update `.tools-panel.active` to `display: flex; flex-direction: column; flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch;` so `#toolsPanel` scrolls independently inside `.main` (`overflow: hidden`), while keeping the `@media print` override (`display: block !important; overflow: visible`) intact.
+2. **`app/ballistics.css` (`@media (max-width: 500px)`, `line 948`):** Remove `.header-status { display: none; }`. Style `.header-status` compactly (`gap: 6px; flex-shrink: 0`) so `#unitToggle` and `#themeToggle` remain visible and tappable on narrow phone viewports (`≤ 500px`), hiding or compacting `.status-pill` only if horizontal space requires.
+3. **`app/ballistics.css` (`.sidebar-tools`, `lines 276–283`):** Bound `.sidebar-tools` when `#customBulletForm` is expanded (e.g., `max-height: min(65dvh, 460px); overflow-y: auto; overscroll-behavior: contain;` or releasing `position: sticky` when `#customBulletForm:not([hidden])`) so all 8 custom-bullet fields, CSV upload, and `SAVE`/`CANCEL` buttons can be scrolled into view on `≤ 900px` desktop heights and inside the `80vh` mobile drawer.
+4. **`tests/css-perf.test.js`:** Add regression assertions verifying `.tools-panel.active` sets `overflow-y: auto`, `@media (max-width: 500px)` does not set `.header-status { display: none }`, and all existing `CLN-4` CSS token/keyframe hygiene checks pass.
+
+**Coverage:** 100% Jest (`tests/css-perf.test.js`).
+
+**Acceptance criteria:**
+- On a `1280×720` or `375×667` viewport, activating `#tab-tools` allows scrolling from `COME-UPS / DOPE` all the way down to `Unit Converter`.
+- At `375×667`, `#unitToggle` and `#themeToggle` are visible (`display !== 'none'`) and functional in `<header>`.
+- Opening `+ ADD CUSTOM BULLET` on a `375×667` or `1280×700` viewport allows scrolling to `#customBulletSaveBtn` and `#customBulletCancelBtn` without clipping.
+- `npm test`, `npm run knip`, and `npm run build` pass at 100/100/100/100.
+
+**Dependencies:** None.
+
+---
+
+### S26-2 — Mobile parameter drawer ergonomics: close button, `Escape` key, ARIA state & focus management · FE · Size S [Must Have]
+
+**As a** mobile shooter adjusting parameters in the slide-up drawer (`≤ 900px`), **I want** an explicit Done/Close button inside the drawer, `Escape` key dismissal, and proper screen-reader/focus state, **so that** I do not have to hunt for the small backdrop strip above the `80vh` sheet to return to my charts.
+
+**Work items:**
+1. **`app/index.html` & `app/ballistics.css`:**
+   - Add `type="button" aria-controls="sidebar" aria-expanded="false"` to `#paramsToggle` (`line 602`).
+   - Add a compact mobile-only header bar at the top of `#sidebar` (`<div class="sidebar-drawer-header"><span class="sidebar-drawer-title">Setup &amp; Parameters</span><button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Close parameters">✕ DONE</button></div>`), hidden on desktop (`@media (min-width: 901px) { .sidebar-drawer-header { display: none; } }`) and sticky at `top: 0` inside `.sidebar` on `≤ 900px` with `min-height: 44px` touch target on coarse pointers.
+2. **`app/ballistics.js` (`openSidebar` / `closeSidebar` / `init`):**
+   - Sync `aria-expanded="true"` / `"false"` on `#paramsToggle` inside `openSidebar()` and `closeSidebar()`.
+   - When opening the drawer, move focus to `#sidebarCloseBtn`; when closing (via `#sidebarCloseBtn`, `#sidebarBackdrop`, or `Escape`), return focus to `#paramsToggle` if focus was inside `#sidebar`.
+   - Wire `#sidebarCloseBtn` click and a document `keydown` listener (`{ signal }`) that calls `closeSidebar()` on `Escape` whenever `#sidebar.classList.contains('open')`.
+3. **`tests/ballistics.test.js`:** Test `openSidebar()` / `closeSidebar()` `aria-expanded` transitions, `#sidebarCloseBtn` click, `Escape` key dismissal when open (and no-op when closed), and focus restoration to `#paramsToggle`.
+
+**Coverage:** 100% Jest (`tests/ballistics.test.js`).
+
+**Acceptance criteria:**
+- Tapping `#paramsToggle` at `≤ 900px` opens `#sidebar`, sets `aria-expanded="true"`, and reveals `#sidebarCloseBtn` at the top of the sheet.
+- Clicking `#sidebarCloseBtn`, clicking `#sidebarBackdrop`, or pressing `Escape` closes `#sidebar`, sets `aria-expanded="false"`, and restores focus cleanly.
+- Desktop layout (`≥ 901px`) shows no `.sidebar-drawer-header`.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** None (merges cleanly after `S26-1`).
+
+---
+
+### S26-3 — Full light/dark theme fidelity for Chart.js canvases, crosshair & `prefers-color-scheme` · FE · Size S [Must Have]
+
+**As a** shooter using Light Mode outdoors in bright sunlight, **I want** chart legends, axis titles, tick labels, gridlines, and the hover crosshair to render with high-contrast light-theme colors — and for first-time visits to honor my OS color-scheme preference — **so that** charts are legible without manually toggling or squinting at pale `#c8dde8` labels on a white background.
+
+**Work items:**
+1. **`app/charts.js`:**
+   - Add an exported `getChartThemePalette(theme)` helper returning WCAG AA-compliant colors for `'dark'` and `'light'` (`legendColor`, `axisTitleColor`, `tickColor`, `gridColor`, `tooltipBg`, `tooltipBorder`, `tooltipTitle`, `tooltipBody`, `crosshairColor`, `crosshairPinnedColor`, `maxOrdAnnotationColor`).
+   - Read active theme (`document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark'`) inside `buildChartConfig()`, `renderCharts()` (`adjustChart` scales `x`, `yMoa`, `yMrad` and `ORD_COLOR`), `renderSweepCharts()`, and `crosshairPlugin.afterDraw`.
+   - Expand `_applyChartTheme(theme)` (`lines 709–724`) to update `legend.labels.color`, every scale's `title.color`, `ticks.color`, and `grid.color` (preserving `drawOnChartArea: false` on `yMrad`), and tooltip colors across all live `charts` instances before calling `chart.update('none')`.
+2. **`app/prefs.js` (`initThemeToggle` & `applyTheme`, `lines 258–318`):**
+   - When `safeGetItem(THEME_KEY)` is `null`, fall back to `window.matchMedia?.('(prefers-color-scheme: light)')?.matches ? 'light' : 'dark'`.
+   - In `applyTheme(theme)`, update `<meta name="theme-color">` `content` (`#0d1218` / `#00d4ff` for dark vs `#e2e8f0` for light) when present so mobile browser chrome matches the active theme.
+3. **`tests/charts.test.js` & `tests/prefs.test.js`:** Add unit tests verifying light-mode initial chart creation, `_applyChartTheme('light')` / `_applyChartTheme('dark')` updates on legend + scales + `yMrad` grid guard + crosshair color, and `prefers-color-scheme: light` first-visit detection when `bv_theme` is absent.
+
+**Coverage:** 100% Jest (`tests/charts.test.js`, `tests/prefs.test.js`).
+
+**Acceptance criteria:**
+- Toggling `#themeToggle` to Light Mode updates legend labels, axis titles/ticks, gridlines, crosshair, and tooltips on all 5 trajectory charts (and sweep charts when active) to ≥ 4.5:1 text contrast on `#ffffff`.
+- Loading the app in Light Mode from `localStorage` or OS `prefers-color-scheme: light` initializes charts directly with the light palette.
+- `npm test` and `tests/e2e/app.e2e.test.js` (note existing theme-persistence E2E test sets/checks `<html data-theme>` and `bv_theme`) pass at 100/100/100/100.
+
+**Dependencies:** None.
+
+---
+
+### S26-4 — Interactive Range Readout upgrade: MOA/MRAD holdovers, dynamic header parity & mobile tap-to-inspect · FE · Size S [Must Have]
+
+**As a** shooter scrubbing or tapping a trajectory chart, **I want** the Range Readout bar to show elevation MOA/MRAD adjustments alongside drop, keep table headers aligned when Spin Drift or Coriolis are active, and respond to single taps on touchscreens, **so that** I can read exact scope come-ups at any range on desktop or mobile.
+
+**Work items:**
+1. **`app/index.html` (`#rangeReadout`, `lines 368–386`) & `app/charts.js` (`_buildReadoutRow`, `updateReadout`, `lines 157–256`):**
+   - Add `<th>Elev</th>` to `.readout-table thead tr` (after `Drop`) and populate an `elevCell` per row in `updateReadout()` using `computeAdjustments(p.dropCm, p.rangeMeters)` formatted concisely (e.g., `+8.4 MOA / +2.4 MRAD`, `0.0 MOA / 0.0 MRAD` at zero/muzzle).
+   - Add `<th id="readoutSpinHeader" hidden>Spin Drift</th>` and `<th id="readoutCorHeader" hidden>Coriolis</th>` to `.readout-table thead tr`. In `updateReadout()`, toggle `hidden` on both headers based on whether any active result at `dataIndex` has `spinDriftCm > 0` or `coriolisDeflectionCm != null`, ensuring every visible row appends matching `<td>` cells so `thead` and `tbody` column counts are always identical; format cell text as concise signed values (`+3.2 cm`) rather than repeating `"Spin Drift:"` inside `<td>`.
+   - Add `type="button" aria-pressed="false"` to `#readoutPin` and sync `aria-pressed` in `_handleChartClick()`, `toggleReadoutPin()`, and `resetCrosshairState()`.
+2. **`app/charts.js` (`_attachTouchForwarder`, `lines 145–153`):** Forward `touchstart` (when `e.touches.length === 1`) in addition to `touchmove` (`{ passive: true }`) so tapping a point on a mobile canvas immediately updates the crosshair and `#rangeReadout`.
+3. **`tests/charts.test.js`:** Assert `Elev` MOA/MRAD cell output, exact `<th>` vs `<td>` column-count parity across combinations of Spin Drift and Coriolis (including multi-bullet comparisons where only one bullet has spin drift), `#readoutPin` `aria-pressed` state, and `touchstart` forwarding.
+
+**Coverage:** 100% Jest (`tests/charts.test.js`).
+
+**Acceptance criteria:**
+- Hovering or tapping any trajectory chart displays `Elev` (`MOA / MRAD`) for every active round in `#rangeReadout`.
+- `.readout-table` `<thead>` visible `<th>` count always equals each visible `<tbody>` row's `<td>` count whether Spin Drift and Coriolis are off, individually enabled, or both enabled.
+- `#readoutPin` toggles `aria-pressed="true"` / `"false"` accurately when pinning/unpinning via chart click or button click.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** None (pairs cleanly with `S26-3`).
+
+---
+
+### S26-5 — Accessible WAI-ARIA tabs, active-tab URL state, Export menu keyboard UX & unified CSV export · FE · Size S [Must Have]
+
+**As a** keyboard or power user switching between Charts, Data Table, and Tools or exporting data, **I want** standard ARIA tab navigation, view persistence across reloads, keyboard-operable Export controls, and one consistent CSV format, **so that** every workspace view and export action works predictably with keyboard and mouse.
+
+**Work items:**
+1. **`app/index.html`, `app/ballistics.css` & `app/ballistics.js` (Tabs):**
+   - Convert `#tab-charts`, `#tab-data`, and `#tab-tools` (`app/index.html:336–340`) from `<div>` to `<button type="button" role="tab">` inside `<div class="tabs" role="tablist" aria-label="Workspace views">`, preserving their exact IDs and `.tab` / `.active` classes (`background: none; border-top/left/right: none` in CSS so visual appearance is unchanged).
+   - Add `aria-selected`, `aria-controls`, and roving `tabindex` (`"0"` on active tab, `"-1"` on inactive tabs), plus `role="tabpanel"` and `aria-labelledby` on `#chartsPanel`, `#dataPanel`, and `#toolsPanel`.
+   - Add `ArrowRight`, `ArrowLeft`, `Home`, and `End` keydown navigation on `.tabs` calling `switchTab()` and moving focus to the newly activated tab.
+2. **`app/url-state.js` & `app/ballistics.js` (Active tab persistence):**
+   - Add optional `tab` (`'charts' | 'data' | 'tools'`, omitted from URL when `'charts'`) to `URL_PARAM_KEYS` / `OPTIONAL_URL_KEYS` / `VALIDATORS` in `app/url-state.js`.
+   - Restore non-default `fromUrl.params.tab` during `init()` via `switchTab()`, and call `syncUrl()` inside `switchTab()`.
+3. **`app/index.html`, `app/ballistics.js` & `app/io.js` (Export controls):**
+   - Add `type="button"`, `aria-haspopup="menu"`, and `aria-expanded="false"` to `.export-toggle` (and `type="button"` on `.export-csv-btn`, `.export-json-btn`, `.export-md-btn`), disable `.export-toggle` until `lastResults.length > 0` (enable after `renderResults`), close `.export-dropdown` on menu-item click and on `Escape` (returning focus to `.export-toggle`), and show a brief `showToast('Exported CSV')` / `'Exported JSON'` / `'Exported Markdown'` confirmation.
+   - Route `#exportCsvBtn` (`app/index.html:388`, kept in DOM so existing E2E selector `#exportCsvBtn` continues to work) to the same full 10-column unit-aware `exportCSV` format (with descriptive sanitized filename `trajectory-<round>-<zero><unit>.csv`), retiring the divergent 5-column `Drop (m)` mismatch.
+4. **Tests:** Update `tests/url-state.test.js`, `tests/io.test.js`, and `tests/ballistics.test.js` for ARIA tab attributes, arrow-key tab switching, `tab=` URL round-trips, Export menu `Escape`/auto-close/disabled state, and unified CSV output.
+
+**Coverage:** 100% Jest (`tests/ballistics.test.js`, `tests/url-state.test.js`, `tests/io.test.js`).
+
+**Acceptance criteria:**
+- `#tab-charts`, `#tab-data`, and `#tab-tools` are `<button role="tab">` elements operable via `Tab` + `ArrowLeft`/`ArrowRight`/`Home`/`End` with valid `aria-selected` and `role="tabpanel"` linkage.
+- Refreshing or sharing a link while on `Data Table` (`?…&tab=data`) or `Tools` (`?…&tab=tools`) re-opens directly on that tab; default `Trajectory Charts` omits `tab=` from the URL.
+- `.export-toggle` reflects `aria-expanded`, closes on item selection or `Escape`, is disabled when no results exist, and both CSV entry points emit the full unit-aware trajectory table.
+- `npm test` and `npm run test:e2e` pass at 100/100/100/100.
+
+**Dependencies:** None.
+
+---
+
+### S26-6 — Perceived responsiveness: non-blocking compute/chunk loading indicator & race-free toast timer · FE · Size XS [Must Have]
+
+**As a** user changing parameters or loading the app on a slow connection, **I want** a subtle non-blocking busy indicator while workers or lazy chunks run and reliable toast notifications that never cut off early, **so that** the UI always feels responsive and trustworthy.
+
+**Work items:**
+1. **`app/prefs.js` (`showToast`, `lines 152–163`):**
+   - Replace the untracked nested `setTimeout` calls with tracked module-level timer IDs (`_toastVisibleTimer`, `_toastHideTimer`) plus an exported `clearToastTimers()` helper. Calling `showToast()` while a previous toast is visible cancels both prior timers and resets the full 3 000 ms display window cleanly.
+2. **`app/index.html`, `app/ballistics.css` & `app/ballistics.js`:**
+   - Add a lightweight busy state (`data-busy="true"` / `aria-busy="true"` on `#modelStatus` or a slim top progress pulse bar inside `.main`, animated strictly via `opacity`/`transform` and disabled under `prefers-reduced-motion: reduce`) toggled on when `runSimulation()` or `runSweep()` dispatches async work and cleared when the render frame completes, errors, or aborts (guarded by a monotonic run token so an aborted earlier run never clears a newer active run's indicator).
+   - Update `#emptyState p` text during initial boot simulation from `"Select rounds to compute trajectories"` to `"Computing trajectories…"` while a simulation is actively in flight and restore `"Select rounds to compute trajectories"` when `selectedIds.size === 0`.
+3. **`tests/prefs.test.js` & `tests/ballistics.test.js`:**
+   - With `jest.useFakeTimers()`, verify that calling `showToast('First')` then `showToast('Second')` at `t = 2 000 ms` keeps `'Second'` visible until `t = 5 000 ms` instead of hiding it at `t = 3 000 ms`.
+   - Verify the busy indicator activates during in-flight `simulateAsync`, stays active across superseded `AbortError` runs, and clears on completion or `TrajectoryInputError`.
+
+**Coverage:** 100% Jest (`tests/prefs.test.js`, `tests/ballistics.test.js`, `tests/css-perf.test.js`).
+
+**Acceptance criteria:**
+- Consecutive `showToast()` calls within 3 seconds never prematurely dismiss the newest toast.
+- In-flight simulations display a subtle non-blocking busy indicator without shifting layout (`CLS = 0`) and clear deterministically on finish, error, or cancellation.
+- Zero CSS rules use `transition: all`; `prefers-reduced-motion: reduce` disables any pulse animation.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** None.
+
+---
+
+### S26-7 — Sidebar parameter organization: collapsible advanced groups, Reset Defaults, inline validation & accessible `ℹ` tips · FE · Size M [Should Have]
+
+**As a** shooter configuring a load in the sidebar, **I want** everyday range/wind inputs separated from advanced atmospheric and Coriolis controls, a one-click Reset to Defaults button, inline error highlights on invalid fields, and tap/keyboard-readable `ℹ` help tips, **so that** the sidebar is fast to scan on desktop and mobile.
+
+**Work items:**
+1. **`app/index.html` & `app/ballistics.css` (Parameter grouping & Reset):**
+   - Keep core **Range, Wind & Rifle** fields (`zeroRange`, `maxRange`, `windSpeed`, `windDir`, `altitude`, `temperature`, `step`, `sightHeight`, `shootingAngle`, `dragModel`) immediately visible at the top of `.params`.
+   - Group secondary atmospheric overrides (`pressureHpa`, `humidityPercent`, `mvSens`) and long-range **Spin & Coriolis** fields (`twistRate`, `latitudeDeg`, `azimuthDeg`, `includeEotvos`) into clean `<details class="param-accordion">` sections (`#atmoAdvancedGroup`, `#coriolisAdvancedGroup`) with `<summary>` headers showing an `"active"` pill badge whenever any child input has a non-default/non-empty value, and auto-expand on `init()` or `_applyProfile()` when populated. Preserve every existing input `id` and `#coriolisSection` / `#includeEotvos` hook so existing unit and `index-html.test.js` assertions pass untouched.
+   - Add `<button type="button" id="resetParamsBtn" class="clear-btn">Reset</button>` in the `Parameters` `.section-label` row; clicking it restores all parameter inputs to `PREF_DEFAULTS` (in the active `unitSystem`), clears optional fields (`pressureHpa`, `humidityPercent`, `twistRate`, `latitudeDeg`, `azimuthDeg`, `includeEotvos`), clears inline errors, persists prefs/URL, triggers recompute, and calls `showToast('Parameters reset to defaults')`.
+2. **`app/index.html` & `app/ballistics.js` (Labels, accessible `ℹ` tips & inline validation):**
+   - Add missing `for="..."` attributes on `<label>` elements for `windDir`, `shootingAngle`, `dragModel`, `twistRate`, `sweepParam`, `unitValue`, `unitFrom`, and `unitTo`.
+   - Convert `<span title="...">ℹ</span>` elements into keyboard- and touch-accessible `<button type="button" class="info-tip" aria-label="..." data-tip="...">ℹ</button>` controls styled with a pure-CSS/JS `:focus-visible` / `:hover` / toggled tooltip bubble that stays within the sidebar bounds.
+   - Validate `zeroRange`, `maxRange` (`maxRange >= zeroRange`), `step`, and `sightHeight` in `runSimulation()` before worker dispatch, setting `aria-invalid="true"` on the offending input (clearing on next valid edit) alongside `#simulationError` so invalid inputs are visibly highlighted in place.
+3. **Tests:** Add coverage in `tests/ballistics.test.js` and `tests/index-html.test.js` for `#resetParamsBtn`, auto-expansion/active badge on `<details>` groups, `<label for>` completeness across all sidebar/tool inputs, and `aria-invalid` inline flagging.
+
+**Coverage:** 100% Jest (`tests/ballistics.test.js`, `tests/index-html.test.js`, `tests/css-perf.test.js`).
+
+**Acceptance criteria:**
+- Every `<input>` and `<select>` in `app/index.html` has either an explicit `<label for="...">` or `aria-label`.
+- `ℹ` help tooltips are readable via mouse hover, keyboard `Tab` focus, and mobile tap.
+- `#resetParamsBtn` restores default parameters in the active unit system in one click and updates charts/URL.
+- Advanced `<details>` groups stay collapsed by default for clean scanning, auto-open when a loaded URL/profile sets any advanced value, and display an active badge when non-default values are active while collapsed.
+- `npm test` and `npm run test:e2e` pass at 100/100/100/100.
+
+**Dependencies:** `S26-1` (CSS layout baseline).
+
+---
+
+### S26-8 — Custom Bullet form ergonomics: Metric/Imperial unit toggle & "Copy from round…" starter · FE · Size M [Should Have]
+
+**As a** handloader creating a custom bullet, **I want** to pre-fill specs from an existing catalog round and enter weight, diameter, and muzzle velocity in either Imperial (`gr` / `in` / `fps`) or Metric (`g` / `mm` / `m/s`), **so that** I can build custom loads in seconds without manual unit conversion.
+
+**Work items:**
+1. **`app/index.html`, `app/ballistics.js` & `app/custom-bullets.js` ("Copy from round…" starter):**
+   - Add an optional `<select id="cbTemplateSelect" aria-label="Copy specs from existing round">` at the top of `#customBulletForm` (shown in Add mode, hidden in Edit mode) listing `<option value="">— Start blank or copy from round —</option>` followed by all built-in and custom bullets.
+   - Selecting a round populates `#cbName` (`<name> (custom)`), `#cbShortName`, weight, diameter, MV, G1 BC, G7 BC, and G5 BC (converted to the form's active unit mode) and clears field errors so the user only adjusts the changed value (e.g. chronographed MV or bullet weight).
+2. **`app/index.html`, `app/ballistics.js` & `app/custom-bullets.js` (Form unit mode & Metric-aware custom card specs):**
+   - Add a compact segmented unit toggle (`#cbUnitModeToggle`: `gr · in · fps` vs `g · mm · m/s`, defaulting to `gr · in · fps` so reloader conventions and existing Puppeteer E2E test inputs in `tests/e2e/app.e2e.test.js:248–251` remain 100% compatible out of the box, with a one-click switch to `g · mm · m/s`).
+   - Convert displayed values, labels, `min`/`max`/`step` attributes, and validation range messages when `#cbUnitModeToggle` switches, converting Metric inputs back to canonical `CustomBulletRecordV1` fields (`bulletWeightGrains`, `bulletDiameterInches`, `muzzleVelocityFps`) before `upsertCustomBullet()` so `localStorage['ballistics:custom-bullets:v1']` schema is unchanged.
+   - Update `renderCustomBulletGroup()` (`app/custom-bullets.js:521–523, 574`) to accept `unitSystem` in `ctx` and format MV/weight on custom bullet cards consistent with the global `#unitToggle` (`fps`/`gr` in Imperial, `m/s`/`g` in Metric, matching built-in cards).
+3. **Tests:** Expand `tests/custom-bullets.test.js` and `tests/ballistics.test.js` to cover template cloning, Metric (`g`/`mm`/`m/s`) ↔ Imperial (`gr`/`in`/`fps`) form entry/validation/edit round-trips, and `renderCustomBulletGroup` unit-aware spec text.
+
+**Coverage:** 100% Jest (`tests/custom-bullets.test.js`, `tests/ballistics.test.js`).
+
+**Acceptance criteria:**
+- Selecting a round in `#cbTemplateSelect` populates all numeric and name fields ready for immediate save or tweak.
+- Switching `#cbUnitModeToggle` to Metric allows entering e.g. `10.89 g`, `7.82 mm`, `808 m/s` and persists a valid canonical `CustomBulletRecordV1` record.
+- Custom bullet cards in `#bulletList` update their displayed MV/weight units when global `#unitToggle` switches between Metric and Imperial.
+- Existing E2E custom-bullet flow (`tests/e2e/app.e2e.test.js:231–271`) passes unchanged, and `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S26-1`.
+
+---
+
+### S26-9 — Ballistics Tools workflow polish: DOPE chip editing & copy toast, BC prefill & drop-sign consistency, and live calculators · FE · Size S [Should Have]
+
+**As a** shooter using the Tools tab, **I want** full add/delete/reset control over DOPE distances with clipboard feedback, consistent drop-sign conventions and one-click active-round prefill on BC/Truing cards, and live-updating MOA/MRAD and Unit converters, **so that** every tool card feels cohesive and effortless.
+
+**Work items:**
+1. **`app/tools.js` & `app/index.html` (DOPE Card UX):**
+   - Render each DOPE distance in `#dopeDistanceRow` as a compact chip containing the `<input class="dope-dist-input">` plus a remove `<button type="button" class="dope-dist-remove" aria-label="Remove <d> distance">&times;</button>` (hidden/disabled when only 1 distance remains), disable `#dopeAddDistBtn` when `_dopeDistances.length >= 10`, and add a `Reset` button restoring `[100, 200, 300, 400, 500, 600, 700, 800, 1000]` (converted to active `unitSystem`).
+   - Convert `_dopeDistances` when `setToolsUnitSystem()` transitions between `'metric'` and `'imperial'`, and wire `_copyDopeText()` (`app/tools.js:193–201`) to call `showToast('DOPE copied')` on clipboard success and `showToast("Couldn't copy DOPE")` on failure.
+2. **`app/index.html`, `app/tools.js` & `app/ballistics.js` (BC Back-Calculator & Truing cards):**
+   - Align `#bcCalcCard` drop input convention with `#mvTruingCard` and `#bcTruingCard`: label `"Observed drop (below line of sight)"` (`placeholder="45.0"`), accepting positive drop values (and gracefully normalizing negative inputs or documenting sign clearly — verify `solveBCAsync` sign expectation in `app/physics/engine.ts` where `measuredDropCm < 0` below LoS, converting `-Math.abs(dropCm)` or validating `drop > 0` below LoS consistently).
+   - Add `<button type="button" id="bcCalcPrefillBtn" class="tool-secondary-btn">Use active round &amp; atmosphere</button>` on `#bcCalcCard` to populate weight, MV, altitude, and temperature from the first selected bullet and current sidebar inputs, and display a subtitle (`#mvTruingTarget`, `#bcTruingTarget`) on MV Truing and BC Truing cards naming the active bullet (`"Active round: .308 Win 168gr BTHP"` or `"Select a round first"`).
+3. **`app/index.html` & `app/tools.js` (Reactive MOA/MRAD & Unit Converter):**
+   - Trigger MOA/MRAD calculation automatically on `input`/`change` of `#toolDrop` and `#toolRange`, and trigger unit conversion automatically on `input`/`change` of `#unitValue`, `#unitFrom`, and `#unitTo` (retaining `#toolCalcBtn` and `#unitCalcBtn` click handlers so existing tests and E2E `app.e2e.test.js:175` pass unchanged).
+   - Add `<button type="button" id="unitSwapBtn" aria-label="Swap units">⇄</button>` between `#unitFrom` and `#unitTo`, and extend `CONVERSIONS` + `<select>` options with mass (`g` ↔ `gr`) and energy (`j` ↔ `ftlb`) categories, disabling incompatible target `<option>`s (or auto-selecting the paired unit when switching physical dimension) so users rarely hit `"Unsupported conversion"`.
+4. **Tests:** Update `tests/tools.test.js` and `tests/ballistics.test.js` at 100% branch/line/statement/function coverage.
+
+**Coverage:** 100% Jest (`tests/tools.test.js`, `tests/ballistics.test.js`).
+
+**Acceptance criteria:**
+- DOPE distances support add (up to 10, button disabled at limit), per-distance delete, default reset, Metric/Imperial conversion, and toast confirmation on `COPY TEXT`.
+- `#bcCalcCard`, `#mvTruingCard`, and `#bcTruingCard` use a consistent `"Observed drop (below line of sight)"` positive input convention, `#bcCalcPrefillBtn` populates active bullet/atmosphere values in one click, and Truing cards display the active round's name.
+- Typing into MOA/MRAD Calculator or Unit Converter updates results immediately without requiring a button click, and `#unitSwapBtn` swaps `From` and `To` cleanly.
+- `npm test` and `npm run test:e2e` pass at 100/100/100/100.
+
+**Dependencies:** `S26-6` (uses race-free `showToast`).
+
+---
+
+### S26-10 — Bullet selector quick-filter chips & Puppeteer E2E app-experience regression suite · FE / QA · Size S [Could Have]
+
+**As a** user comparing cartridges across the 37+ round catalog — and as a maintainer guarding UX quality in CI — **I want** one-click filter chips (`All`, `Selected`, `Custom`, caliber families) above the bullet list and automated E2E coverage for mobile drawer, scrolling, keyboard tabs, light-theme charts, and readout pinning, **so that** multi-round comparison stays effortless and UX regressions are caught before merge.
+
+**Work items:**
+1. **`app/index.html`, `app/ballistics.css` & `app/ballistics.js` (Quick-filter chips):**
+   - Add a compact `.bullet-filter-chips` row (`role="toolbar" aria-label="Quick filter rounds"`) between `.bullet-search-wrap` and `.selection-meta` with chips: `All`, `Selected` (shows live count `Selected (N)`), and `Custom` (hidden when `customRecords.length === 0`), combinable with `#bulletSearch` text queries inside `filterBulletList()`.
+   - When `Selected` chip is active and the user deselects the last bullet, automatically fall back to `All` (or show `"No rounds selected"` in `#bulletSearchEmpty`) so the user is never stranded on an empty list.
+2. **`tests/e2e/app.e2e.test.js` (App Experience & Mobile UX E2E suite):**
+   - Add `describe('app experience & mobile UX (Sprint 26)', ...)` covering:
+     1. Mobile viewport (`375×667`): `#unitToggle` and `#themeToggle` are visible in `<header>`; `#paramsToggle` opens `#sidebar`, and `#sidebarCloseBtn` + `Escape` close it cleanly; restoring `1280×900` in `afterAll`/`afterEach`.
+     2. Keyboard WAI-ARIA tabs: focusing `#tab-charts` and pressing `ArrowRight` activates `#tab-data` (`aria-selected="true"`), and pressing `ArrowRight` again activates `#tab-tools` with `#toolsPanel` vertically scrollable (`scrollHeight >= clientHeight`, `overflowY === 'auto'`).
+     3. Light Mode chart theme: clicking `#themeToggle` updates Chart.js legend label color away from dark-mode `#c8dde8`.
+     4. Range Readout pinning: clicking a point on `#dropChart` reveals `#rangeReadout` (`aria-pressed="true"` on `#readoutPin`) with non-empty `Elev` MOA/MRAD text and matching `th` / `td` column counts.
+3. **Tests:** Unit tests for chip filtering in `tests/ballistics.test.js` + full E2E run (`npm run build && npm run test:e2e`).
+
+**Coverage:** 100% Jest (`tests/ballistics.test.js`) + Puppeteer E2E (`tests/e2e/app.e2e.test.js`).
+
+**Acceptance criteria:**
+- `Selected` and `Custom` quick-filter chips filter `#bulletList` instant-locally alongside `#bulletSearch` and maintain valid roving `tabindex`.
+- All new and existing Puppeteer E2E tests pass against production `dist/` with zero `pageerror` or console/CSP errors across both `375×667` and `1280×900` viewports.
+- `npm test`, `npm run knip`, `npm run build`, and `npm run test:e2e` all exit `0`.
+
+**Dependencies:** `S26-1`, `S26-2`, `S26-3`, `S26-4`, `S26-5`.
+
+---
+
+## Sprint 27 — Code Quality, Cleanup & Maintenance
+
+**Sprint Goal:** Pay down post-v3.0.0 structural debt across the codebase, test suite, build/CI pipeline, documentation, and git workspace — eliminating duplicated constants/validators/worker-protocol types, decomposing the 1,789-line `app/ballistics.js` orchestrator and 5,419-line `tests/ballistics.test.js` monolith, moving main-thread truing solvers into the Web Worker, locking `innerHTML` and DOM-fixture parity with automated checks, and pruning stale branches/worktrees while preserving 100/100/100/100 Jest coverage and bit-identical golden physics outputs.
+
+**Measured codebase & maintenance baseline (`main` @ `596df07`):**
+- **Static analysis & CI gaps (`.github/workflows/ci.yml`, `tsconfig.json`, `app/mach.js`):** `app/mach.js:8` carries an unused `const FPS_PER_MPS = 3.28084` missed by both `tsc` (`tsconfig.json:19` only checks `app/physics/**/*.ts`, omitting `app/*.js` and `knip.config.ts`) and `knip` (which checks unused exports, not module-local bindings). `.github/workflows/ci.yml:30–43` omits `'knip.config.ts'` from `paths-filter`, and `e2e-smoke` (`lines 149–156`) repeats `npm ci` + `npm run build` instead of reusing the `dist/` build from `frontend-build`.
+- **Duplicated constants, validators & worker protocol (`app/`, `vite.config.mjs`, `tests/__mocks__/`):** Physical conversion constants (`G_PER_GRAIN` / `GRAINS_TO_GRAMS`, `MM_PER_INCH` / `INCH_TO_MM`, `M_PER_FOOT` / `FPS_TO_MPS` / `FPS_PER_MPS`, `CM_PER_INCH`, `M_PER_YARD`, `J_PER_FTLB`) are defined 4–5 times across `app/units.js`, `app/custom-bullets.js`, `app/tools.js`, `app/mach.js`, and `app/physics/engine.ts`. `FORBIDDEN_CHARS_RE` is duplicated in `app/custom-bullets.js:34` and `app/profiles.js:11`; `calcMoaMrad` (`app/tools.js:14`) duplicates `computeAdjustments` (`app/prefs.js:139`); custom drag-table bounds (`3–100` rows, Mach `[0, 5]`, Cd `[0.001, 2]`, `≤ 0.5` / `≥ 2.0`) are hardcoded in 3 files (`app/drag-csv.js`, `app/custom-bullets.js`, `app/physics/engine.ts`); parameter range validators are duplicated in 3 places (`app/url-state.js`, `app/profiles.js`, `app/ballistics.js`); Web Worker request/response interfaces are duplicated in `app/physics/engine-async.ts:6–44` and `app/physics/engine.worker.ts:7–46`; and `physics-tables.yaml` loading is duplicated between `vite.config.mjs:165–190` and `tests/__mocks__/physics-tables.js`.
+- **Main-thread truing & orchestrator/test monoliths (`app/ballistics.js`, `app/tools.js`, `tests/ballistics.test.js`):** `initMvTruing` and `initBcTruing` (`app/ballistics.js:292–301`, `app/tools.js:551–723`) dynamically `import('./physics/engine.ts')` onto the main thread and run up to 100 synchronous `simulate()` iterations on the UI thread, alongside a `_setBcLoadSimulate` test seam (`app/ballistics.js:1760–1762`) left over from pre-ADR-011 drag. `app/ballistics.js` has grown back to **1,789 lines** and `tests/ballistics.test.js` to **5,419 lines** with a hand-copied `buildDOM()` fixture (`lines 23–155`) that has drifted from `app/index.html` (`temperature="59"`, empty `<aside id="sidebar">`, missing `#machColHeader`), plus **92** `/* istanbul ignore */` comments across `app/`.
+- **Docs, contracts & git sprawl (`docs/`, `contracts/`, `CHANGELOG.md`, `.claude/worktrees/`):** `BACKLOG.md:3047` references non-existent `docs/adr/011-engine-drag-calibration.md` (actual path: `contracts/adr-engine-drag-calibration.md`); `docs/sec2-innerHTML-audit.md` omits `app/ballistics.js:1071`; `contracts/custom-round-library.md` lacks a `SUPERSEDED` banner after `CLN-11` deleted `app/custom-rounds.js`; `contracts/url-state.md` and `CHANGELOG.md` (`[Unreleased]`) omit Sprints 16–22 changes; and local/remote git state carries **36 local branches** (13 merged), **95 remote-tracking refs**, merged detached worktree `.claude/worktrees/focused-kapitsa-3813e6`, and untracked `.DS_Store` files.
+
+**Merge & execution order:**
+- **Wave 1 — Static Gates, Deduplication & Type Safety (`[Must Have]`):** `S27-1` (dead locals, JS unused-locals gate & CI `paths-filter`) → `S27-2` (shared constants, MOA/MRAD & custom-drag bounds), `S27-3` (unified parameter validation schema), and `S27-4` (shared worker protocol types & YAML projection helper) in parallel.
+- **Wave 2 — Worker Consolidation & Orchestrator Decomposition (`[Must Have]` / `[Should Have]`):** `S27-5` (worker-backed MV/BC truing & `_setBcLoadSimulate` removal) → `S27-6` (extract `unit-dom.js`, `profile-bar.js`, `custom-bullet-form.js` from `app/ballistics.js`).
+- **Wave 3 — Test Suite Modernization & Coverage Hygiene (`[Should Have]`):** `S27-7` (canonical `app/index.html` DOM fixture + split `tests/ballistics.test.js` into domain suites) → `S27-8` (`istanbul ignore` audit, `replaceChildren()` cleanup & automated `sec2-innerHTML-audit.md` guard).
+- **Wave 4 — CI Build Reuse, Contract/Doc Sync & Repo Hygiene (`[Should Have]` / `[Could Have]`):** `S27-9` (CI `dist/` artifact reuse, broken ADR path fix, contract/changelog updates) → `S27-10` (closing git branch & worktree prune).
+
+---
+
+### S27-1 — Remove dead JS locals, enforce unused-locals checks across `app/*.js` & include `knip.config.ts` in CI · DX / CI · Size S [Must Have]
+
+**As a** maintainer relying on automated CI gates, **I want** module-local dead variables in `app/*.js` and config changes in `knip.config.ts` caught automatically, **so that** unused constants and config edits cannot bypass static analysis or CI filters.
+
+**Work items:**
+1. **`app/mach.js:8`:** Delete the unused `const FPS_PER_MPS = 3.28084;` declaration.
+2. **`.github/workflows/ci.yml` (`lines 30–43`):** Add `- 'knip.config.ts'` (and any new `tsconfig*.json` files) to the `frontend:` `dorny/paths-filter` list so PRs touching dead-code configuration trigger `frontend-build`.
+3. **Typecheck & unused-locals gate (`tsconfig.json` / `package.json`):**
+   - Include `knip.config.ts` in TypeScript verification (either via a root `tsconfig.node.json` / project reference or dedicated check) so `npm run typecheck` validates `knip.config.ts`.
+   - Add a zero-dependency AST or `tsc --allowJs --noCheck --noUnusedLocals --noUnusedParameters` check covering `app/*.js` (wired into `npm run typecheck` or a dedicated Jest static-hygiene test) that fails on any unused local variable, parameter, or import across `app/**/*.{js,ts}` without requiring full JSDoc type migration of vanilla JS files.
+4. **Tests:** Add/verify test assertions ensuring zero unused locals across `app/`.
+
+**Coverage:** 100% Jest; `npm run typecheck` and `npm run knip` pass with zero warnings.
+
+**Acceptance criteria:**
+- `FPS_PER_MPS` is absent from `app/mach.js`.
+- Introducing a dummy unused `const UNUSED_X = 1` in any `app/*.js` file causes `npm test` (`npm run typecheck`) to fail immediately.
+- `.github/workflows/ci.yml` `paths-filter` includes `'knip.config.ts'`.
+- `npm test`, `npm run knip`, and `npm run build` pass at 100/100/100/100.
+
+**Dependencies:** None.
+
+---
+
+### S27-2 — Deduplicate physical conversion constants, string sanitizers, MOA/MRAD math & custom drag-table bounds · FE / Physics · Size S [Must Have]
+
+**As a** developer maintaining unit conversions and input validators, **I want** physical constants, control-character regexes, angular adjustment math, and custom drag-table limits defined in single canonical modules, **so that** bug fixes and boundary updates never drift across copies.
+
+**Work items:**
+1. **Shared conversion & validation constants (`app/units.js` / `app/constants.js`):**
+   - Export canonical conversion constants (`M_PER_YARD = 0.9144`, `CM_PER_INCH = 2.54`, `M_PER_FOOT = 0.3048`, `FPS_PER_MPS = 1 / 0.3048` or `3.28084` — see note on `engine.ts` golden parity below, `MM_PER_INCH = 25.4`, `G_PER_GRAIN = 0.06479891`, `J_PER_FTLB = 1.35582`, `KPH_PER_MPH = 1.609344`, `HPA_PER_INHG = 33.8638866667`) and `FORBIDDEN_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/`.
+   - Import those shared constants in `app/custom-bullets.js`, `app/profiles.js`, and `app/tools.js` (`CONVERSIONS` & truing helpers), removing local duplicate `GRAINS_TO_GRAMS`, `FPS_TO_MPS`, `INCH_TO_MM`, `MPS_PER_FPS`, `G_PER_GRAIN`, `MM_PER_INCH`, and `FORBIDDEN_CHARS_RE` declarations.
+   - **Golden-fixture safeguard (`app/physics/engine.ts`):** Keep `engine.ts` zero-dependency or verify `tests/fixtures/spa1-golden.json` bit-identically before touching `engine.ts:29` (`G_PER_GRAIN = 0.0648` used in `stabilityFactor`) and `engine.ts:34` (`FPS_PER_MPS = 3.28084`) — if changing `0.0648` alters any `spinDriftCm` bit in `spa1-golden.json`, retain `MILLER_G_PER_GRAIN = 0.0648` with an explicit comment documenting the golden-fixture contract.
+2. **Deduplicate `calcMoaMrad` (`app/tools.js:14–21`):** Express `calcMoaMrad` via shared angular conversion constants (or parameterize `computeAdjustments(dropCm, rangeMeters, decimals = 1)` in `app/prefs.js`) so MOA/MRAD trigonometry lives in one place.
+3. **Single source of truth for custom drag-table bounds:** Export `DRAG_TABLE_LIMITS = Object.freeze({ minPoints: 3, maxPoints: 100, machMin: 0, machMax: 5, cdMin: 0.001, cdMax: 2, lowMachThreshold: 0.5, highMachThreshold: 2.0 })` from a shared leaf module imported by `app/drag-csv.js`, `app/custom-bullets.js` (`isValidCustomDragTable`), and `app/physics/engine.ts` (`validate`).
+
+**Coverage:** 100% Jest across all modified modules; `tests/fixtures/spa1-golden.json` passes untouched.
+
+**Acceptance criteria:**
+- `grep -rn 'FORBIDDEN_CHARS_RE\|0\.06479891' app/` reports only the single canonical definition site.
+- Custom drag-table bounds (`3`, `100`, `0.001`, `2.0`, `0.5`, `2.0`) are defined once and imported by `drag-csv.js`, `custom-bullets.js`, and `engine.ts`.
+- `tests/fixtures/spa1-golden.json` passes bit-identically without regeneration, and `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S27-1`.
+
+---
+
+### S27-3 — Unify parameter validation rules across `url-state.js`, `profiles.js` & `ballistics.js` · FE · Size S [Must Have]
+
+**As a** developer adding or adjusting simulation parameters, **I want** parameter range bounds, allowed enums, and optionality rules defined in a single declarative schema module, **so that** URL decoding, profile sanitization, and sidebar validation never disagree on valid inputs.
+
+**Work items:**
+1. **Create `app/param-schema.js`:**
+   - Define frozen declarative rules for required numeric fields (`zero`, `maxRange`, `wind`, `windDir`, `altitude`, `temp`, `step`, `sightHeight`, `angle`), optional numeric fields (`twistRate`, `latitudeDeg`, `azimuthDeg`, `pressureHpa`, `humidityPercent`, `clickValueCustom`, `mvSens`), enum sets (`DRAG_MODELS = ['G1', 'G5', 'G7']`, `VALID_WIND_DIRS`, `UNIT_SYSTEM_VALUES`), and reusable `isParamValid(key, value)` / `validateEnvExtras(...)` helpers.
+   - Document intentional differences where URL state is stricter than profile storage (e.g. `windDir` cardinal 45° steps in `url-state.js` vs `[0, 360]` in `profiles.js`, and `latitudeDeg`/`azimuthDeg` excluded from URL keys per `SEC-LAT-URL`).
+2. **Refactor consumers (`app/url-state.js`, `app/profiles.js`, `app/ballistics.js`):**
+   - Replace hardcoded `VALIDATORS` bounds in `app/url-state.js:28–45`, `REQUIRED_NUMERIC_RULES` / `OPTIONAL_NUMERIC_RULES` in `app/profiles.js:13–33`, and inline range checks in `app/ballistics.js:663–670` (`_readEnvExtras`) with imports from `app/param-schema.js`.
+   - Add `app/param-schema.js` to `package.json` `jest.collectCoverageFrom`.
+3. **Tests:** Add `tests/param-schema.test.js` and verify `tests/url-state.test.js`, `tests/profiles.test.js`, and `tests/ballistics.test.js` pass at 100% coverage.
+
+**Coverage:** 100% Jest (`tests/param-schema.test.js`, `tests/url-state.test.js`, `tests/profiles.test.js`, `tests/ballistics.test.js`).
+
+**Acceptance criteria:**
+- Numeric min/max bounds for shared parameters are declared once in `app/param-schema.js`.
+- All existing URL-state, profile sanitization, and `SEC-LAT-URL` privacy tests pass unchanged.
+- `npm test` and `npm run knip` pass at 100/100/100/100.
+
+**Dependencies:** `S27-1`.
+
+---
+
+### S27-4 — Share typed Web Worker wire protocol & deduplicate build/test YAML projection helpers · Physics / Build · Size S [Must Have]
+
+**As a** developer working on the physics worker and build plugins, **I want** worker message types shared between `engine-async.ts` and `engine.worker.ts` and `physics-tables.yaml` projection shared between Vite and Jest mocks, **so that** protocol or YAML schema changes are enforced at compile and test time.
+
+**Work items:**
+1. **Shared worker protocol types (`app/physics/types.ts`):**
+   - Export `WorkerSimulateRequest`, `WorkerSolveBCRequest`, `WorkerRequest`, `WorkerSuccessResponse`, `WorkerSolveBCResponse`, `WorkerErrorResponse`, and `WorkerResponse` from `app/physics/types.ts` (or a dedicated type-only `app/physics/worker-protocol.ts` included in `knip` / `tsconfig`).
+   - Remove the duplicate local interface blocks in `app/physics/engine-async.ts:6–44` and `app/physics/engine.worker.ts:7–46`, importing the shared types in both files.
+2. **Shared `physics-tables-projection.cjs`:**
+   - Extract `projectPhysicsTables(yamlData)` into root `physics-tables-projection.cjs` (matching `catalog-projection.cjs` conventions and adding `'physics-tables-projection.cjs'` to `.github/workflows/ci.yml` `paths-filter`).
+   - Call `projectPhysicsTables` from both `vite.config.mjs` (`physicsTablesPlugin`, `lines 177–186`) and `tests/__mocks__/physics-tables.js`.
+3. **Mock catalog schema parity test (`tests/bullet-catalog.test.js`):**
+   - Add an assertion verifying every entry in `tests/__mocks__/bullet-catalog.js` has the exact same property key set and value types as `projectBulletCatalog()` output from `app/data/bullets.yaml`, preventing mock drift when catalog fields (such as `ballisticCoefficientG5`) are added.
+
+**Coverage:** 100% Jest (`tests/bullet-catalog.test.js`, `tests/physics/engine-async.test.ts`); `tsc -p tsconfig.json` and `npm run knip` pass cleanly.
+
+**Acceptance criteria:**
+- Zero duplicate `Worker*Request` / `Worker*Response` interface declarations exist across `app/physics/`.
+- `vite.config.mjs` and `tests/__mocks__/physics-tables.js` delegate to `physics-tables-projection.cjs`.
+- `tests/bullet-catalog.test.js` enforces key-and-type parity between `tests/__mocks__/bullet-catalog.js` and `catalog-projection.cjs`.
+- `npm test`, `npm run knip`, and `npm run build` pass at 100/100/100/100.
+
+**Dependencies:** `S27-1`.
+
+---
+
+### S27-5 — Move MV Truing & BC Truing solvers into the physics Web Worker & retire `_setBcLoadSimulate` seam · Physics / FE · Size M [Must Have]
+
+**As a** user running MV Truing or BC Truing on long-range trajectories, **I want** truing bisection to execute inside the physics Web Worker instead of importing `engine.ts` onto the main thread and running ~100 synchronous simulations per click, **so that** the UI never stutters, the main thread never downloads a duplicate copy of `engine.ts`, and pre-ADR-011 test workarounds are retired.
+
+**Work items:**
+1. **`app/physics/types.ts`, `app/physics/engine.ts`, `app/physics/engine.worker.ts` & `app/physics/engine-async.ts`:**
+   - Add typed worker solvers `solveTruedMV(params: TruingMVParams)` and `solveTruedBC(params: TruingBCParams)` in `app/physics/engine.ts` (reusing `evalDropCmAtRange` / safeguarded secant-bisection over the active drag model's BC field `'G1' | 'G5' | 'G7'` and full `TrajectoryParams` atmosphere/zero/sightHeight/twist/customDragTable), exposed asynchronously via `solveTruedMVAsync()` and `solveTruedBCAsync()` in `app/physics/engine-async.ts`.
+2. **`app/tools.js` & `app/ballistics.js`:**
+   - Update `initMvTruing()` and `initBcTruing()` in `app/tools.js` and `_ensureToolsLoaded()` in `app/ballistics.js:292–301` to await `solveTruedMVAsync` / `solveTruedBCAsync` (setting `disabled` + `aria-busy="true"` on `#truingCalc` / `#solveBcBtn` while in flight, matching `#bcCalcBtn`).
+   - Delete `loadSimulate: () => import('./physics/engine.ts').then(m => m.simulate)` (`app/ballistics.js:294, 1760`) and delete `_bcLoadSimulateFn` / `_setBcLoadSimulate` (`app/ballistics.js:1761–1762, 1782`).
+3. **Tests (`tests/physics-engine.test.js`, `tests/physics/engine-async.test.ts`, `tests/mv-truing.test.js`, `tests/tools.test.js`):**
+   - Test `solveTruedMV` and `solveTruedBC` directly against real ADR-011 BRL G1/G5/G7 physics (no synthetic BC-dependent fake `simulate` needed now that ADR 011 standard drag is live), plus worker dispatch/error/abort coverage in `engine-async.test.ts`.
+
+**Coverage:** 100% Jest across `app/physics/` and `app/tools.js` / `app/ballistics.js`.
+
+**Acceptance criteria:**
+- `grep -rn "import('./physics/engine.ts')\|_setBcLoadSimulate" app/` returns nothing — `app/physics/engine.ts` is bundled exclusively into the worker chunk (`dist/assets/engine.worker-*.js`), never imported dynamically onto the main UI thread.
+- MV Truing and BC Truing converge accurately against real ADR-011 physics off the main thread.
+- `npm test`, `npm run knip`, `npm run build`, and `npm run test:e2e` pass at 100/100/100/100.
+
+**Dependencies:** `S27-4` (shared worker protocol types; also coordinate with `S25-2` if merged first).
+
+---
+
+### S27-6 — Decompose `app/ballistics.js` (1,789 lines) into focused UI controllers (`unit-dom.js`, `profile-bar.js`, `custom-bullet-form.js`) · FE / Architecture · Size M [Should Have]
+
+**As a** contributor navigating the frontend codebase, **I want** unit-system DOM syncing, rifle profile bar controls, and the custom-bullet form controller extracted out of `app/ballistics.js` into focused single-responsibility ES modules, **so that** `app/ballistics.js` returns to a lean top-level coordinator with zero circular imports.
+
+**Work items:**
+1. **Extract `app/unit-dom.js` (~125 lines):** Move `UNIT_INPUT_CONFIG`, `ALL_UNIT_INPUTS`, `PREF_UNIT_INPUT_IDS`, `_syncUnitToggleUI`, and input capture/restore helpers (`lines 97–188` of `app/ballistics.js`), injecting callbacks for post-toggle re-render.
+2. **Extract `app/profile-bar.js` (~140 lines):** Move `_renderProfileSelect`, `_applyProfile`, and `#profileSelect` / `#saveProfileBtn` / `#deleteProfileBtn` event wiring (`lines 982–1050, 1351–1400`), communicating with `ballistics.js` via explicit context callbacks (no cycle).
+3. **Extract `app/custom-bullet-form.js` (~350 lines):** Move `_readDragCsvFile`, `_syncCustomPanelAvailability`, `_syncCbDragCsvUI`, `openCustomBulletAdd`, `openCustomBulletEdit`, `closeCustomBulletForm`, `requestCustomBulletDelete`, and `_handleCustomBulletSubmit` (`lines 338–365, 1401–1718`) into a dedicated form controller module.
+4. **Config & test wiring (`package.json`, `knip.config.ts`):**
+   - Add `app/unit-dom.js`, `app/profile-bar.js`, and `app/custom-bullet-form.js` to `package.json` `jest.collectCoverageFrom`.
+   - Verify zero circular dependencies (`npx knip` + import graph check) and confirm `app/ballistics.js` drops below 1,150 lines.
+
+**Coverage:** 100% Jest across all extracted modules and `app/ballistics.js`.
+
+**Acceptance criteria:**
+- `wc -l app/ballistics.js` is `< 1150` lines.
+- `app/unit-dom.js`, `app/profile-bar.js`, and `app/custom-bullet-form.js` have zero circular imports back to `app/ballistics.js` and are covered at 100/100/100/100 in `jest.collectCoverageFrom`.
+- `npm run build` main-bundle gzipped size does not regress, and `npm test`, `npm run knip`, and `npm run test:e2e` pass cleanly.
+
+**Dependencies:** `S27-2`, `S27-3`, `S27-5` (and stack after Sprint 26 UI stories if executed sequentially).
+
+---
+
+### S27-7 — Derive Jest DOM fixtures from `app/index.html` & split `tests/ballistics.test.js` (5,419 lines) into domain suites · QA / DX · Size M [Should Have]
+
+**As a** developer running and maintaining unit tests, **I want** Jest tests to mount the real `app/index.html` body markup rather than a drifted hand-copied HTML string, and `tests/ballistics.test.js` split into focused suites, **so that** HTML/JS mismatches are caught immediately in unit tests and Jest parallelizes runs across CPU cores.
+
+**Work items:**
+1. **Create `tests/helpers/dom-fixture.js`:**
+   - Read and cache `app/index.html` once per worker process, extract the `<body>` inner markup (stripping `<script type="module" src="./ballistics.js"></script>`), and export `mountAppDOM()` + `setupTestEnv()` (`TextEncoder`/`TextDecoder`, `HTMLCanvasElement.prototype.getContext`, `flushMicrotasks`).
+   - Fix any tests in `tests/ballistics.test.js` that relied on stale fixture quirks (e.g. `temperature="59"` instead of production `value="15"`, missing `#machColHeader`, or empty `<aside id="sidebar">`).
+   - Ensure `knip.config.ts` `jest.entry` includes `tests/helpers/**/*.js`.
+2. **Split `tests/ballistics.test.js` (5,419 lines) into focused suites (< 1,500 lines each):**
+   - `tests/ballistics-init.test.js` — boot, SW registration, URL/pref precedence, ADR 011 re-truing notice, auto-compute scheduling.
+   - `tests/ballistics-selection.test.js` — bullet cards, search filter, roving tabindex, 5-round limit, recent combinations (`HIST-1`).
+   - `tests/ballistics-profiles.test.js` — named rifle profile save/load/delete/overwrite UI flows.
+   - `tests/ballistics-custom-form.test.js` — custom bullet add/edit/delete confirmation, drag-CSV upload, trued-bullet saving.
+   - `tests/ballistics-io-tabs.test.js` — tab switching, deferred table/tools flush, unit-system toggle integration, export/import/copy-link delegation, mobile drawer.
+3. **Verify coverage & speed:** Confirm total test count is preserved or increased and global coverage remains 100/100/100/100.
+
+**Coverage:** 100% Jest across all files in `jest.collectCoverageFrom`.
+
+**Acceptance criteria:**
+- Zero hand-duplicated multi-hundred-line `app/index.html` shell strings remain in `tests/`; `mountAppDOM()` mounts the real `app/index.html` body.
+- No single test file under `tests/` exceeds 2,500 lines (`tests/ballistics.test.js` is replaced by or slimmed to `< 1,500` lines alongside the split suites).
+- `npm test` and `npm run knip` pass at 100/100/100/100.
+
+**Dependencies:** `S27-6`.
+
+---
+
+### S27-8 — Audit `/* istanbul ignore */` directives (92 sites), replace `innerHTML = ''` clears & automate `sec2-innerHTML-audit.md` parity · FE / Security · Size S [Should Have]
+
+**As a** security-conscious maintainer enforcing 100% coverage, **I want** unnecessary `istanbul ignore` suppressions pruned, container clears migrated off `innerHTML = ''`, and `docs/sec2-innerHTML-audit.md` verified automatically by a test, **so that** coverage gates and XSS sink inventories never silently rot.
+
+**Work items:**
+1. **Replace `innerHTML = ''` container clears with `replaceChildren()`:**
+   - Convert `list.innerHTML = ''` (`app/ballistics.js:1071`), `cc.innerHTML = ''` (`app/charts.js:906`, `app/sweep.js:112`), and `container.innerHTML = ''` (`app/tools.js:419`) to `.replaceChildren()`.
+2. **Audit all 92 `/* istanbul ignore ... */` directives across `app/`:**
+   - Remove ignores that mask reachable branches (writing unit tests for those branches instead) or redundant `if (el)` guards around static DOM IDs guaranteed by `mountAppDOM()` / `app/index.html` (using a shared `requireEl(id)` helper or direct access where appropriate).
+   - Keep `/* istanbul ignore next -- <reason> */` strictly for genuine runtime-environment guards (e.g. `ServiceWorkerGlobalScope` in `app/sw.js:126`), requiring every surviving ignore comment to carry an `-- <explanation>` rationale enforced by a lint test.
+3. **Refresh & lock `docs/sec2-innerHTML-audit.md`:**
+   - Update `docs/sec2-innerHTML-audit.md` to match the exact post-cleanup set of `innerHTML`, `insertAdjacentHTML`, and `outerHTML` sinks across `app/`.
+   - Add an automated test in `tests/sec-audit.test.js` that scans `app/**/*.{js,ts}` for `innerHTML`, `insertAdjacentHTML`, `outerHTML`, and `document.write`, asserting `0` `document.write` calls, `0` un-explained `istanbul ignore` directives, and that every module/function containing an HTML sink is listed in `docs/sec2-innerHTML-audit.md`.
+
+**Coverage:** 100% Jest (`tests/sec-audit.test.js` + affected module suites).
+
+**Acceptance criteria:**
+- Zero `innerHTML = ''` container-clearing statements remain in `app/`.
+- Every remaining `/* istanbul ignore ... */` comment in `app/` includes an explicit `-- <reason>` and total count is reduced substantially from 92.
+- Adding an undocumented `innerHTML` sink in `app/` fails `tests/sec-audit.test.js` immediately.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S27-7`.
+
+---
+
+### S27-9 — Reuse built `dist/` artifact in CI `e2e-smoke` & reconcile stale contracts, ADR paths, and `CHANGELOG.md` · DevSecOps / Docs · Size S [Should Have]
+
+**As a** contributor reviewing CI runs, contracts, and release history, **I want** `e2e-smoke` to test the exact `dist/` artifact produced by `frontend-build` without rebuilding, and all contract docs, ADR references, and `CHANGELOG.md` entries brought up to date with automated link/path checking, **so that** CI is faster and project documentation is 100% trustworthy.
+
+**Work items:**
+1. **`.github/workflows/ci.yml` (`frontend-build` & `e2e-smoke`):**
+   - Upload `dist/` as a short-retention workflow artifact (`retention-days: 1`) in `frontend-build` when `needs.changes.outputs.frontend == 'true'`.
+   - Make `e2e-smoke` depend on `[changes, frontend-build]`, download the `dist/` artifact instead of running a duplicate `npm run build`, and launch `npm run test:e2e` against the exact production bundle that `deploy` publishes.
+2. **Fix broken doc references & stale contracts:**
+   - Fix `BACKLOG.md:3047`: change non-existent `docs/adr/011-engine-drag-calibration.md` to `contracts/adr-engine-drag-calibration.md`.
+   - Add a `> **STATUS: SUPERSEDED / RETIRED (CLN-11)**` banner to `contracts/custom-round-library.md` (preserving historical text per contract conventions) and log the retirement in `contracts/CHANGELOG.md`.
+   - Bump `contracts/url-state.md` to document `SEC-LAT-URL` (`latitudeDeg`/`azimuthDeg` removal), `units`, `mvSens`, and `clickValue`/`clickValueCustom`, with a corresponding entry at the top of `contracts/CHANGELOG.md`.
+3. **Reconcile root `CHANGELOG.md` & add doc-reference test:**
+   - Update `CHANGELOG.md` `[Unreleased]` so Sprints 16–24 changes are complete and consistent (coordinating with `S25-5` if merged: `knip` dead-code gate, `G5` drag model & reactive MODEL pill, incremental chart diff, `SEC-LAT-URL` privacy fix, `HIST-1` recent bullet combinations, Sprint 23–24 field-realism & ADR 011 standard drag).
+   - Add a lightweight test in `tests/docs-integrity.test.js` verifying that every relative markdown link `[...](...)` and backticked `contracts/*.md` / `docs/**/*.md` file path in `README.md`, `CHANGELOG.md`, `contracts/CHANGELOG.md`, and `docs/` resolves to an existing file on disk.
+
+**Coverage:** 100% Jest (`tests/docs-integrity.test.js`).
+
+**Acceptance criteria:**
+- `.github/workflows/ci.yml` builds `dist/` once in `frontend-build` and reuses it in `e2e-smoke`.
+- Zero broken relative links or nonexistent `docs/` / `contracts/` paths exist across `README.md`, `CHANGELOG.md`, `BACKLOG.md`, `docs/`, and `contracts/` (enforced by `tests/docs-integrity.test.js`).
+- `contracts/custom-round-library.md`, `contracts/url-state.md`, `contracts/CHANGELOG.md`, and `CHANGELOG.md` accurately reflect the current codebase.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** None.
+
+---
+
+### S27-10 — Git branch, remote-tracking ref, `.DS_Store` & `.claude/worktrees` maintenance sweep · DevOps / DX · Size XS [Could Have]
+
+**As a** developer working in the local repository and GitHub branch list, **I want** obsolete merged branches, stale pre-SPA remote refs, detached merged worktrees, and stray `.DS_Store` files cleaned up, **so that** `git branch -a` and `git worktree list` reflect only active work.
+
+**Work items:**
+1. **Worktree cleanup:** Verify `.claude/worktrees/focused-kapitsa-3813e6` (`3464d83`, merged in PR #221) has zero uncommitted changes, remove it via `git worktree remove`, and run `git worktree prune` (leaving any unmerged worktree such as `backlog-sprint25` untouched until its branch lands).
+2. **Local & remote branch cleanup:**
+   - Run `git fetch --prune origin` and `gh pr list --state open` to identify any branches backing open PRs.
+   - Delete the 13+ local branches already merged into `main` (`git branch -d ...`) and delete merged/obsolete `origin/*` branches (including leftover `origin/dependabot/maven/*`, `origin/dependabot/docker/*`, `origin/claude/wa*`, and merged `feat/s23-*` / `feat/s24-*` / `sprint17/*` branches).
+3. **OS metadata & `.gitignore` hardening:**
+   - Remove untracked `.DS_Store` files (`rm -f .DS_Store docs/.DS_Store .claude/worktrees/.DS_Store`) and ensure `.gitignore` matches `**/.DS_Store`.
+
+**Coverage:** Repo/ops maintenance (plus `.gitignore` one-liner if needed); `npm test` remains 100/100/100/100.
+
+**Acceptance criteria:**
+- `git worktree list` shows only `main` (and any intentionally active unmerged worktree).
+- `git branch --merged main` lists only `main`.
+- Zero `dependabot/maven/*` or `dependabot/docker/*` branches remain on `origin`, and `find . -name .DS_Store` returns nothing.
+
+**Dependencies:** Run at end of sprint after active feature/cleanup PRs merge.
+
+---
+
+## Sprint 28 — 3D Trajectory Visualization (Three.js)
+
+**Sprint Goal:** Add an interactive, lazy-loaded Three.js 3D trajectory view (`3D View` tab) that renders a selected bullet's full 3D flight path — downrange distance, elevation/drop (with sight height, max ordinate, zero crossing, and Eötvös), and lateral deflection (wind drift, gyroscopic spin drift, and Coriolis) — with Mach-regime coloring, configurable scale exaggeration, camera presets, real-time/slow-motion flight playback, target impact visualization, full light/dark and Metric/Imperial reactivity, zero impact on initial bundle load or strict CSP, and 100/100/100/100 Jest coverage.
+
+**Architectural baseline & constraints (`main` + Sprints 25–27):**
+- **Physics data already present (`app/physics/types.ts`, `app/physics/packed-points.ts`):** Every `TrajectoryPoint` already carries `rangeMeters`, `dropCm`, `windDriftCm`, `velocityMps`, `energyJoules`, `timeOfFlightSec`, `spinDriftCm`, optional `coriolisDeflectionCm`, and optional `coriolisVerticalCm`, plus result-level `maxOrdinateCm`, `maxOrdinateRangeMeters`, `supersonicLimitMeters`, and `request` (`zeroRangeMeters`, `sightHeightMm`, `shootingAngleDegrees`, `windSpeedKph`, `windDirectionDeg`). Zero new physics-engine math is required.
+- **Scale reality:** At 1,000 m range, bullet drop (~8–12 m) is ~1% of range and lateral drift (~1–3 m) is ~0.2% of range; a naive 1:1 3D plot looks like a flat line. The 3D view must separate pure coordinate/exaggeration math (`app/view3d-math.js`) from WebGL rendering (`app/view3d.js`) and always disclose active vertical/lateral scale magnification (`1× True`, `10×`, `25×`, `Auto`) in the HUD.
+- **Bundle, SW & CSP discipline (`vite.config.mjs`, `app/index.html`, `app/sw.js`):** `three` (~160 KB gzipped) must live in a dedicated lazy chunk (`assets/three-*.js`), excluded from initial boot and first-visit SW precache (mirroring Chart.js `vendor-*.js` in `PERF-3`/`PERF-24`, cached on demand via `cacheFirstNetworkFallback`). All textures, grids, and labels must be procedurally generated (`THREE.CanvasTexture`) with zero external URLs and zero `'unsafe-eval'` to keep `app/index.html` CSP intact.
+- **Coverage & testability (`package.json`, `knip.config.ts`):** Keeping pure math in `app/view3d-math.js` and mocking `three` + `OrbitControls` in `tests/__mocks__/three.js` (mirroring `app/chart-loader.js` + `tests/__mocks__/chart.js`) preserves genuine 100/100/100/100 Jest coverage without requiring WebGL in jsdom.
+
+**Merge & execution order:**
+- **Wave 1 — Architecture, Lazy Bundling & Pure Math (`[Must Have]`):** `S28-1` (architect contract pass + `three` install, `view3d-loader.js`, Vite chunk split, SW precache exclusion & Jest mocks) → `S28-2` (`app/view3d-math.js` pure coordinate/scale/Mach/camera/interpolation math).
+- **Wave 2 — Workspace Tab & Core 3D Scene (`[Must Have]`):** `S28-3` (`#tab-3d` / `#view3dPanel`, lazy loader wiring, focal bullet selector & multi-round ghost toggle) → `S28-4` (`app/view3d.js` Three.js scene, trajectory tube, grid, LoS ray, shadow curve, milestones, WebGL fallback & GPU disposal).
+- **Wave 3 — Interaction, Playback, Target/Wind & Theme/Units (`[Must Have]` / `[Should Have]`):** `S28-5` (`OrbitControls`, 5 camera presets & scale exaggeration selector) → `S28-6` (scrubber, flight playback animation & live telemetry HUD), `S28-7` (target plate impact reticle & 3D wind-vector arrow), and `S28-8` (Light/Dark theme sync, Metric/Imperial updates & PNG snapshot export) in parallel.
+- **Wave 4 — E2E Verification & Docs (`[Must Have]`):** `S28-9` (Puppeteer E2E smoke tests, lazy-load network verification, `contracts/view3d-trajectory.md` & `README.md`).
+
+---
+
+### S28-1 — Three.js dependency, lazy `three` chunk split, SW precache exclusion & Jest mock scaffold · Build / Architecture · Size S [Must Have] ⚠️ Needs architect pass
+
+**As a** maintainer protecting startup performance, offline reliability, and strict CSP, **I want** Three.js installed and wired behind a tree-shaken lazy loader with its own Vite chunk, Service Worker precache exclusion, and Jest mock mapping, **so that** users who stay on 2D Charts / Data Table / Tools pay zero download or parse cost and all CI gates stay green.
+
+**Work items:**
+1. **Dependency & tree-shaken wrapper (`package.json`, `app/view3d-loader.js`):**
+   - Add pinned `three` (MIT, zero runtime dependencies) to `package.json` `dependencies`.
+   - Create `app/view3d-loader.js` (mirroring `app/chart-loader.js`) re-exporting only the named `three` primitives needed (`Scene`, `PerspectiveCamera`, `WebGLRenderer`, `Color`, `Vector3`, `CatmullRomCurve3`, `TubeGeometry`, `BufferGeometry`, `Float32BufferAttribute`, `Line`, `LineBasicMaterial`, `LineDashedMaterial`, `Mesh`, `MeshStandardMaterial`, `MeshBasicMaterial`, `SphereGeometry`, `RingGeometry`, `PlaneGeometry`, `GridHelper`, `ArrowHelper`, `Sprite`, `SpriteMaterial`, `CanvasTexture`, `AmbientLight`, `DirectionalLight`, `Group`, `Box3`) plus `OrbitControls` from `three/addons/controls/OrbitControls.js`.
+2. **Vite chunk splitting & SW precache (`vite.config.mjs`):**
+   - Add `{ name: 'three', test: /[\\/]node_modules[\\/]three[\\/]/, priority: 25 }` to `build.rolldownOptions.output.codeSplitting.groups` (`lines 215–222`) so Three.js never merges into the entry chunk or `vendor` (Chart.js) chunk.
+   - Update `serviceWorkerPlugin()` (`vite.config.mjs:120`) filter to `!/^assets\/(vendor|three)-.*\.js$/` so first-visit SW install does not eagerly download the Three.js chunk (first visit to `#tab-3d` caches it on demand via `cacheFirstNetworkFallback`).
+3. **Jest mocks & `knip` (`package.json`, `knip.config.ts`, `tests/__mocks__/three.js`):**
+   - Add `tests/__mocks__/three.js` (and `tests/__mocks__/three-orbit-controls.js`) mapped via `jest.moduleNameMapper` (`"^three$"`, `"^three/addons/controls/OrbitControls\\.js$"`).
+   - Verify `npm run knip` and `npm audit --audit-level=high --omit=dev` pass cleanly with zero phantom-dep or unused-export warnings.
+4. **Tests:** Add build/config verification assertions in `tests/sw.test.js` (confirming `assets/three-*.js` is excluded from precache while still cached on runtime fetch) and verify `app/index.html` CSP requires zero relaxation (`no unsafe-eval`, `no external origins`).
+
+**Coverage:** 100% Jest; `npm run knip` and `npm run build` emit a separate `dist/assets/three-*.js` chunk with zero Three.js code in the main entry chunk.
+
+**Acceptance criteria:**
+- `npm run build` emits a separate `dist/assets/three-*.js` chunk and the main entry bundle size does not increase materially (`< 2 KB` delta).
+- `dist/sw.js` precache manifest excludes `assets/three-*.js` (just like `assets/vendor-*.js`).
+- `npm test`, `npm run knip`, and `npm audit --audit-level=high --omit=dev` all exit `0` at 100/100/100/100 coverage.
+
+**Notes for architect:** Confirm exact `three` version pin, coordinate-axis convention (`+Z` downrange vs `+X` downrange, right-handed Y-up), and whether `contracts/view3d-trajectory.md` should be authored as part of `S28-1` before `S28-4` starts.
+
+**Dependencies:** None.
+
+---
+
+### S28-2 — Pure 3D trajectory geometry, scale-exaggeration, Mach coloring & camera framing math (`app/view3d-math.js`) · FE / Math · Size S [Must Have]
+
+**As a** developer building the 3D scene and unit tests, **I want** all trajectory-to-3D coordinate projection, vertical/lateral exaggeration, Mach-regime color classification, time-of-flight interpolation, and camera preset math isolated in a pure WebGL-free ES module, **so that** every geometric calculation is deterministic and 100% unit-tested in Jest.
+
+**Work items:**
+1. **Create `app/view3d-math.js` (and add to `package.json` `jest.collectCoverageFrom`):**
+   - `computeAutoScale(points, rangeMeters)`: chooses a clean vertical/lateral exaggeration multiplier (e.g. clamped to `[1, 50]` and snapped to readable steps `1`, `2`, `5`, `10`, `25`, `50`) so the trajectory envelope spans ~15–25% of downrange length for clear 3D readability without distortion overload.
+   - `projectTrajectory3D(result, opts)`: converts `result.points` into `{ x, y, z, mach, regime, t, rangeMeters, dropCm, lateralCm, windCm, spinCm, coriolisCm, velocityMps, energyJoules }[]` where:
+     - `z` = downrange distance (scaled into normalized scene units, e.g. `1 scene unit = 10 m` or meters directly, consistent across grid/camera),
+     - `y` = vertical offset `(dropCm + (includeEotvos ? coriolisVerticalCm ?? 0 : 0)) / 100 * yScale`, optionally tilted by `shootingAngleDegrees` when incline display is enabled,
+     - `x` = lateral deflection `(windDriftCm + (includeSpin ? spinDriftCm : 0) + (includeCoriolis ? coriolisDeflectionCm ?? 0 : 0)) / 100 * xScale`,
+     - `mach` & `regime` (`'supersonic'` ≥ `TRANSONIC_MACH`, `'transonic'` in `[SUBSONIC_MACH, TRANSONIC_MACH)`, `'subsonic'` < `SUBSONIC_MACH`, reusing `resultSpeedOfSound` / `TRANSONIC_MACH` / `SUBSONIC_MACH` from `app/mach.js`).
+   - `interpolateFlightState(projectedPoints, rangeMetersOrFraction)`: binary-search linear interpolation returning exact 3D position `(x, y, z)`, velocity, Mach, energy, drop, lateral drift breakdown, MOA/MRAD elevation (`computeAdjustments`), and `timeOfFlightSec` for scrubber and flight playback.
+   - `getCameraPreset(presetId, bounds)`: computes deterministic `{ position, target, fov }` for `'isometric'`, `'shooter'`, `'side'`, `'top'`, and `'target'` views framed tightly around the trajectory bounding box.
+   - `extractMilestones(result, projectedPoints, opts)`: returns 3D positions & labels for `Zero` (`zeroRangeMeters`), `Max Ordinate` (`maxOrdinateRangeMeters`), `Transonic` (`Mach 1.2`), and `Subsonic` (`Mach 1.0`) markers when within `[0, maxRangeMeters]`.
+2. **Tests (`tests/view3d-math.test.js`):** Full unit test coverage across flat/angled trajectories, zero/non-zero wind + spin + Coriolis + Eötvös, `1×` / `10×` / `25×` / `Auto` scale modes, Mach regime transitions, empty/single-point edge guards, interpolation bounds, and all 5 camera presets.
+
+**Coverage:** 100% Jest (`tests/view3d-math.test.js`).
+
+**Acceptance criteria:**
+- `app/view3d-math.js` has zero imports from `three` or DOM APIs.
+- All coordinate projections, scale clamping, Mach regime classifications, flight interpolations, and camera presets pass deterministic unit assertions at 100/100/100/100 coverage.
+- `npm test` and `npm run knip` pass cleanly.
+
+**Dependencies:** `S28-1`.
+
+---
+
+### S28-3 — Add lazy-loaded `3D View` workspace tab (`#tab-3d`), `#view3dPanel` shell & focal bullet selector · FE · Size S [Must Have]
+
+**As a** user exploring computed trajectories, **I want** a `3D View` tab alongside `Trajectory Charts`, `Data Table`, and `Tools` where I can pick which selected round is the focal 3D trajectory (and optionally overlay other selected rounds), **so that** 3D inspection integrates naturally into the existing workspace without slowing initial load.
+
+**Work items:**
+1. **`app/index.html` & `app/ballistics.css`:**
+   - Add `#tab-3d` (`3D View`) in `.tabs` (`lines 336–340`) and `#view3dPanel` (`class="view3d-panel"`) in `<main class="main">` containing:
+     - Top toolbar: focal round `<select id="view3dBulletSelect" aria-label="Focal round for 3D view">`, `"Show other selected rounds"` checkbox (`#view3dShowOthers`), camera preset buttons container (`#view3dCameraBar`), scale exaggeration selector (`#view3dScaleSelect`: `Auto`, `1× True`, `10×`, `25×`), `Reset` & `PNG` action buttons, and active scale badge (`#view3dScaleBadge`).
+     - Viewport container (`#view3dViewport`) with canvas mount, empty-state placeholder (`#view3dEmpty`), WebGL-fallback notice (`#view3dFallback`, `hidden`), and compact corner telemetry HUD (`#view3dHud`).
+     - Bottom playback/scrubber bar (`#view3dPlaybackBar`: `#view3dPlayBtn`, `#view3dSpeedSelect`, `#view3dScrubber`, `#view3dScrubLabel`).
+   - Style `#view3dPanel.active` with `display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden;` (responsive down to `375×667` mobile viewports, `touch-action: none` on the 3D canvas, excluded in `@media print`).
+2. **`app/ballistics.js` (and `app/url-state.js` if `tab=` is present from `S26-5`):**
+   - Add memoized lazy loader `_loadView3d()` (`_lazyLoad('view3d', () => import('./view3d.js'))`, evicting promise on rejection with user-facing error banner via `_setSimulationError`).
+   - Add deferred dirty-flag state (`_view3dDirty`, mirroring `_dopeDirty` / `setTablePendingResults`): `renderResults()` only marks 3D dirty when `#view3dPanel` is inactive and triggers `view3dMod.renderView3D(...)` immediately only when `#view3dPanel` is active.
+   - Inside `switchTab(name, el)`: when switching **to** `'3d'`, lazily load and initialize/flush `app/view3d.js`; when switching **away** from `'3d'`, call `view3dMod?.pauseView3D()` so zero GPU frames render in the background!
+   - Populate `#view3dBulletSelect` whenever results update, preserving the previously chosen focal `bulletId` if still selected (otherwise defaulting to `results[0]`).
+3. **Tests (`tests/ballistics.test.js`, `tests/css-perf.test.js`):** Cover tab switching to/from `'3d'`, lazy load success & failure retry, deferred render flush, pause on tab switch away, focal bullet selection persistence, and CSS token/perf hygiene.
+
+**Coverage:** 100% Jest (`tests/ballistics.test.js`, `tests/css-perf.test.js`).
+
+**Acceptance criteria:**
+- Initial page load on `Trajectory Charts` never imports `app/view3d.js` or `three`.
+- Clicking `#tab-3d` lazily loads `app/view3d.js` and renders the active selected trajectory; switching `#view3dBulletSelect` re-focuses on any other selected round without re-running physics.
+- Switching away from `#tab-3d` immediately pauses the 3D render loop.
+- `npm test` and `npm run knip` pass at 100/100/100/100.
+
+**Dependencies:** `S28-1`, `S28-2`.
+
+---
+
+### S28-4 — Three.js trajectory scene renderer, Mach coloring, ground grid, LoS ray, shadow projection & GPU disposal (`app/view3d.js`) · FE / Graphics · Size M [Must Have]
+
+**As a** shooter inspecting a trajectory in 3D, **I want** a crisp, readable WebGL scene showing the bullet's 3D flight curve colored by Mach regime, optical line of sight, ground range grid with distance markers, ground-plane drop-shadow curve, and Zero / Peak / Transonic / Subsonic callouts, **so that** vertical drop and lateral drift are immediately intuitive in three dimensions.
+
+**Work items:**
+1. **Create `app/view3d.js` (and add to `package.json` `jest.collectCoverageFrom`):**
+   - **Renderer & WebGL guard:** Detect WebGL availability before constructing `WebGLRenderer({ antialias: true, powerPreference: 'high-performance' })`; cap `setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))`; attach `ResizeObserver` on `#view3dViewport`; handle `webglcontextlost` / `webglcontextrestored` events cleanly; if WebGL initialization fails, show `#view3dFallback` with a clear message and zero uncaught errors.
+   - **Procedural range environment (zero external assets):**
+     - Ground range grid (`GridHelper` / custom `LineSegments`) spanning `0` to `maxRange` with tick markers every `100 m` / `100 yd` and crisp `CanvasTexture` sprite distance labels.
+     - Firing-line bore/optic origin marker and dashed optical **Line of Sight (LoS)** ray (`y = 0` at `zeroRange`, showing muzzle sight-height offset below LoS at `range = 0`).
+   - **Trajectory geometry:**
+     - Focal bullet rendered as a smooth `TubeGeometry` along `CatmullRomCurve3` with per-vertex colors encoding Mach regime (`supersonic` → accent/green, `transonic` Mach 1.2 → amber, `subsonic` Mach 1.0 → crimson) plus a projected ground-plane shadow line (`y = groundY`) and subtle vertical drop-sticks at major range ticks so lateral wind/spin/Coriolis drift reads unambiguously in 3D.
+     - When `#view3dShowOthers` is checked and multiple bullets are selected, render secondary active bullets as thinner translucent `Line` / `TubeGeometry` curves in their `colorFor(b)` catalog colors.
+     - Render milestone sprites/rings for **ZERO**, **PEAK (Max Ord)**, **MACH 1.2**, and **MACH 1.0** from `extractMilestones()`.
+   - **Lifecycle & memory hygiene:**
+     - Export `initView3D()`, `renderView3D(results, req, opts)`, `pauseView3D()`, `resumeView3D()`, and `destroyView3D()`.
+     - Explicitly `.dispose()` all replaced geometries, materials, and `CanvasTexture`s on every re-render and dispose renderer + `ResizeObserver` + `document` `visibilitychange` / `pagehide` listeners in `destroyView3D()`.
+     - Render on-demand (`controls` change, playback active, resize, or theme/data update) rather than spinning an idle 60 fps loop when the camera is stationary, saving laptop and mobile battery!
+2. **Tests (`tests/view3d.test.js`):** Unit test WebGL initialization, no-WebGL fallback, `webglcontextlost` / `webglcontextrestored` handlers, trajectory + multi-bullet ghost rendering, milestone sprite creation, `ResizeObserver`, `pauseView3D` / `resumeView3D` / `visibilitychange`, and `.dispose()` invocation counts on rebuild and teardown.
+
+**Coverage:** 100% Jest (`tests/view3d.test.js`).
+
+**Acceptance criteria:**
+- Focal trajectory renders in 3D with Mach-colored tube, LoS ray, ground grid, shadow curve, and milestone markers.
+- Re-computing trajectories or switching focal bullets disposes 100% of prior scene geometries, materials, and textures (verified via mock `.dispose()` assertions).
+- Stationary 3D view does not burn continuous idle rAF frames; hiding tab or backgrounding the browser pauses animation cleanly.
+- Missing WebGL or lost context degrades gracefully to `#view3dFallback` with zero uncaught exceptions.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S28-2`, `S28-3`.
+
+---
+
+### S28-5 — OrbitControls, one-click camera presets & scale-exaggeration controls · FE · Size S [Must Have]
+
+**As a** user exploring drop vs. wind drift from different angles, **I want** smooth mouse/touch orbit-pan-zoom controls, one-click camera presets (`Isometric`, `Shooter POV`, `Side Profile`, `Top-Down`, `Target View`), and a vertical/lateral scale-exaggeration toggle with a clear HUD badge, **so that** I can inspect either true-scale geometry or magnified drop/drift curves effortlessly.
+
+**Work items:**
+1. **`app/view3d.js` (`OrbitControls` & presets):**
+   - Wire `OrbitControls` with damping (`enableDamping = true`), sensible `minDistance`/`maxDistance` clamped to trajectory bounds, and touch gestures (1-finger orbit, 2-finger dolly/pan).
+   - Wire `#view3dCameraBar` buttons (`Isometric`, `Shooter POV`, `Side Profile`, `Top-Down`, `Target View`) and `#view3dResetCamBtn` to `getCameraPreset()`, smoothly interpolating camera position & target over ~300 ms (or snapping immediately when `prefers-reduced-motion: reduce` is active).
+   - Add keyboard shortcuts when `#view3dViewport` is focused (`1`–`5` for camera presets, `R` for Reset Camera, `Space` for Play/Pause when `S28-6` lands).
+2. **Scale exaggeration selector (`#view3dScaleSelect`, `#view3dScaleBadge`):**
+   - Support `'auto'` (default), `'1'` (`1× True Scale`), `'10'` (`10×`), and `'25'` (`25×`).
+   - Persist scale preference in `localStorage` (`bv_view3dScale` via `safeGetItem`/`safeSetItem` in `app/prefs.js`), rebuild 3D trajectory geometry in place on change, and update `#view3dScaleBadge` (`Scale: 10× V/L` or `Scale: 1× True`).
+3. **Tests (`tests/view3d.test.js`):** Cover all 5 camera presets (animated and `prefers-reduced-motion` instant paths), `Reset Camera`, keyboard shortcuts, and scale-mode persistence + badge updates.
+
+**Coverage:** 100% Jest (`tests/view3d.test.js`).
+
+**Acceptance criteria:**
+- Every camera preset frames the active trajectory cleanly; `Shooter POV` aligns behind the optic looking downrange along LoS, `Side Profile` isolates drop/max-ordinate, and `Top-Down` isolates wind/spin/Coriolis drift.
+- Switching `#view3dScaleSelect` updates the 3D geometry and `#view3dScaleBadge` immediately and persists across reload.
+- `prefers-reduced-motion: reduce` disables camera transition tweening.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S28-4`.
+
+---
+
+### S28-6 — Interactive range/time scrubber, animated projectile flight playback & live telemetry HUD · FE · Size M [Should Have]
+
+**As a** shooter visualizing bullet flight over time, **I want** a Play/Pause tracer animation and range scrubber synced to a live HUD readout, **so that** I can watch the bullet cross zero, peak at max ordinate, transition through Mach 1.2, and impact downrange while reading exact drop, lateral drift, velocity, energy, and scope holdovers at any range.
+
+**Work items:**
+1. **`app/view3d.js` (Playback loop & tracer mesh):**
+   - Add a high-visibility projectile marker (`SphereGeometry` + optional subtle halo ring) positioned via `interpolateFlightState(projected, rangeM)` along the focal trajectory curve.
+   - Wire `#view3dPlayBtn` (`▶ Play` / `⏸ Pause`, `aria-pressed`), `#view3dSpeedSelect` (`1` real-time, `0.25` slow-mo, `0.1` ultra-slow), and `#view3dScrubber` (`min="0" max="1000"` normalized range slider with `aria-label="Scrub range along trajectory"`).
+   - Advance playback by real `performance.now()` delta × `speed` against `totalTimeOfFlightSec` (looping or pausing cleanly at max range, and auto-pausing when the user drags `#view3dScrubber` manually or switches away from `#tab-3d`).
+2. **Live telemetry HUD (`#view3dHud`):**
+   - Update DOM nodes via `textContent` (zero `innerHTML`, CSP/XSS-safe) showing Range, Time of Flight (`s`), Drop (cm/in), Elevation (`MOA / MRAD`), Lateral Drift total (with Wind / Spin / Coriolis sub-values when non-zero), Velocity (m/s or fps), Mach (with regime badge), and Energy (J or ft·lb).
+3. **Tests (`tests/view3d.test.js`):** Cover play/pause/complete lifecycle, speed multipliers, scrubber manual drag updates, HUD formatting in both Metric and Imperial, and auto-pause on tab hide.
+
+**Coverage:** 100% Jest (`tests/view3d.test.js`).
+
+**Acceptance criteria:**
+- Clicking Play animates the projectile marker smoothly from muzzle to max range at accurate relative `timeOfFlightSec` pacing; dragging `#view3dScrubber` updates the 3D marker and `#view3dHud` instantaneously.
+- HUD values match the trajectory data table and range readout at equivalent ranges.
+- Playback never starts automatically on tab open (respecting `prefers-reduced-motion` and battery).
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S28-5`.
+
+---
+
+### S28-7 — Downrange target plate, impact offset reticle & 3D wind-vector indicator · FE · Size S [Should Have]
+
+**As a** precision shooter assessing real-world impact offset, **I want** a scaled target plate at the end of the range showing the bullet's exact point of impact relative to line of sight, plus a 3D wind-direction arrow at the firing line, **so that** crosswind direction and terminal drop/drift offset are unmistakable at a glance.
+
+**Work items:**
+1. **Downrange target plate (`app/view3d.js`):**
+   - Place a perpendicular circular target reticle (`RingGeometry` + crosshair lines + `CanvasTexture` ring annotations) at `maxRange` centered on the optical Line of Sight (`x = 0, y = 0`), with a contrasting impact dot plotted at the bullet's terminal `(x, y)` offset and a dashed line connecting center-of-target to point-of-impact.
+   - When multiple bullets are overlaid (`#view3dShowOthers`), render each active bullet's impact dot on the target plate in its series color so users can visually compare dispersion/POI shift across loads in `Target View`!
+2. **3D wind-vector indicator (`app/view3d.js`):**
+   - When `req.windSpeedKph > 0`, render a 3D `ArrowHelper` (or procedural chevron arrow + `CanvasTexture` speed/compass label e.g. `"16 km/h from E"`) near the firing line oriented along the meteorological wind vector (`windDirectionDeg`), scaled proportionally to wind speed; omit when `windSpeedKph === 0`.
+3. **Tests (`tests/view3d.test.js`, `tests/view3d-math.test.js`):** Assert wind-vector orientation across cardinal/intercardinal angles (`0°` headwind, `90°` from East blowing left/right matching Pejsa sign convention in `engine.ts`, `180°` tailwind, `270°` from West), omission at `0` wind, and single/multi-bullet target plate impact coordinates.
+
+**Coverage:** 100% Jest (`tests/view3d.test.js`, `tests/view3d-math.test.js`).
+
+**Acceptance criteria:**
+- Target plate centers on LoS at `maxRange` and plots exact impact offsets for the focal bullet (and comparison bullets when enabled).
+- Wind arrow direction matches the sidebar `Wind Dir` convention (`90° = E = right crosswind`) and hides cleanly at zero wind.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S28-4`.
+
+---
+
+### S28-8 — Light/dark theme sync, Metric/Imperial reactivity & 3D PNG snapshot export · FE · Size XS [Should Have]
+
+**As a** user switching between Light/Dark mode, Metric/Imperial units, or saving visuals for range notes, **I want** the 3D scene and HUD to react immediately to theme and unit toggles and export crisp PNG snapshots, **so that** the 3D view matches the rest of the application seamlessly.
+
+**Work items:**
+1. **Theme reactivity (`app/view3d.js`, `app/ballistics.js`):**
+   - Define dark (`#080b0f` background, cyan LoS, dim slate grid) and light (`#f0f4f8` background, `#0077aa` LoS, crisp slate grid & dark sprite text) scene palettes in `app/view3d.js`, exporting `applyView3DTheme(theme)`.
+   - Invoke `applyView3DTheme(theme)` from `initThemeToggle` callback in `app/ballistics.js` whenever `app/view3d.js` is already loaded (no eager import if not yet loaded!).
+2. **Unit-system reactivity (`app/view3d.js`, `app/ballistics.js`):**
+   - Invoke `setView3DUnitSystem(unitSystem)` inside `setUnitSystem()` in `app/ballistics.js` (when loaded) to regenerate range marker labels (`m` ↔ `yd`), wind label (`km/h` ↔ `mph`), and `#view3dHud` readouts in place without losing the user's current camera angle or scrubber position.
+3. **PNG snapshot export (`app/view3d.js`, `app/io.js`):**
+   - Wire `#view3dExportPngBtn` to render one synchronous frame (`renderer.render(scene, camera)`), capture `canvas.toDataURL('image/png')`, and trigger download `<bullet-slug>-3d-trajectory.png` (without enabling `preserveDrawingBuffer: true` during continuous rendering).
+4. **Tests (`tests/view3d.test.js`, `tests/ballistics.test.js`):** Verify theme toggle updates scene background & grid colors, unit toggle updates labels/HUD without resetting camera, and PNG export triggers a valid `data:image/png` download.
+
+**Coverage:** 100% Jest (`tests/view3d.test.js`, `tests/ballistics.test.js`).
+
+**Acceptance criteria:**
+- Toggling `#themeToggle` updates 3D background, gridlines, LoS color, and distance sprites immediately with legible contrast in both themes.
+- Toggling `#unitToggle` converts 3D distance markers, wind arrow label, and telemetry HUD between Metric and Imperial without resetting the user's camera orbit.
+- Clicking `PNG` in `#view3dPanel` downloads a non-blank PNG image of the current 3D view with zero CSP violations.
+- `npm test` passes at 100/100/100/100.
+
+**Dependencies:** `S28-4`, `S28-6`.
+
+---
+
+### S28-9 — Puppeteer E2E smoke tests, lazy-load budget check & architecture docs (`contracts/view3d-trajectory.md`, `README.md`) · QA / DX · Size S [Must Have]
+
+**As a** maintainer shipping Three.js to production GitHub Pages, **I want** automated Puppeteer E2E verification against `dist/` proving Three.js stays lazy-loaded until `#tab-3d` is opened and renders error-free under strict CSP, plus concise architecture documentation, **so that** regressions in bundling, CSP, or 3D interactivity are caught in CI.
+
+**Work items:**
+1. **`tests/e2e/app.e2e.test.js`:**
+   - Add `describe('3D trajectory view (Sprint 28)', ...)`:
+     1. Intercept/observe network responses during initial `loadApp()` + `waitForResults(1)` on `#tab-charts` and assert **zero** requests matching `/assets\/three-.*\.js/` were fetched.
+     2. Click `#tab-3d`, wait for `#view3dPanel.active`, verify the lazy `three-*.js` chunk loads cleanly and either `#view3dViewport canvas` has `width > 0 && height > 0` OR `#view3dFallback` is visibly displayed (graceful fallback if headless environment lacks WebGL/SwiftShader), with zero `pageerror` or console/CSP errors.
+     3. Select a second bullet, switch `#view3dBulletSelect` to it, click a camera preset button (e.g. `Side Profile`) and adjust `#view3dScrubber`, asserting `#view3dHud` updates with non-empty range/drop/velocity values.
+     4. Switch back to `#tab-charts` and confirm clean transition with zero errors.
+2. **Documentation (`contracts/view3d-trajectory.md`, `contracts/CHANGELOG.md`, `README.md`):**
+   - Document the 3D coordinate system, scale-exaggeration contract, lazy chunk + SW precache exclusion, WebGL disposal lifecycle, and fallback guarantees in `contracts/view3d-trajectory.md` (logged in `contracts/CHANGELOG.md`).
+   - Add `3D Trajectory View` to the Features table, Architecture tree (`app/view3d.js`, `app/view3d-math.js`, `app/view3d-loader.js`), and Test suites table in `README.md`.
+
+**Coverage:** 100% Jest + full Puppeteer E2E (`npm run build && npm run test:e2e`).
+
+**Acceptance criteria:**
+- Initial page load fetches zero `three-*.js` assets (asserted in E2E).
+- Opening `#tab-3d` renders the 3D view (or verified WebGL fallback) with zero `pageerror`, console, or CSP errors.
+- `npm test`, `npm run knip`, `npm run build`, and `npm run test:e2e` all pass cleanly.
+
+**Dependencies:** `S28-1` through `S28-8`.
