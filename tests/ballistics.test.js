@@ -76,6 +76,10 @@ function buildDOM() {
       <option value="270">W (← left)</option>
       <option value="315">NW</option>
     </select>
+    <div class="atmo-presets-row">
+      <label for="atmoPreset">Atmo Preset</label>
+      <select id="atmoPreset"><option value="">— Presets —</option></select>
+    </div>
     <input id="altitude"    value="0"   />
     <input id="pressureHpa" value=""    />
     <input id="temperature" value="59"  />
@@ -5415,5 +5419,73 @@ describe('ENH-5: profiles, atmosphere/Eotvos controls, and custom bullet drag CS
     csvInput.dispatchEvent(new Event('change'));
     await flushMicrotasks();
     expect(document.getElementById('cbDragCsv-error').textContent).toBe('Error reading file.');
+  });
+});
+
+describe('S25-11: atmospheric condition presets dropdown', () => {
+  test('selecting a preset populates altitude, temperature, and pressureHpa fields', () => {
+    mod.init();
+    const presetSel = document.getElementById('atmoPreset');
+    // Presets should have been populated
+    expect(presetSel.options.length).toBeGreaterThan(1);
+
+    // Select the first preset (ISA Sea Level: altM=0, tempC=15, pressHpa=1013.25)
+    presetSel.value = '0';
+    presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+
+    // Altitude should be 0 and pressure 1013.25
+    const altEl  = document.getElementById('altitude');
+    const pressEl = document.getElementById('pressureHpa');
+    const tempEl  = document.getElementById('temperature');
+    expect(Number(altEl.value)).toBe(0);
+    expect(Number(pressEl.value)).toBeCloseTo(1013.25, 1);
+    expect(Number(tempEl.value)).toBe(15);
+  });
+
+  test('selecting placeholder (empty) preset value is a no-op', () => {
+    mod.init();
+    const presetSel = document.getElementById('atmoPreset');
+    document.getElementById('altitude').value = '999';
+    // Set empty value (placeholder) and dispatch change — should not throw and must not alter altitude
+    presetSel.value = '';
+    presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(document.getElementById('altitude').value).toBe('999');
+  });
+
+  test('manual edit of an atmospheric field clears the active preset indicator', () => {
+    mod.init();
+    const presetSel = document.getElementById('atmoPreset');
+    // Select Denver preset — indicator stays after preset application (not cleared by its own events)
+    presetSel.value = '1';
+    presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+    expect(presetSel.value).toBe('1');
+
+    // Now manually edit altitude — the input listener should clear presetSel
+    document.getElementById('altitude').dispatchEvent(new Event('input', { bubbles: true }));
+    expect(presetSel.value).toBe('');
+  });
+
+  test('manual edit of temperature clears preset indicator', () => {
+    mod.init();
+    const presetSel = document.getElementById('atmoPreset');
+    presetSel.value = '2';
+    document.getElementById('temperature').dispatchEvent(new Event('input', { bubbles: true }));
+    expect(presetSel.value).toBe('');
+  });
+
+  test('manual edit of pressureHpa clears preset indicator', () => {
+    mod.init();
+    const presetSel = document.getElementById('atmoPreset');
+    presetSel.value = '3';
+    document.getElementById('pressureHpa').dispatchEvent(new Event('input', { bubbles: true }));
+    expect(presetSel.value).toBe('');
+  });
+
+  test('manual edit of humidityPercent clears preset indicator', () => {
+    mod.init();
+    const presetSel = document.getElementById('atmoPreset');
+    presetSel.value = '4';
+    document.getElementById('humidityPercent').dispatchEvent(new Event('input', { bubbles: true }));
+    expect(presetSel.value).toBe('');
   });
 });

@@ -33,6 +33,7 @@ import {
 import { loadProfiles, saveProfile, deleteProfile } from './profiles.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
+import { ATMOSPHERIC_PRESETS } from './presets.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -1269,6 +1270,47 @@ function init() {
   document.getElementById('unitToggle')?.addEventListener('click', () => {
     toggleUnitSystem();
   }, { signal });
+
+  // ── Atmospheric presets (S25-11) ─────────────────────────────────────────────
+  const presetSel = document.getElementById('atmoPreset');
+  /* istanbul ignore else -- #atmoPreset is always present in the app shell */
+  if (presetSel) {
+    ATMOSPHERIC_PRESETS.forEach((p, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = p.label;
+      presetSel.appendChild(opt);
+    });
+
+    // Flag to suppress the clear-on-manual-edit listener while the preset itself
+    // is populating fields (the input events it dispatches are programmatic, not manual).
+    let _presetApplying = false;
+
+    presetSel.addEventListener('change', () => {
+      if (!presetSel.value) return; // placeholder selected — no-op
+      const p = ATMOSPHERIC_PRESETS[+presetSel.value];
+      /* istanbul ignore next -- defensive guard; select options always map to valid indices */
+      if (!p) return;
+      _presetApplying = true;
+      // Write metric values directly; units.js writeMetricInputValue handles conversion
+      _setMetricInputVal('altitude',    'altitude', p.altM);
+      _setMetricInputVal('temperature', 'temp',     p.tempC);
+      _setMetricInputVal('pressureHpa', 'pressure', p.pressHpa);
+      // Dispatch input events so recompute and URL-sync fire
+      ['altitude', 'temperature', 'pressureHpa'].forEach(id => {
+        document.getElementById(id)?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      _presetApplying = false;
+    }, { signal });
+
+    // Clear preset indicator when any atmospheric field is manually edited
+    ['altitude', 'temperature', 'pressureHpa', 'humidityPercent'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', () => {
+        if (_presetApplying) return;
+        presetSel.value = '';
+      }, { signal });
+    });
+  }
 
   // Bullet search filter & clear selection
   const searchInput = document.getElementById('bulletSearch');
