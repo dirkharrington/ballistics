@@ -646,12 +646,17 @@ function initBcTruing({ getContext, loadSimulate, saveTrued }) {
       return;
     }
     const dragModel = ctx.req.dragModel === 'G7' || ctx.req.dragModel === 'G5' ? ctx.req.dragModel : 'G1';
-    const catalogBc = ctx.bullet[bcFieldFor(dragModel)] ?? ctx.bullet.ballisticCoefficient;
-    const deltaPct = Math.round((bc - catalogBc) / catalogBc * 1000) / 10;
+    const catalogBc = ctx.bullet[bcFieldFor(dragModel)];
     _bc = { baseBullet: ctx.baseBullet, bc, dragModel };
     $('bcTruingValue').textContent = `${dragModel} ${bc.toFixed(3)}`;
-    $('bcTruingCatalog').textContent = catalogBc.toFixed(3);
-    $('bcTruingDelta').textContent = `${deltaPct > 0 ? '+' : ''}${deltaPct}%`;
+    if (catalogBc != null) {
+      const deltaPct = Math.round((bc - catalogBc) / catalogBc * 1000) / 10;
+      $('bcTruingCatalog').textContent = catalogBc.toFixed(3);
+      $('bcTruingDelta').textContent = `${deltaPct > 0 ? '+' : ''}${deltaPct}%`;
+    } else {
+      $('bcTruingCatalog').textContent = '—';
+      $('bcTruingDelta').textContent = '—';
+    }
     $('bcTruingResult').style.display = '';
     $('applyBcBtn').disabled = false;
   });

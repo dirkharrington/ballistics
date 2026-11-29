@@ -1495,13 +1495,14 @@ describe('initBcTruing UI', () => {
     expect(deps.saveTrued).toHaveBeenCalledWith(baseBullet, expect.closeTo(0.15, 3), 'G5');
   });
 
-  test('G7 model without a catalog G7 BC falls back to the G1 BC for the comparison', async () => {
+  test('G7 model without a catalog G7 BC shows dashes for catalog and delta', async () => {
     const noG7 = { id: 'b', name: 'Base', ballisticCoefficient: 0.4 };
     ctx = { baseBullet: noG7, bullet: noG7, req: { dragModel: 'G7' } };
     fill('500', String(100 / 0.5));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G7 0.500');
-    expect(document.getElementById('bcTruingCatalog').textContent).toBe('0.400');
+    expect(document.getElementById('bcTruingCatalog').textContent).toBe('—');
+    expect(document.getElementById('bcTruingDelta').textContent).toBe('—');
   });
 
   test('apply surfaces save failures, falls back to a default message, and is inert before a solve', async () => {

@@ -3077,7 +3077,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-2 — Fix BC truing to bisect over the active drag model's BC field · FE · Size S [Must Have]
+### S25-2 — Fix BC truing to bisect over the active drag model's BC field · FE · Size S [Must Have] ✓ Done (PR #226)
 
 **As a** shooter using G7 drag mode for catalog ammunition, **I want** BC truing to find a G7 ballistic coefficient that reproduces my observed drop, **so that** I can apply a trued G7 BC to my custom bullet rather than receiving a "Cannot converge" error.
 
