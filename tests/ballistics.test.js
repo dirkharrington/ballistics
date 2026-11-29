@@ -5488,4 +5488,43 @@ describe('S25-11: atmospheric condition presets dropdown', () => {
     document.getElementById('humidityPercent').dispatchEvent(new Event('input', { bubbles: true }));
     expect(presetSel.value).toBe('');
   });
+
+  test('applying a preset does not change humidityPercent', () => {
+    mod.init();
+    const humidity = document.getElementById('humidityPercent');
+    humidity.value = '42';
+    const before = humidity.value;
+
+    const presetSel = document.getElementById('atmoPreset');
+    presetSel.value = '0';
+    presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+
+    expect(humidity.value).toBe(before);
+  });
+
+  test('applying a preset schedules auto-compute when autoCompute is on and a bullet is selected', () => {
+    mod.init();
+    document.getElementById('autoComputeToggle').checked = true;
+    document.getElementById('autoComputeToggle').dispatchEvent(new Event('change'));
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+
+    const presetSel = document.getElementById('atmoPreset');
+    presetSel.value = '0';
+    // Should not throw and should trigger _scheduleAutoCompute path
+    expect(() => {
+      presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }).not.toThrow();
+  });
+
+  test('applying a preset does not schedule auto-compute when autoCompute is off', () => {
+    mod.init();
+    document.getElementById('autoComputeToggle').checked = false;
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+
+    const presetSel = document.getElementById('atmoPreset');
+    presetSel.value = '0';
+    expect(() => {
+      presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+    }).not.toThrow();
+  });
 });

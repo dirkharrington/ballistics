@@ -1282,31 +1282,25 @@ function init() {
       presetSel.appendChild(opt);
     });
 
-    // Flag to suppress the clear-on-manual-edit listener while the preset itself
-    // is populating fields (the input events it dispatches are programmatic, not manual).
-    let _presetApplying = false;
-
     presetSel.addEventListener('change', () => {
       if (!presetSel.value) return; // placeholder selected — no-op
       const p = ATMOSPHERIC_PRESETS[+presetSel.value];
       /* istanbul ignore next -- defensive guard; select options always map to valid indices */
       if (!p) return;
-      _presetApplying = true;
       // Write metric values directly; units.js writeMetricInputValue handles conversion
       _setMetricInputVal('altitude',    'altitude', p.altM);
       _setMetricInputVal('temperature', 'temp',     p.tempC);
       _setMetricInputVal('pressureHpa', 'pressure', p.pressHpa);
-      // Dispatch input events so recompute and URL-sync fire
-      ['altitude', 'temperature', 'pressureHpa'].forEach(id => {
-        document.getElementById(id)?.dispatchEvent(new Event('input', { bubbles: true }));
-      });
-      _presetApplying = false;
+      // Persist and schedule recompute directly — avoids synthetic input events that
+      // would strip dataset.canonicalMetric / dataset.renderedDisplay via onParamChange,
+      // causing the rounded display value to be read back instead of the exact preset value.
+      _persistInputs();
+      if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
     }, { signal });
 
     // Clear preset indicator when any atmospheric field is manually edited
     ['altitude', 'temperature', 'pressureHpa', 'humidityPercent'].forEach(id => {
       document.getElementById(id)?.addEventListener('input', () => {
-        if (_presetApplying) return;
         presetSel.value = '';
       }, { signal });
     });
