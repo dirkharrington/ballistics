@@ -1338,6 +1338,25 @@ describe('solveBC', () => {
   });
 });
 
+describe('solveBC bisects the active drag model BC field', () => {
+  const bullet = {
+    id: 'b', name: 'T', bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
+    ballisticCoefficient: 0.475, ballisticCoefficientG7: 0.24, ballisticCoefficientG5: 0.4, bulletDiameterMm: 7.82,
+  };
+  const req = { zeroRangeMeters: 100, windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15 };
+  const simOn = field => (b, params) => ({
+    points: [{ rangeMeters: 0, dropCm: 0 }, { rangeMeters: params.maxRangeMeters, dropCm: -(100 / b[field]) }],
+  });
+  test('G7 converges on ballisticCoefficientG7', () => {
+    const bc = solveBC(100 / 0.25, 500, { simulate: simOn('ballisticCoefficientG7'), bullet, req: { ...req, dragModel: 'G7' } });
+    expect(Math.abs(bc - 0.25) / 0.25).toBeLessThan(0.01);
+  });
+  test('G5 converges on ballisticCoefficientG5', () => {
+    const bc = solveBC(100 / 0.35, 500, { simulate: simOn('ballisticCoefficientG5'), bullet, req: { ...req, dragModel: 'G5' } });
+    expect(Math.abs(bc - 0.35) / 0.35).toBeLessThan(0.01);
+  });
+});
+
 describe('BC truing naming and fields', () => {
   const base = {
     name: 'Base', shortName: 'B', bulletWeightGrams: 10.89, ballisticCoefficient: 0.475,
@@ -1351,23 +1370,26 @@ describe('BC truing naming and fields', () => {
     expect(n.endsWith(' (trued-BC)')).toBe(true);
   });
   test('G1 solve replaces the G1 column; G7 solve replaces the G7 column; MV stays nominal', () => {
-    const g1 = truedBcBulletFields(base, 0.51234, false);
+    const g1 = truedBcBulletFields(base, 0.51234, 'G1');
     expect(g1.ballisticCoefficientG1).toBe('0.5123');
     expect(g1.ballisticCoefficientG7).toBe('0.24');
     expect(g1.muzzleVelocityFps).toBe('2647.6');
-    const g7 = truedBcBulletFields(base, 0.26, true);
+    const g7 = truedBcBulletFields(base, 0.26, 'G7');
     expect(g7.ballisticCoefficientG1).toBe('0.475');
     expect(g7.ballisticCoefficientG7).toBe('0.26');
     expect(g7.name).toBe('Base (trued-BC)');
+    const g5 = truedBcBulletFields(base, 0.31, 'G5');
+    expect(g5.ballisticCoefficientG5).toBe('0.31');
+    expect(g5.ballisticCoefficientG1).toBe('0.475');
   });
 });
 
 describe('initBcTruing UI', () => {
-  const baseBullet = { id: 'b', name: 'Base', ballisticCoefficient: 0.4, ballisticCoefficientG7: 0.2 };
+  const baseBullet = { id: 'b', name: 'Base', ballisticCoefficient: 0.4, ballisticCoefficientG7: 0.2, ballisticCoefficientG5: 0.2 };
   // drop (cm, positive below LOS) = 100 / bc → decreasing in BC
   const fakeSim = (b, params) => ({ points: [
     { rangeMeters: 0, dropCm: 0 },
-    { rangeMeters: params.maxRangeMeters, dropCm: -(100 / b.ballisticCoefficient) },
+    { rangeMeters: params.maxRangeMeters, dropCm: -(100 / (params.dragModel === 'G7' ? b.ballisticCoefficientG7 : params.dragModel === 'G5' ? b.ballisticCoefficientG5 : b.ballisticCoefficient)) },
   ] });
   let deps;
   let ctx;
@@ -1450,18 +1472,36 @@ describe('initBcTruing UI', () => {
     expect(document.getElementById('bcTruingDelta').textContent).toBe('+25%');
     expect(document.getElementById('applyBcBtn').disabled).toBe(false);
     document.getElementById('applyBcBtn').click();
-    expect(deps.saveTrued).toHaveBeenCalledWith(baseBullet, expect.closeTo(0.5, 3), false);
+    expect(deps.saveTrued).toHaveBeenCalledWith(baseBullet, expect.closeTo(0.5, 3), 'G1');
     expect(document.getElementById('bcTruingApplyMsg').textContent).toMatch(/Saved/);
   });
 
   test('G7 model uses the G7 column and shows a negative delta without a plus sign', async () => {
-    ctx = { baseBullet, bullet: { ...baseBullet, ballisticCoefficient: 0.2 }, req: { dragModel: 'G7' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G7' } };
     fill('500', String(100 / 0.15));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G7 0.150');
     expect(document.getElementById('bcTruingDelta').textContent).toBe('-25%');
     document.getElementById('applyBcBtn').click();
-    expect(deps.saveTrued).toHaveBeenCalledWith(baseBullet, expect.closeTo(0.15, 3), true);
+    expect(deps.saveTrued).toHaveBeenCalledWith(baseBullet, expect.closeTo(0.15, 3), 'G7');
+  });
+
+  test('G5 model labels the result G5 and saves with dragModel G5', async () => {
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G5' } };
+    fill('500', String(100 / 0.15));
+    await solve();
+    expect(document.getElementById('bcTruingValue').textContent).toBe('G5 0.150');
+    document.getElementById('applyBcBtn').click();
+    expect(deps.saveTrued).toHaveBeenCalledWith(baseBullet, expect.closeTo(0.15, 3), 'G5');
+  });
+
+  test('G7 model without a catalog G7 BC falls back to the G1 BC for the comparison', async () => {
+    const noG7 = { id: 'b', name: 'Base', ballisticCoefficient: 0.4 };
+    ctx = { baseBullet: noG7, bullet: noG7, req: { dragModel: 'G7' } };
+    fill('500', String(100 / 0.5));
+    await solve();
+    expect(document.getElementById('bcTruingValue').textContent).toBe('G7 0.500');
+    expect(document.getElementById('bcTruingCatalog').textContent).toBe('0.400');
   });
 
   test('apply surfaces save failures, falls back to a default message, and is inert before a solve', async () => {

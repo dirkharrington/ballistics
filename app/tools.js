@@ -538,6 +538,13 @@ const BC_SOLVE_MAX = 1.5;
 const BC_SOLVE_TOL = 0.0001;
 const BC_SOLVE_MAX_ITER = 100;
 
+/** Bullet-object field the engine reads as BC for a given drag model. */
+function bcFieldFor(dragModel) {
+  if (dragModel === 'G7') return 'ballisticCoefficientG7';
+  if (dragModel === 'G5') return 'ballisticCoefficientG5';
+  return 'ballisticCoefficient';
+}
+
 /**
  * Bisect for the ballistic coefficient (active drag model) whose drop at `rangeM`
  * matches `observedDropCm` (positive = below line of sight). MV is held fixed at the
@@ -550,12 +557,13 @@ const BC_SOLVE_MAX_ITER = 100;
  */
 function solveBC(observedDropCm, rangeM, params) {
   const { simulate, bullet, req } = params;
+  const bcField = bcFieldFor(req.dragModel);
   const base = applyMvSensitivity(bullet, req.mvSensMps, req.temperatureC);
   const steps = Math.ceil(rangeM / 500);
   const simReq = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
   const dropFor = bc => {
     try {
-      const res = simulate({ ...base, ballisticCoefficient: bc }, simReq);
+      const res = simulate({ ...base, [bcField]: bc }, simReq);
       const last = res.points[res.points.length - 1];
       if (!last || last.rangeMeters < rangeM - 1e-6) return UNREACHABLE_DROP_CM;
       return -interpolateAt(res.points, rangeM, 'dropCm') - observedDropCm;
@@ -582,15 +590,17 @@ function truedBcBulletName(originalName) {
 }
 
 /** Custom-bullet form fields for a copy of `bullet` with the solved BC in the active drag-model column. */
-function truedBcBulletFields(bullet, bc, useG7) {
+function truedBcBulletFields(bullet, bc, dragModel) {
   const fields = truedBulletFields(bullet, bullet.muzzleVelocityMps);
   const bcStr = String(Math.round(bc * 10000) / 10000);
   fields.name = truedBcBulletName(bullet.name);
-  if (useG7) fields.ballisticCoefficientG7 = bcStr; else fields.ballisticCoefficientG1 = bcStr;
+  if (dragModel === 'G7') fields.ballisticCoefficientG7 = bcStr;
+  else if (dragModel === 'G5') fields.ballisticCoefficientG5 = bcStr;
+  else fields.ballisticCoefficientG1 = bcStr;
   return fields;
 }
 
-let _bc = null;            // { baseBullet, bc, useG7 }
+let _bc = null;            // { baseBullet, bc, dragModel }
 let _bcGetContext = null;
 
 /** Enable Solve only once a simulation (and bullet selection) exists. */
@@ -602,7 +612,7 @@ function refreshBcTruing() {
 /**
  * Wire the BC Truing card (mirrors initMvTruing).
  * @param {{ getContext: Function, loadSimulate: Function,
- *           saveTrued: (baseBullet:object, bc:number, useG7:boolean) => ({ok:boolean, name?:string, message?:string}) }} deps
+ *           saveTrued: (baseBullet:object, bc:number, dragModel:string) => ({ok:boolean, name?:string, message?:string}) }} deps
  */
 function initBcTruing({ getContext, loadSimulate, saveTrued }) {
   _bc = null;
@@ -635,11 +645,11 @@ function initBcTruing({ getContext, loadSimulate, saveTrued }) {
       setError('No ballistic coefficient reproduces that drop. Check range, drop and units.');
       return;
     }
-    const useG7 = ctx.req.dragModel === 'G7' && typeof ctx.baseBullet.ballisticCoefficientG7 === 'number';
-    const catalogBc = ctx.bullet.ballisticCoefficient;
+    const dragModel = ctx.req.dragModel === 'G7' || ctx.req.dragModel === 'G5' ? ctx.req.dragModel : 'G1';
+    const catalogBc = ctx.bullet[bcFieldFor(dragModel)] ?? ctx.bullet.ballisticCoefficient;
     const deltaPct = Math.round((bc - catalogBc) / catalogBc * 1000) / 10;
-    _bc = { baseBullet: ctx.baseBullet, bc, useG7 };
-    $('bcTruingValue').textContent = `${useG7 ? 'G7' : 'G1'} ${bc.toFixed(3)}`;
+    _bc = { baseBullet: ctx.baseBullet, bc, dragModel };
+    $('bcTruingValue').textContent = `${dragModel} ${bc.toFixed(3)}`;
     $('bcTruingCatalog').textContent = catalogBc.toFixed(3);
     $('bcTruingDelta').textContent = `${deltaPct > 0 ? '+' : ''}${deltaPct}%`;
     $('bcTruingResult').style.display = '';
@@ -648,7 +658,7 @@ function initBcTruing({ getContext, loadSimulate, saveTrued }) {
 
   $('applyBcBtn')?.addEventListener('click', () => {
     if (!_bc) return;
-    const res = saveTrued(_bc.baseBullet, _bc.bc, _bc.useG7);
+    const res = saveTrued(_bc.baseBullet, _bc.bc, _bc.dragModel);
     $('bcTruingApplyMsg').textContent = res.ok ? `Saved “${res.name}”.` : (res.message ?? 'Could not save bullet.');
   });
 }

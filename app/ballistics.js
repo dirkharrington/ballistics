@@ -297,7 +297,7 @@ async function _ensureToolsLoaded() {
     toolsMod.initBcTruing({
       getContext: _getTruingContext,
       loadSimulate: () => _bcLoadSimulateFn(),
-      saveTrued: (baseBullet, bc, useG7) => _saveTruedBullet(toolsMod.truedBcBulletFields(baseBullet, bc, useG7), baseBullet),
+      saveTrued: (baseBullet, bc, dragModel) => _saveTruedBullet(toolsMod.truedBcBulletFields(baseBullet, bc, dragModel), baseBullet),
     });
   }
   toolsMod.setToolsUnitSystem(unitSystem);
