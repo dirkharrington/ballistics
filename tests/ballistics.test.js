@@ -62,6 +62,9 @@ function buildDOM() {
       <input type="text" id="profileNameInput" />
       <button type="button" id="saveProfileBtn">SAVE</button>
       <button type="button" id="deleteProfileBtn" disabled>DEL</button>
+      <button type="button" id="exportProfilesBtn">EXPORT</button>
+      <button type="button" id="importProfilesBtn">IMPORT</button>
+      <input type="file" id="importProfilesInput" accept=".json" style="display:none" aria-hidden="true">
     </div>
     <input id="zeroRange"   value="100" />
     <input id="maxRange"    value="500" />
@@ -5415,5 +5418,181 @@ describe('ENH-5: profiles, atmosphere/Eotvos controls, and custom bullet drag CS
     csvInput.dispatchEvent(new Event('change'));
     await flushMicrotasks();
     expect(document.getElementById('cbDragCsv-error').textContent).toBe('Error reading file.');
+  });
+
+  test('S25-9: exportProfilesBtn triggers download; shows toast when no profiles', () => {
+    mod.init();
+
+    // No profiles → toast
+    document.getElementById('exportProfilesBtn').click();
+    expect(document.getElementById('toast').textContent).toBe('No profiles to export.');
+
+    // Save a profile then export
+    document.getElementById('profileNameInput').value = 'Export Test';
+    document.getElementById('saveProfileBtn').click();
+
+    // Set up mocks following the existing export pattern in this test suite
+    const prevBlobCalls = global.Blob.mock ? global.Blob.mock.calls.length : 0;
+    const appendSpy = jest.spyOn(document.body, 'appendChild').mockImplementation(() => {});
+    const removeSpy = jest.spyOn(document.body, 'removeChild').mockImplementation(() => {});
+    const prevCreateCalls = global.URL.createObjectURL.mock ? global.URL.createObjectURL.mock.calls.length : 0;
+    const revokeSpy = jest.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const clickSpy  = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+
+    document.getElementById('exportProfilesBtn').click();
+
+    // Blob was constructed with JSON array containing the profile
+    if (global.Blob.mock) {
+      const blobContent = global.Blob.mock.calls[prevBlobCalls]?.[0]?.[0];
+      expect(blobContent).toBeTruthy();
+      const parsed = JSON.parse(blobContent);
+      expect(Array.isArray(parsed)).toBe(true);
+      expect(parsed[0].name).toBe('Export Test');
+    }
+    expect(appendSpy).toHaveBeenCalled();
+    expect(clickSpy).toHaveBeenCalled();
+    expect(removeSpy).toHaveBeenCalled();
+
+    appendSpy.mockRestore();
+    removeSpy.mockRestore();
+    revokeSpy.mockRestore();
+    clickSpy.mockRestore();
+  });
+
+  test('S25-9: importProfilesBtn triggers file input click', () => {
+    mod.init();
+    const inputClickSpy = jest.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    document.getElementById('importProfilesBtn').click();
+    expect(inputClickSpy).toHaveBeenCalled();
+    inputClickSpy.mockRestore();
+  });
+
+  test('S25-9: importProfilesInput change — invalid JSON shows toast', () => {
+    mod.init();
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      readAsText: jest.fn(),
+    }));
+
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File(['bad json'], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: '{bad' } });
+    expect(document.getElementById('toast').textContent).toBe('Invalid JSON file.');
+  });
+
+  test('S25-9: importProfilesInput change — non-array JSON shows toast', () => {
+    mod.init();
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      readAsText: jest.fn(),
+    }));
+
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File(['{}'], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: '{}' } });
+    expect(document.getElementById('toast').textContent).toBe('File is not a profile array.');
+  });
+
+  test('S25-9: importProfilesInput change — no file is no-op', () => {
+    mod.init();
+    const toast = document.getElementById('toast');
+    toast.textContent = '';
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [] });
+    input.dispatchEvent(new Event('change'));
+    expect(toast.textContent).toBe('');
+  });
+
+  test('S25-9: importProfilesInput change — imports valid profiles, skips invalid, refreshes dropdown', () => {
+    mod.init();
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      readAsText: jest.fn(),
+    }));
+
+    const goodProfile = {
+      name: 'Imported One',
+      params: {
+        bulletIds: ['308-win-168gr'], dragModel: 'G1',
+        zero: 100, maxRange: 1000, wind: 0, windDir: 90,
+        altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0,
+      },
+    };
+    const payload = JSON.stringify([goodProfile, { bad: true }]);
+
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File([payload], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: payload } });
+
+    expect(document.getElementById('toast').textContent).toMatch(/Imported 1 of 2/);
+    expect(document.getElementById('toast').textContent).toMatch(/1 skipped/);
+    const opts = Array.from(document.getElementById('profileSelect').options).map(o => o.value);
+    expect(opts).toContain('Imported One');
+  });
+
+  test('S25-9: importProfilesInput change — all valid profiles imported, no skipped message', () => {
+    mod.init();
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      readAsText: jest.fn(),
+    }));
+
+    const makeProfile = name => ({
+      name,
+      params: {
+        bulletIds: ['308-win-168gr'], dragModel: 'G1',
+        zero: 100, maxRange: 1000, wind: 0, windDir: 90,
+        altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0,
+      },
+    });
+    const payload = JSON.stringify([makeProfile('Solo Import')]);
+
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File([payload], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: payload } });
+
+    const toastText = document.getElementById('toast').textContent;
+    expect(toastText).toMatch(/Imported 1 of 1/);
+    expect(toastText).not.toMatch(/skipped/);
+  });
+
+  test('S25-9: importProfilesInput change — saveProfile failure (limit) counts as skipped', () => {
+    // Pre-fill to MAX_PROFILES (20) using localStorage directly
+    const { saveProfile: sp } = require('../app/profiles.js');
+    const baseParams = {
+      bulletIds: ['308-win-168gr'], dragModel: 'G1',
+      zero: 100, maxRange: 1000, wind: 0, windDir: 90,
+      altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0,
+    };
+    for (let i = 1; i <= 20; i++) sp(`Pre ${i}`, baseParams);
+
+    mod.init();
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      readAsText: jest.fn(),
+    }));
+
+    const newProfile = {
+      name: 'Over Limit',
+      params: baseParams,
+    };
+    const payload = JSON.stringify([newProfile]);
+
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File([payload], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: payload } });
+
+    expect(document.getElementById('toast').textContent).toMatch(/Imported 0 of 1/);
+    expect(document.getElementById('toast').textContent).toMatch(/1 skipped/);
   });
 });

@@ -30,7 +30,7 @@ import {
   unitLabel, toDisplay, loadUnitSystem, saveUnitSystem,
   writeMetricInputValue, readMetricInputValue,
 } from './units.js';
-import { loadProfiles, saveProfile, deleteProfile } from './profiles.js';
+import { loadProfiles, saveProfile, deleteProfile, isValidProfile } from './profiles.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
 
@@ -1396,6 +1396,66 @@ function init() {
     /* istanbul ignore else -- #profileNameInput is always present in the app shell */
     if (nameInput) nameInput.value = '';
     showToast('Profile deleted');
+  }, { signal });
+  document.getElementById('exportProfilesBtn')?.addEventListener('click', () => {
+    const profiles = loadProfiles();
+    if (profiles.length === 0) {
+      showToast('No profiles to export.');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(profiles)], { type: 'application/json' });
+    const url  = URL.createObjectURL(blob);
+    const a    = document.createElement('a');
+    a.href     = url;
+    a.download = `ballistics-profiles-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  }, { signal });
+  document.getElementById('importProfilesBtn')?.addEventListener('click', () => {
+    document.getElementById('importProfilesInput')?.click();
+  }, { signal });
+  document.getElementById('importProfilesInput')?.addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = ev => {
+      let parsed;
+      try {
+        parsed = JSON.parse(ev.target.result);
+      } catch (_) {
+        showToast('Invalid JSON file.');
+        return;
+      }
+      if (!Array.isArray(parsed)) {
+        showToast('File is not a profile array.');
+        return;
+      }
+      const M          = parsed.length;
+      const candidates = parsed.filter(item => isValidProfile(item));
+      let successes = 0;
+      let skipped   = 0;
+      for (const candidate of candidates) {
+        /* istanbul ignore next -- isValidProfile guarantees candidate.params exists */
+        const res = saveProfile(candidate.name, candidate.params ?? candidate);
+        if (res.ok) {
+          successes++;
+        } else {
+          skipped++;
+        }
+      }
+      const invalid = M - candidates.length;
+      const totalSkipped = skipped + invalid;
+      showToast(
+        `Imported ${successes} of ${M} profiles.` +
+        (totalSkipped > 0 ? ` ${totalSkipped} skipped (invalid or limit reached).` : ''),
+      );
+      _renderProfileSelect('');
+    };
+    reader.readAsText(file);
+    // Reset so the same file can be re-imported
+    e.target.value = '';
   }, { signal });
 
   // UX-1 + ENH-5: Wire custom bullet form and unified drag CSV input
