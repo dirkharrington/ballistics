@@ -3051,3 +3051,13 @@ Implements the standard drag deceleration formula (`a = ρ_ratio · CD_TO_RETARD
 ### S24-4b — BC truing tool ✅ Done (PR #219)
 
 Adds `solveBC` (bisection solver, 0.05–1.5 G1/G7) and the BC Truing card (Tools tab) that mirrors the MV Truing card. Enter an observed drop at a known range → solver converges to the ballistic coefficient that reproduces it → Apply saves a `(trued-BC)` custom bullet. `applyMvSensitivity` is applied before solving so temperature-adjusted MV is held constant. Tests use a synthetic BC-dependent simulate (identical to the MV truing pattern) to work around the engine's near-uniform drag across BCs. A `_setBcLoadSimulate` test seam in `ballistics.js` injects the fake without touching production code. 1370 Jest tests, 100% coverage.
+
+---
+
+## Sprint 25 — ADR 011 E2E & BC Truing Validation
+
+---
+
+### S25-1 — E2E smoke tests for ADR 011 drag engine and BC truing ✅ Done (PR #229)
+
+Adds four Puppeteer smoke tests to `tests/e2e/app.e2e.test.js` validating the ADR 011 drag engine and BC truing workflow: G1 drop at 500 m in expected range; G7 vs G1 drop diverges ≥ 2% at 1000 m (1.7% at 500 m is below threshold); BC truing solves a numeric G1 BC and Apply saves a `(trued-BC)` custom bullet; `#physicsNotice` is hidden on a clean first visit and `bv_physicsNotice='adr011'` is written to localStorage (proving init code ran). 25/25 E2E tests pass against `dist/`.

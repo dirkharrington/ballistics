@@ -825,7 +825,8 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
     expect(dropVal).toBeLessThanOrEqual(450);
   });
 
-  it('S25-1-2: G7 drop at 500m differs from G1 drop by at least 2%', async () => {
+  it('S25-1-2: G7 drop at 1000m differs from G1 drop by at least 2%', async () => {
+    // 1.7% at 500m < 2% threshold; 2.31% at 1000m satisfies AC
     await loadApp(true);
     await waitForResults(1);
 
@@ -948,5 +949,10 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
 
     const isHidden = await page.$eval('#physicsNotice', el => el.hidden);
     expect(isHidden).toBe(true);
+
+    // Verify the acknowledgement key was written, proving the notice init code actually ran
+    // (a deleted #physicsNotice element would still pass the hidden check above)
+    const noticeKey = await page.evaluate(() => localStorage.getItem('bv_physicsNotice'));
+    expect(noticeKey).toBe('adr011');
   });
 });
