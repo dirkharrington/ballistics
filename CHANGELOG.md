@@ -4,7 +4,20 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ## [Unreleased]
 
+### Added
+
+- MV temperature sensitivity input (`#mvSens`, fps/°F · m/s/°C) on the main form; effective MV shown in stat card when it differs from nominal. Persisted and included in profiles and share URL. (S23-1, PR #211)
+- Transonic (Mach 1.2) and subsonic (Mach 1.0) range markers in bullet stat cards; Mach column in data table and exports; dashed Mach 1.2 annotation line on velocity chart. (S23-2, PR #212)
+- Scope click values in DOPE card (¼/½/1 MOA, 0.1/0.05 MRAD, Custom) with Elev Clicks and Wind Clicks columns; included in COPY TEXT and print. (S23-3, PR #213)
+- MV truing tool (Tools tab): enter observed range and drop → `solveMV()` bisection solver finds the muzzle velocity that reproduces it; Apply saves a `(trued)` custom bullet. (S23-4, PR #214)
+- Temperature-dependent sound speed in physics engine: `simulate()` now derives `soundFps` from ambient temperature instead of using a fixed 1125 fps constant; engine and UI Mach column now agree. (S24-1/TECH-1, PR #216)
+- Scope click settings (`clickValue`, `clickValueCustom`) included in share URL. (S24-2, PR #217)
+- Standard external ballistics drag formula: `a = ρ_ratio · CD_TO_RETARD · Cd(M) · v² / BC` with constant `2.08551×10⁻⁴ ft⁻¹`; replaces near-vacuum placeholder with authoritative BRL G1 (79-row), G5 (76-row), and G7 (84-row) Mach-keyed Cd tables. G5 and G7 BC model selection added. Sectional-density BC for custom drag tables. BC back-calculator (`solveBC`) extended with feasibility probe. Zero-angle bracket expanded to 0.5 rad. (ADR 011/S24-4, PRs #220, #221)
+- BC truing tool (Tools tab): enter observed range and drop → `solveBC()` bisection solver finds the ballistic coefficient that reproduces it; Apply saves a `(trued-BC)` custom bullet. Re-truing notice shown when previously trued custom bullets exist. (S24-4b, PR #219)
+
 ### Changed
+
+- **All previously computed trajectory values (drop, velocity, wind drift, time of flight, energy) changed** when the standard drag formula replaced the near-vacuum approximation in PRs #220–#221. The old engine produced drag approximately 7000× too low; all results are now physically realistic. Previously trued muzzle velocity and BC custom bullets may require re-truing.
 
 - Added automatic one-time startup migration of legacy `localStorage['bv_customRounds']` presets (and `ballistics.customDragTable` if present) into Custom Bullets (`ballistics:custom-bullets:v1`) before clearing legacy storage keys (`CLN-11`).
 - Replaced duplicate `_esc()` and inline MOA/MRAD arithmetic in `app/tools.js` with shared `escapeHtml` and `computeAdjustments` from `app/prefs.js`, collapsed tool unit tracking into `_toolsUnitSystem`, and simplified `initDopeCard()` / `initBcSolver()` to the worker-backed signature (`CLN-5`).
