@@ -3268,6 +3268,12 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
+### ~~BUG-WIND-DIR · Wind drift and DOPE wind clicks reversed · FE / Physics · Size XS [Must Have, safety]~~ ✅ Done
+
+Wind direction is where the wind comes from, but wind from the right produced rightward drift and "dial L". The engine sign is flipped (positive drift = right), the E/W menu labels and tooltip are corrected, and direction is pinned by `tests/wind-direction.test.js`.
+
+---
+
 ## Sprint 26 — App Experience Optimization
 
 **Sprint Goal:** Eliminate mobile, layout, light-theme, keyboard-accessibility, and daily workflow friction across the SPA so desktop and field-mobile shooters get scrollable panels at every viewport, legible charts in both themes, actionable hover/tap holdovers, organized parameters, frictionless DOPE/truing tools, and clear visual feedback — while preserving 100/100/100/100 Jest coverage, `knip` cleanliness, and strict CSP compliance.

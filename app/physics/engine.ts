@@ -674,7 +674,10 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
 
   const totalWindMph  = params.windSpeedKph * MPH_PER_KPH;
   const windDirRad    = ((params.windDirectionDeg ?? 90) * Math.PI) / 180;
-  const windMph       = totalWindMph * Math.sin(windDirRad);
+  // windDirectionDeg is where the wind comes FROM, relative to the line of fire (0 = headwind,
+  // 90 = from the shooter's right). The integrator takes crosswind as positive toward the right,
+  // and wind from the right blows the bullet left, hence the minus sign.
+  const windMph       = -totalWindMph * Math.sin(windDirRad);
   const maxRangeYd = params.maxRangeMeters / M_PER_YARD;
   const stepYd     = params.stepMeters / M_PER_YARD;
   const { points, maxOrdIn, maxOrdRangeYd, supersonicLimYd } =
