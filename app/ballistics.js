@@ -30,7 +30,7 @@ import {
   unitLabel, toDisplay, loadUnitSystem, saveUnitSystem,
   writeMetricInputValue, readMetricInputValue,
 } from './units.js';
-import { loadProfiles, saveProfile, deleteProfile } from './profiles.js';
+import { loadProfiles, saveProfile, deleteProfile, isValidProfile } from './profiles.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
 import { ATMOSPHERIC_PRESETS } from './presets.js';
@@ -746,6 +746,16 @@ async function runSimulation() {
   }
 }
 
+// ── Blob download helper (mirrors io.js _downloadBlob without introducing an eager io.js import) ──
+function _downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a   = document.createElement('a');
+  a.href     = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 // ── Export & import delegation (lazy-loaded via app/io.js, PERF-28) ───────────
 function exportTrajectoryCSV() {
   return _withIo(io => io.exportTrajectoryCSV(lastResults, unitSystem));
@@ -1432,6 +1442,84 @@ function init() {
     /* istanbul ignore else -- #profileNameInput is always present in the app shell */
     if (nameInput) nameInput.value = '';
     showToast('Profile deleted');
+  }, { signal });
+  document.getElementById('exportProfilesBtn')?.addEventListener('click', () => {
+    const profiles = loadProfiles();
+    if (profiles.length === 0) {
+      showToast('No profiles to export.');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(profiles)], { type: 'application/json' });
+    _downloadBlob(blob, `ballistics-profiles-${new Date().toISOString().slice(0, 10)}.json`);
+  }, { signal });
+  document.getElementById('importProfilesBtn')?.addEventListener('click', () => {
+    document.getElementById('importProfilesInput')?.click();
+  }, { signal });
+  document.getElementById('importProfilesInput')?.addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      showToast('File too large (max 256 KB).');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => showToast('Failed to read file');
+    reader.onload = ev => {
+      let parsed;
+      try {
+        parsed = JSON.parse(ev.target.result);
+      } catch (_) {
+        showToast('Invalid JSON file.');
+        return;
+      }
+      if (!Array.isArray(parsed)) {
+        showToast('File is not a profile array.');
+        return;
+      }
+      const M          = parsed.length;
+      // Deduplicate candidates by lowercased name — keep first occurrence only.
+      // File-level duplicates are dropped silently (not counted as invalid/skipped).
+      const seenInFile = new Set();
+      let fileDups = 0;
+      const candidates = parsed.filter(item => {
+        if (!isValidProfile(item)) return false;
+        const key = item.name.toLowerCase();
+        if (seenInFile.has(key)) { fileDups++; return false; }
+        seenInFile.add(key);
+        return true;
+      });
+      const existingNames = new Set(loadProfiles().map(p => p.name.toLowerCase()));
+      let successes = 0;
+      let skipped   = 0;
+      let declined  = 0;
+      for (const candidate of candidates) {
+        if (existingNames.has(candidate.name.toLowerCase())) {
+          if (!window.confirm(`Replace existing profile "${candidate.name}"?`)) {
+            declined++;
+            continue;
+          }
+        }
+        const res = saveProfile(candidate.name, candidate.params);
+        if (res.ok) {
+          successes++;
+          existingNames.add(candidate.name.toLowerCase());
+        } else {
+          skipped++;
+        }
+      }
+      const invalid = M - candidates.length - fileDups;
+      const totalSkipped = skipped + invalid;
+      showToast(
+        `Imported ${successes} of ${M} profiles.` +
+        (totalSkipped > 0 ? ` ${totalSkipped} skipped (invalid or limit reached).` : '') +
+        (declined > 0 ? ` ${declined} declined.` : ''),
+      );
+      _renderProfileSelect('');
+    };
+    reader.readAsText(file);
+    // Reset so the same file can be re-imported
+    e.target.value = '';
   }, { signal });
 
   // UX-1 + ENH-5: Wire custom bullet form and unified drag CSV input

@@ -3180,7 +3180,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-9 — Profile file backup and restore · FE · Size M [Must Have]
+### S25-9 — Profile file backup and restore · FE · Size M [Must Have] ✓ Done (PR #228)
 
 **As a** shooter who moves to a new device, **I want** to export all saved profiles to a JSON file and import them on the new device, **so that** I do not have to re-enter every rifle profile manually.
 
