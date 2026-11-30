@@ -595,6 +595,44 @@ header {
   border-color: var(--accent);
 }
 
+/* Atmospheric presets row (S25-11) */
+.atmo-presets-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  padding: 0 0 6px;
+}
+
+.atmo-presets-row label {
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-xs);
+  letter-spacing: 2px;
+  color: var(--text-dim);
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.atmo-presets-row select {
+  flex: 1;
+  background: var(--bg3);
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: 12px;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  outline: none;
+  transition: border-color 0.15s;
+  min-width: 0;
+  min-height: 24px;
+}
+
+.atmo-presets-row select:focus {
+  border-color: var(--accent);
+}
+
 .run-btn {
   margin: 8px 12px 12px;
   background: transparent;

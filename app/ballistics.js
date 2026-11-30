@@ -33,6 +33,7 @@ import {
 import { loadProfiles, saveProfile, deleteProfile } from './profiles.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
+import { ATMOSPHERIC_PRESETS } from './presets.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -1269,6 +1270,41 @@ function init() {
   document.getElementById('unitToggle')?.addEventListener('click', () => {
     toggleUnitSystem();
   }, { signal });
+
+  // ── Atmospheric presets (S25-11) ─────────────────────────────────────────────
+  const presetSel = document.getElementById('atmoPreset');
+  /* istanbul ignore else -- #atmoPreset is always present in the app shell */
+  if (presetSel) {
+    ATMOSPHERIC_PRESETS.forEach((p, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = p.label;
+      presetSel.appendChild(opt);
+    });
+
+    presetSel.addEventListener('change', () => {
+      if (!presetSel.value) return; // placeholder selected — no-op
+      const p = ATMOSPHERIC_PRESETS[+presetSel.value];
+      /* istanbul ignore next -- defensive guard; select options always map to valid indices */
+      if (!p) return;
+      // Write metric values directly; units.js writeMetricInputValue handles conversion
+      _setMetricInputVal('altitude',    'altitude', p.altM);
+      _setMetricInputVal('temperature', 'temp',     p.tempC);
+      _setMetricInputVal('pressureHpa', 'pressure', p.pressHpa);
+      // Persist and schedule recompute directly — avoids synthetic input events that
+      // would strip dataset.canonicalMetric / dataset.renderedDisplay via onParamChange,
+      // causing the rounded display value to be read back instead of the exact preset value.
+      _persistInputs();
+      if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
+    }, { signal });
+
+    // Clear preset indicator when any atmospheric field is manually edited
+    ['altitude', 'temperature', 'pressureHpa', 'humidityPercent'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', () => {
+        presetSel.value = '';
+      }, { signal });
+    });
+  }
 
   // Bullet search filter & clear selection
   const searchInput = document.getElementById('bulletSearch');
