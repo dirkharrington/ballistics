@@ -772,6 +772,7 @@ describe('S: runSweep multi-bullet', () => {
 
     // Partial chart was created, state not yet called
     expect(MockChart).toHaveBeenCalled();
+    expect(MockChart.mock.calls[0][1].data.datasets).toHaveLength(1);
     expect(stateSpy).not.toHaveBeenCalled();
 
     // Resolve remaining in arbitrary order
@@ -854,6 +855,10 @@ describe('S: runSweep multi-bullet', () => {
     // Abort the signal
     ac.abort();
 
+    // Record render counts — guards at :389 and :366 must prevent any further chart activity
+    const chartCountAfterAbort = MockChart.mock.calls.length;
+    const updateCountAfterAbort = mockChartUpdate.mock.calls.length;
+
     // Resolve remaining (resolve handlers see aborted() = true, skip)
     for (let i = 1; i < 10; i++) {
       resolvers[i]({ ...makeResult(i < 5 ? bulA : bulB) });
@@ -863,6 +868,53 @@ describe('S: runSweep multi-bullet', () => {
 
     expect(stateSpy).not.toHaveBeenCalled();
     expect(document.getElementById('sweepBtn').querySelector('span').textContent).toBe('⏳ SWEEPING...');
+    expect(MockChart.mock.calls.length).toBe(chartCountAfterAbort);
+    expect(mockChartUpdate.mock.calls.length).toBe(updateCountAfterAbort);
+  });
+
+  test('S5b: pagehide AbortError after one resolve — drain stops, no further render passes', async () => {
+    const bulA = makeBullet('ppa', 'PPA');
+    const bulB = makeBullet('ppb', 'PPB');
+    const stateSpy = jest.fn();
+
+    const resolvers = [];
+    const rejecters = [];
+    simulateAsync.mockImplementation(
+      () => new Promise((r, j) => { resolvers.push(r); rejecters.push(j); }),
+    );
+
+    const sweepPromise = runSweep({
+      selectedIds: new Set(['ppa', 'ppb']),
+      getBulletById: id => id === 'ppa' ? bulA : bulB,
+      onSweepStateChange: stateSpy,
+      // No nextSignal — only sawAbortError path exercises drain !aborted() guard
+    });
+
+    expect(resolvers).toHaveLength(10);
+
+    // Resolve first task — triggers partial render (3 charts created)
+    resolvers[0]({ ...makeResult(bulA) });
+    await drain(); // partial render completes
+
+    const chartCountAfterPartial = MockChart.mock.calls.length;
+    const updateCountAfterPartial = mockChartUpdate.mock.calls.length;
+    expect(chartCountAfterPartial + updateCountAfterPartial).toBeGreaterThan(0);
+
+    // Reject second task with AbortError (pagehide — signal itself is NOT aborted)
+    rejecters[1](Object.assign(new Error('page hiding'), { name: 'AbortError' }));
+    await drain(); // sawAbortError is now true; drain loop exited at !aborted()
+
+    // Resolve remaining — resolve handlers see aborted()=true and skip
+    for (let i = 2; i < 10; i++) {
+      resolvers[i]({ ...makeResult(i < 5 ? bulA : bulB) });
+    }
+
+    await sweepPromise;
+
+    // No further renders after sawAbortError set
+    expect(MockChart.mock.calls.length).toBe(chartCountAfterPartial);
+    expect(mockChartUpdate.mock.calls.length).toBe(updateCountAfterPartial);
+    expect(stateSpy).not.toHaveBeenCalled();
   });
 
   test('S6: AbortError rejection without signal abort (pagehide) — no state change, label stays SWEEPING', async () => {
@@ -1025,5 +1077,58 @@ describe('S: runSweep multi-bullet', () => {
     expect(stateSpy).not.toHaveBeenCalled();
     expect(MockChart).not.toHaveBeenCalled();
     expect(document.getElementById('sweepBtn').querySelector('span').textContent).toBe('⏳ SWEEPING...');
+  });
+
+  test('S13: multi-path chart-load failure — renderFailed, state has all results, label resets, no retry', async () => {
+    const bulA = makeBullet('cla', 'CLA');
+    const bulB = makeBullet('clb', 'CLB');
+    const stateSpy = jest.fn();
+
+    const resolvers = [];
+    simulateAsync.mockImplementation(() => new Promise(r => resolvers.push(r)));
+
+    // Two failures: one consumed by _warmChart (swallowed), one by drain→renderSweepCharts
+    MockChart.register
+      .mockImplementationOnce(() => { throw new Error('offline'); })
+      .mockImplementationOnce(() => { throw new Error('offline'); });
+
+    const sweepPromise = runSweep({
+      selectedIds: new Set(['cla', 'clb']),
+      getBulletById: id => id === 'cla' ? bulA : bulB,
+      onSweepStateChange: stateSpy,
+    });
+
+    expect(resolvers).toHaveLength(10);
+
+    // Resolve first task → triggers drain → chart load fails → renderFailed=true
+    resolvers[0]({ ...makeResult(bulA) });
+    await drain(); // _warmChart failure swallowed; drain failure sets renderFailed=true
+
+    // Error message shown; Chart ctor never called (register threw before ctor)
+    expect(document.getElementById('simulationError').textContent)
+      .toContain("Couldn't load the chart library");
+    expect(MockChart).not.toHaveBeenCalled();
+
+    const chartCountAfterFail = MockChart.mock.calls.length;
+    const updateCountAfterFail = mockChartUpdate.mock.calls.length;
+
+    // Resolve remaining — renderFailed=true prevents new drain loops
+    for (let i = 1; i < 10; i++) {
+      resolvers[i]({ ...makeResult(i < 5 ? bulA : bulB) });
+    }
+
+    await sweepPromise;
+
+    // Chart library not retried after renderFailed
+    expect(MockChart.mock.calls.length).toBe(chartCountAfterFail);
+    expect(mockChartUpdate.mock.calls.length).toBe(updateCountAfterFail);
+
+    // State entered with every result (runSweep continues past renderFailed)
+    expect(stateSpy).toHaveBeenCalledWith(true, expect.any(Array));
+    expect(stateSpy.mock.calls[0][1]).toHaveLength(10);
+
+    // Label resets and clear button shows
+    expect(document.getElementById('sweepBtn').querySelector('span').textContent).toBe('SWEEP');
+    expect(document.getElementById('clearSweepBtn').style.display).toBe('block');
   });
 });
