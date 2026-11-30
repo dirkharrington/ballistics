@@ -742,6 +742,140 @@ describe('renderDopeCard', () => {
     expect(cells.slice(7)).toEqual(['+3.4', '+1', '+14 U', '–', '–', '–']);
   });
 
+  describe('S25-6: wind hold per unit speed', () => {
+    // 10 cm drift at 100 m is 3.4377 MOA; at 12 km/h that is 2.86 per 10 km/h.
+    const windy = (windSpeedKph, driftCm = 10, rangeMeters = 100) => ({
+      bullet: { id: 'a', name: 'A' },
+      request: { windSpeedKph },
+      points: [
+        { rangeMeters: 0, dropCm: 0, windDriftCm: 0 },
+        { rangeMeters, dropCm: -10, windDriftCm: driftCm },
+      ],
+    });
+    const headers = () => Array.from(document.querySelectorAll('#dopeTable thead tr:nth-child(2) th')).map(th => th.textContent);
+    const cells = () => Array.from(document.querySelectorAll('#dopeTable tbody td')).map(td => td.textContent);
+    const holdCell = () => cells()[headers().findIndex(h => h.startsWith('Hold'))];
+    const nameSpan = () => document.querySelector('#dopeTable thead tr th[colspan]').getAttribute('colspan');
+    const copyText = () => {
+      const writeText = jest.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      document.getElementById('dopeCopyBtn').click();
+      return writeText.mock.calls[0][0];
+    };
+    const expectNoHold = () => {
+      // A rendered wind table, so the absence checks cannot pass on an empty or stale DOM.
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Wind MOA', 'Wind MRAD', 'Wind Clicks']);
+      expect(nameSpan()).toBe('6');
+      expect(cells()).toHaveLength(7);
+      expect(copyText()).toContain('Wind MOA');
+      expect(copyText()).not.toContain('Hold');
+    };
+
+    beforeEach(() => {
+      history.replaceState(null, '', '/?dopeDistances=[100]');
+      initDopeCard();
+    });
+
+    test('metric: header sits between Wind MRAD and Wind Clicks, value divides unrounded MOA', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Wind MOA', 'Wind MRAD', 'Hold MOA/10 KPH', 'Wind Clicks']);
+      expect(nameSpan()).toBe('7');
+      expect(cells()).toEqual(['100', '+3.4', '+1', '+14 U', '+3.4', '+1', '+2.9', '14 L']);
+    });
+
+    test('imperial: MPH header, and the speed is not rounded to a whole mph', () => {
+      // 100 yd = 91.44 m: 3.7595 MOA / (7.4565 mph / 10) = 5.04 (a rounded 7 mph would give 5.4)
+      renderDopeCard([windy(12, 10, 91.44)], {}, 'imperial');
+      expect(headers()).toContain('Hold MOA/10 MPH');
+      expect(headers()).not.toContain('Hold MOA/10 KPH');
+      expect(holdCell()).toBe('+5.0');
+    });
+
+    test('sign follows drift', () => {
+      renderDopeCard([windy(12, -10)], {}, 'metric');
+      expect(holdCell()).toBe('-2.9');
+    });
+
+    test.each([0.1, -0.1])('a hold that rounds to zero is unsigned (drift %p cm)', drift => {
+      renderDopeCard([windy(80, drift)], {}, 'metric');
+      expect(holdCell()).toBe('0.0');
+    });
+
+    test('each bullet gets its own column and colspan', () => {
+      renderDopeCard([windy(12), windy(12, 20)], {}, 'metric');
+      expect(Array.from(document.querySelectorAll('#dopeTable th[colspan]')).map(th => th.colSpan)).toEqual([7, 7]);
+      expect(headers().filter(h => h === 'Hold MOA/10 KPH')).toHaveLength(2);
+      expect([cells()[6], cells()[13]]).toEqual(['+2.9', '+5.7']);
+    });
+
+    test('omitted from the table and COPY TEXT when simulated wind speed is zero', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      expect(headers()).toContain('Hold MOA/10 KPH');
+      renderDopeCard([windy(0)], {}, 'metric');
+      expectNoHold();
+    });
+
+    test('omitted when the result has no request (JSON import)', () => {
+      const { request, ...imported } = windy(12);
+      expect(() => renderDopeCard([imported], {}, 'metric')).not.toThrow();
+      expectNoHold();
+    });
+
+    test('omitted when the request has no wind speed', () => {
+      renderDopeCard([{ ...windy(12), request: {} }], {}, 'metric');
+      expectNoHold();
+    });
+
+    test('omitted for every bullet when any one lacks a simulated speed', () => {
+      const { request, ...imported } = windy(12);
+      renderDopeCard([windy(12), imported], {}, 'metric');
+      expect(document.querySelectorAll('#dopeTable tbody td')).toHaveLength(13);
+      expect(document.getElementById('dopeTable').textContent).toContain('Wind MOA');
+      expect(document.getElementById('dopeTable').textContent).not.toContain('Hold');
+    });
+
+    test('uses the simulated speed, not a changed live input', () => {
+      document.body.insertAdjacentHTML('beforeend', '<input id="windSpeed" value="12">');
+      renderDopeCard([windy(12)], { windSpeedKph: 40 }, 'metric');
+      document.getElementById('windSpeed').value = '40';
+      const sel = document.getElementById('clickValue');
+      sel.value = '1moa';
+      sel.dispatchEvent(new Event('change'));
+      expect(cells()).toContain('+3 U'); // the table really was rebuilt
+      expect(holdCell()).toBe('+2.9');
+    });
+
+    test('shows a dash in the hold column when wind drift is missing', () => {
+      const missing = windy(12);
+      missing.points = [
+        { rangeMeters: 0, dropCm: 0, windDriftCm: 1 },
+        { rangeMeters: 100, dropCm: -10 },
+      ];
+      renderDopeCard([windy(12), missing], {}, 'metric');
+      expect(cells().slice(8)).toEqual(['+3.4', '+1', '+14 U', '–', '–', '–', '–']);
+    });
+
+    test('pads a bullet with no points with one dash per column', () => {
+      renderDopeCard([windy(12), { ...windy(12), points: [] }], {}, 'metric');
+      expect(cells().slice(8)).toEqual(Array(7).fill('–'));
+    });
+
+    test('hidden with the other wind columns in a pure head or tail wind', () => {
+      renderDopeCard([windy(12, 0)], {}, 'metric');
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks']);
+      expect(nameSpan()).toBe('3');
+      expect(cells()).toHaveLength(4);
+      expect(copyText()).not.toContain('Hold');
+    });
+
+    test('COPY TEXT includes the header and value in column order', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      const lines = copyText().split('\n');
+      expect(lines[1]).toContain('Wind MRAD\tHold MOA/10 KPH\tWind Clicks');
+      expect(lines[2]).toBe('100\t+3.4\t+1\t+14 U\t+3.4\t+1\t+2.9\t14 L');
+    });
+  });
+
   describe('S23-3: scope click values', () => {
     const results = [{
       bullet: { id: 'a', name: 'A' },

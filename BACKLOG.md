@@ -3137,12 +3137,12 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have]
+### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have] ✅ Done
 
 **As a** long-range shooter whose field wind speed differs from my modeled wind speed, **I want** the DOPE card to show a "hold per 10 mph" (or per 10 kph) column, **so that** I can quickly scale my windage correction to any observed wind speed without mental arithmetic.
 
 **Acceptance criteria:**
-- DOPE table shows "Hold/10 MPH" (metric: "Hold/10 KPH") column immediately after the Wind MRAD column: `windDriftMOA ÷ (windSpeedInChosenUnits / 10)`, one decimal place.
+- DOPE table shows "Hold MOA/10 MPH" (metric: "Hold MOA/10 KPH") column immediately after the Wind MRAD column: `windDriftMOA ÷ (windSpeedInChosenUnits / 10)`, one decimal place. The header names the unit (user-accepted change from "Hold/10 MPH").
 - When simulated wind speed is zero the entire column (including header) is omitted from the table, COPY TEXT output, and printed card.
 - Column is included in COPY TEXT and `@media print` layout.
 - Column respects Metric / Imperial unit toggle.

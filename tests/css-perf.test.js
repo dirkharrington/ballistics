@@ -162,3 +162,12 @@ describe('CSS token & rule hygiene (CLN-4)', () => {
     expect(html).not.toMatch(/\bform-(?:control|label|text)\b/);
   });
 });
+
+describe('printed DOPE card headers (S25-6)', () => {
+  const printCss = css.slice(css.indexOf('@media print'));
+
+  test('drops header letter-spacing in print so the hold column fits an A5 page', () => {
+    expect(css.indexOf('@media print')).toBeGreaterThan(-1);
+    expect(printCss).toMatch(/#dopeTable td\s*\{[^}]*letter-spacing\s*:\s*0\s*;/);
+  });
+});
