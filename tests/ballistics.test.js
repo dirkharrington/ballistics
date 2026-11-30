@@ -3187,7 +3187,10 @@ describe('S25-8: Effective Range wiring', () => {
       'text/html',
     );
     document.body.append(document.importNode(shell.getElementById('effRangeCard'), true));
-    simulateAsync.mockImplementation(bullet => Promise.resolve({ points: bullet.fine }));
+    // Capped so a card that re-simulates in a loop stalls and fails instead of hanging the run.
+    simulateAsync.mockImplementation(bullet => (simulateAsync.mock.calls.length > 20
+      ? new Promise(() => {})
+      : Promise.resolve({ points: bullet.fine })));
     select();
   });
 

@@ -60,6 +60,12 @@ async function render(results, unitSystem = 'metric') {
 }
 
 let sim;
+/**
+ * What the card is given. Past the cap it never replies, so a card that re-simulates
+ * in a loop stalls and fails its assertions instead of hanging the run.
+ */
+const MAX_SIMULATIONS = 20;
+const boundedSim = (...args) => (sim.mock.calls.length < MAX_SIMULATIONS ? sim(...args) : new Promise(() => {}));
 /** Replies held back until the test releases them, keyed by bullet name. */
 let held;
 function holdReplies() {
@@ -73,7 +79,7 @@ beforeEach(() => {
   held = {};
   sim = jest.fn(bullet => Promise.resolve({ points: bullet.fine }));
   renderEffectiveRangeTool(null, 'metric');
-  initEffectiveRangeTool(sim);
+  initEffectiveRangeTool(boundedSim);
 });
 
 describe('markup', () => {
@@ -152,7 +158,7 @@ describe('safety note contrast', () => {
 
 test('init and unit changes are no-ops without the card', async () => {
   document.body.innerHTML = '';
-  expect(() => initEffectiveRangeTool(sim)).not.toThrow();
+  expect(() => initEffectiveRangeTool(boundedSim)).not.toThrow();
   expect(() => renderEffectiveRangeTool([result()], 'metric')).not.toThrow();
   expect(() => setToolsUnitSystem('metric')).not.toThrow();
   await flush();
@@ -201,6 +207,14 @@ describe('re-simulation', () => {
   test('accepts a synchronous simulator', async () => {
     sim.mockImplementation(bullet => ({ points: bullet.fine }));
     await render([result()]);
+    expect(values()[0]).toBe('150 m');
+  });
+
+  test('a result is simulated once, and the reply does not trigger another run', async () => {
+    const r = result();
+    await render([r]);
+    await render([r]);
+    expect(sim).toHaveBeenCalledTimes(1);
     expect(values()[0]).toBe('150 m');
   });
 
