@@ -87,8 +87,10 @@ export function frhpProbability(rangeM, targetDiameterCm, dispersionMoa) {
  * @throws {RangeError} for any level other than 95 or 50
  */
 export function frhpCrossoverRangeM(level, targetDiameterCm, dispersionMoa) {
+  if (!Object.hasOwn(FRHP_CROSSOVER_C, level)) {
+    throw new RangeError(`frhpCrossoverRangeM: level must be 95 or 50, got ${level}`);
+  }
   const c = FRHP_CROSSOVER_C[level];
-  if (c === undefined) throw new RangeError(`frhpCrossoverRangeM: level must be 95 or 50, got ${level}`);
   if (dispersionMoa <= 0) return Infinity;
   const rTargetM = targetDiameterCm / 100 / 2;
   return rTargetM / (Math.SQRT2 * c * Math.tan(moaToRadians(dispersionMoa)));

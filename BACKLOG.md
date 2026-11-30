@@ -3260,7 +3260,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 **Acceptance criteria:**
 - Tools tab gains an "FRHP" card with two inputs: target diameter (1–100 in or 2.5–250 cm per unit toggle, default 10 in / 25 cm) and system dispersion (0.1–10 MOA, default 1.0 MOA). Both validate inline.
 - Card shows FRHP % at the current zero range and at each step-interval range to `maxRange`; the 95% and 50% crossover ranges are highlighted or labeled.
-- FRHP is computed on the main thread synchronously: `P = erf(r_target / (√2 × σ_linear))` where `σ_linear = range_m × tan(dispersion_moa × π / (60 × 180))` and `r_target` is half target diameter in meters.
+- FRHP is computed on the main thread synchronously using Variant B (Rayleigh formula): `P = 1 − exp(−x²)` where `x = r_target_m / (√2 · σ_linear_m)`, per architect Q1 decision. (Note: original story described an erf/1D Gaussian formula; the architect selected Variant B at Q1.)
 - When multiple bullets are selected, each bullet's 95% crossover range is shown as a single comparison row; the full per-range table shows only the first selected bullet.
 - Card updates live on every simulation rerun and whenever either input changes.
 

@@ -213,6 +213,10 @@ describe('frhpCrossoverRangeM', () => {
     expect(() => frhpCrossoverRangeM(90, 25, 1)).toThrow(RangeError);
   });
 
+  test('inherited Object key "constructor" throws RangeError', () => {
+    expect(() => frhpCrossoverRangeM('constructor', 25, 1)).toThrow(RangeError);
+  });
+
   test('dispersion 0 returns Infinity', () => {
     expect(frhpCrossoverRangeM(95, 25, 0)).toBe(Infinity);
   });
