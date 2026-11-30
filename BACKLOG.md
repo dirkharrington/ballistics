@@ -3150,7 +3150,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-7 — Multi-bullet sweep comparison · FE · Size M [Should Have] ✅ Done — PR #TBD
+### S25-7 — Multi-bullet sweep comparison · FE · Size M [Should Have] ✅ Done — PR #234
 
 **As a** shooter comparing two or three loads, **I want** to sweep wind or altitude across all selected bullets simultaneously, **so that** I can see how each load performs across the sweep range without running sweep manually per bullet.
 
