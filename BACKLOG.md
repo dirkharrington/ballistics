@@ -3062,7 +3062,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-1 — E2E smoke tests for ADR 011 drag engine and BC truing tool · FE · Size S [Must Have]
+### S25-1 — E2E smoke tests for ADR 011 drag engine and BC truing tool · FE · Size S [Must Have] ✅ Done (PR #229)
 
 **As a** developer maintaining the physics engine, **I want** Puppeteer smoke tests that verify the standard drag formula produces physically plausible drop and that BC truing resolves to a numeric result, **so that** a silent regression in the drag constants, the solver, or the BC truing wire-up is caught in CI before it reaches users.
 
@@ -3094,7 +3094,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-3 — Catalog G5 BCs for all 37 rounds · FE · Size S [Should Have] ⚠️ Needs architect pass
+### S25-3 — Catalog G5 BCs for all 37 rounds · FE · Size S [Should Have] ✓ Done (PR #231)
 
 **As a** shooter comparing VLD boat-tail bullets using the G5 drag model, **I want** every catalog round to carry a G5 BC, **so that** selecting G5 drag actually uses the G5 Cd table rather than silently falling back to G1 for every built-in round.
 
