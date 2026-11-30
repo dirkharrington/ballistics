@@ -3268,7 +3268,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### ~~BUG-WIND-DIR · Wind drift and DOPE wind clicks reversed · FE / Physics · Size XS [Must Have, safety]~~ ✅ Done
+### ~~BUG-WIND-DIR · Wind drift and DOPE wind clicks reversed · FE / Physics · Size XS [Must Have, safety]~~ ✅ Done (PR #247)
 
 Wind direction is where the wind comes from, but wind from the right produced rightward drift and "dial L". The engine sign is flipped (positive drift = right), the E/W menu labels and tooltip are corrected, and direction is pinned by `tests/wind-direction.test.js`.
 
