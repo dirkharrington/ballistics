@@ -5508,6 +5508,8 @@ describe('S25-11: atmospheric condition presets dropdown', () => {
     document.getElementById('autoComputeToggle').dispatchEvent(new Event('change'));
     mod._setSelectedIds(new Set(['308-win-168gr']));
 
+    jest.advanceTimersByTime(1000);
+    await flushMicrotasks();
     simulateAsync.mockClear();
     const presetSel = document.getElementById('atmoPreset');
     presetSel.value = '0';
