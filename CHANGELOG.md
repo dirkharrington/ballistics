@@ -6,7 +6,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ### Added
 
-- G5 ballistic coefficients for all 37 catalog rounds derived from G7 × 1.27 (mean Cd_G5/Cd_G7 over Mach 1.5–3.0 from physics-tables.yaml); selecting G5 drag for any catalog round now uses the G5 Cd table with no G1 fallback. (S25-3, PR #TBD)
+- G5 ballistic coefficients for all 37 catalog rounds derived from G7 × 1.27 (mean Cd_G5/Cd_G7 over Mach 1.5–3.0 from physics-tables.yaml); selecting G5 drag for any catalog round now uses the G5 Cd table with no G1 fallback. (S25-3, PR #231)
 - MV temperature sensitivity input (`#mvSens`, fps/°F · m/s/°C) on the main form; effective MV shown in stat card when it differs from nominal. Persisted and included in profiles and share URL. (S23-1, PR #211)
 - Transonic (Mach 1.2) and subsonic (Mach 1.0) range markers in bullet stat cards; Mach column in data table and exports; dashed Mach 1.2 annotation line on velocity chart. (S23-2, PR #212)
 - Scope click values in DOPE card (¼/½/1 MOA, 0.1/0.05 MRAD, Custom) with Elev Clicks and Wind Clicks columns; included in COPY TEXT and print. (S23-3, PR #213)
