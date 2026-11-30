@@ -307,6 +307,18 @@ describe('drag model switching', () => {
     expect(pillG1).toBe('MODEL: G1');
     await waitForResults(1);
   });
+
+  test('S25-3: G5 simulation on a catalog round completes with MODEL: G5 (no fallback)', async () => {
+    await page.select('#dragModel', 'G5');
+    await waitForResults(1);
+    const pillText = await page.$eval('#modelStatus', el => el.textContent);
+    const pillTitle = await page.$eval('#modelStatus', el => el.title);
+    expect(pillText).toBe('MODEL: G5');
+    expect(pillTitle).toBe('');
+    // Reset to G1 so later describes see the default
+    await page.select('#dragModel', 'G1');
+    await waitForResults(1);
+  });
 });
 
 // ── Sweep mode full workflow (TEST-2) ─────────────────────────────────────────
