@@ -309,7 +309,13 @@ describe('drag model switching', () => {
   });
 
   test('S25-3: G5 simulation on a catalog round completes with MODEL: G5 (no fallback)', async () => {
+    await page.$$eval('.stat-card', cs => cs.forEach(c => { c.dataset.stale = '1'; }));
     await page.select('#dragModel', 'G5');
+    await page.waitForFunction(
+      () => document.querySelectorAll('.stat-card').length > 0 &&
+            !document.querySelector('.stat-card[data-stale]'),
+      { timeout: 20000 },
+    );
     await waitForResults(1);
     const pillText = await page.$eval('#modelStatus', el => el.textContent);
     const pillTitle = await page.$eval('#modelStatus', el => el.title);

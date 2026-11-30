@@ -3,6 +3,7 @@ const { resolve } = require('path');
 const yaml = require('js-yaml');
 const { projectBulletCatalog } = require('../catalog-projection.cjs');
 const { simulate } = require('../app/physics/engine.ts');
+const { CUSTOM_BULLET_LIMITS } = require('../app/custom-bullets.js');
 
 const REQUIRED_FIELDS = [
   'id',
@@ -58,15 +59,14 @@ describe('PERF-27: bullet catalog projection', () => {
   });
 
   test('S25-3: all 37 rounds have numeric ballisticCoefficientG5 with G7 < G5 < G1 and <= 1.2', () => {
-    // 1.2 is CUSTOM_BULLET_LIMITS.ballisticCoefficientG5.max (app/custom-bullets.js:18)
     projected.forEach(entry => {
       expect(typeof entry.ballisticCoefficientG5).toBe('number');
       expect(Number.isFinite(entry.ballisticCoefficientG5)).toBe(true);
       expect(entry.ballisticCoefficientG5).toBeGreaterThan(0);
       expect(entry.ballisticCoefficientG5).toBeLessThan(entry.ballisticCoefficient);
       expect(entry.ballisticCoefficientG5).toBeGreaterThan(entry.ballisticCoefficientG7);
-      expect(entry.ballisticCoefficientG5).toBeLessThanOrEqual(1.2);
-      expect(entry.ballisticCoefficientG5).toBeGreaterThanOrEqual(0.01);
+      expect(entry.ballisticCoefficientG5).toBeLessThanOrEqual(CUSTOM_BULLET_LIMITS.ballisticCoefficientG5.max);
+      expect(entry.ballisticCoefficientG5).toBeGreaterThanOrEqual(CUSTOM_BULLET_LIMITS.ballisticCoefficientG5.min);
     });
   });
 
