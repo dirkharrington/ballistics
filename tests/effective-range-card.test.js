@@ -655,6 +655,82 @@ describe('controls', () => {
   });
 });
 
+describe('controls used before the card was wired', () => {
+  /** A fresh, unwired card; then what the user did to it; then the tools chunk arrives. */
+  async function useThenWire({ pick, typed }) {
+    document.body.innerHTML = CARD;
+    if (pick !== undefined) $('effRangePreset').value = pick;
+    if (typed !== undefined) $('effRangeThreshold').value = typed;
+    initEffectiveRangeTool(boundedSim);
+    await render([result()]);
+  }
+  const controls = () => [$('effRangeThreshold').value, $('effRangePreset').selectedOptions[0]?.textContent];
+  const OPTION = {
+    custom: 'Custom',
+    small:  'Small Game (500 ft-lbf)',
+    deer:   'Deer (1500 ft-lbf)',
+    elk:    'Elk (2500 ft-lbf)',
+    bear:   'Large Bear (3000 ft-lbf)',
+  };
+
+  test('untouched controls are left alone', async () => {
+    await useThenWire({});
+    expect(controls()).toEqual(['1500', OPTION.deer]);
+    expect(values()[0]).toBe('150 m');
+  });
+
+  test.each([
+    ['small', '500', '> 200 m'],
+    ['elk', '2500', '50 m'],
+    // The load starts at 3000 ft-lbf, which engine rounding cannot tell apart from below.
+    ['bear', '3000', 'Below threshold at muzzle'],
+  ])('a picked preset (%s) is applied to the threshold and the range', async (pick, ftLb, range) => {
+    await useThenWire({ pick });
+    expect(controls()).toEqual([ftLb, OPTION[pick]]);
+    expect(values()[0]).toBe(range);
+  });
+
+  test('picking Custom keeps the threshold', async () => {
+    await useThenWire({ pick: '' });
+    expect(controls()).toEqual(['1500', OPTION.custom]);
+  });
+
+  test.each([
+    ['2500', OPTION.elk],
+    ['500', OPTION.small],
+    ['1500.0', OPTION.deer],
+    ['1000', OPTION.custom],
+    ['2600', OPTION.custom],
+    ['', OPTION.custom],
+  ])('a typed threshold (%p) is kept and the preset made to agree', async (typed, option) => {
+    await useThenWire({ typed });
+    expect(controls()).toEqual([typed, option]);
+  });
+
+  test('a typed threshold drives the range', async () => {
+    await useThenWire({ typed: '2500' });
+    expect(values()[0]).toBe('50 m');
+  });
+
+  test.each([
+    ['a higher preset beats the typed value', 'elk', '1000', '2500', OPTION.elk],
+    ['a higher preset beats an emptied input', 'elk', '', '2500', OPTION.elk],
+    ['a higher typed value beats the preset', 'small', '2000', '2000', OPTION.custom],
+    ['a higher typed value that is itself a preset', 'small', '3000', '3000', OPTION.bear],
+    ['both the same', 'elk', '2500', '2500', OPTION.elk],
+    ['an out-of-range typed value above the preset', 'elk', '99999', '99999', OPTION.custom],
+    ['typing with Custom picked', '', '1000', '1000', OPTION.custom],
+  ])('both changed: %s', async (_label, pick, typed, expected, option) => {
+    await useThenWire({ pick, typed });
+    expect(controls()).toEqual([expected, option]);
+  });
+
+  test('both changed: the range shown is for the higher threshold', async () => {
+    await useThenWire({ pick: 'elk', typed: '1000' });
+    expect(values()[0]).toBe('50 m');
+  });
+});
+
 describe('with the physics engine', () => {
   const bullet = {
     id: 't', name: 'Test', muzzleVelocityMps: 807, ballisticCoefficient: 0.475,

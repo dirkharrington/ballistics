@@ -3281,6 +3281,16 @@ describe('S25-8: Effective Range wiring', () => {
     expect(output()).toContain('475 m');
   });
 
+  test('a preset picked before the tools chunk loads is applied once it does', async () => {
+    await show([crossingAt(500)]);
+    document.getElementById('effRangePreset').value = 'elk';
+    await openTools();
+    await flushMicrotasks();
+    expect(document.getElementById('effRangeThreshold').value).toBe('2500');
+    // The fine samples never reach 2500 ft-lbf, so the load starts below it.
+    expect(output()).toContain('Below threshold at muzzle');
+  });
+
   test('the preset selector is wired when the tools chunk loads', async () => {
     await mod.switchTab('tools', document.getElementById('tab-tools'));
     const preset = document.getElementById('effRangePreset');

@@ -1154,6 +1154,22 @@ function _paintEffectiveRange() {
 }
 
 /**
+ * The card is usable before this lazy chunk wires it, so its two controls may disagree.
+ * Make them agree without discarding what the user did. Between a picked preset and a
+ * typed threshold the higher one wins, so the range is never overstated for either.
+ */
+function _reconcileEffectiveRangeControls(input, preset) {
+  const isTyped  = input.value !== input.defaultValue;
+  const isPicked = !preset.selectedOptions[0].defaultSelected;
+  if (isPicked && Object.hasOwn(GAME_PRESETS, preset.value)
+      && (!isTyped || Number(input.value) < GAME_PRESETS[preset.value])) {
+    input.value = String(GAME_PRESETS[preset.value]);
+  } else if (isTyped) {
+    preset.value = Object.keys(GAME_PRESETS).find(key => GAME_PRESETS[key] === Number(input.value)) ?? '';
+  }
+}
+
+/**
  * Wire the Effective Range card: a preset fills the threshold; editing the threshold clears the preset.
  * The first paint comes from `setToolsUnitSystem`.
  * @param {Function|null} [sampleEnergy]  the physics worker:
@@ -1173,6 +1189,7 @@ function initEffectiveRangeTool(sampleEnergy = null) {
     preset.value = '';
     _paintEffectiveRange();
   });
+  _reconcileEffectiveRangeControls(input, preset);
 }
 
 /**
