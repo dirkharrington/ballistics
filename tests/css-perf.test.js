@@ -80,6 +80,49 @@ describe('CSS compositor & paint hygiene (PERF-25)', () => {
   });
 });
 
+describe('Range card print isolation (S25-12)', () => {
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  // Bodies of every `@media print { ... }` block, found by brace matching.
+  const printBlocks = [];
+  for (const m of cssNoComments.matchAll(/@media\s+print\s*\{/g)) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let i = start;
+    for (; i < cssNoComments.length && depth > 0; i++) {
+      if (cssNoComments[i] === '{') depth++;
+      else if (cssNoComments[i] === '}') depth--;
+    }
+    printBlocks.push(cssNoComments.slice(start, i - 1));
+  }
+  const rangeCardBlock = printBlocks.find(b => b.includes('html.print-range-card')) ?? '';
+
+  test('CSS-RC1: a print block shows #rangeCard and hides every other card under the class', () => {
+    expect(rangeCardBlock).toMatch(/html\.print-range-card\s+#rangeCard\s*\{[^}]*display\s*:\s*block\s*!important/);
+    expect(rangeCardBlock).toMatch(
+      /html\.print-range-card\s+\.tool-card:not\(#rangeCard\)\s*\{[^}]*display\s*:\s*none\s*!important/);
+  });
+
+  test('CSS-RC1: every selector in the range card print block is scoped to the class', () => {
+    const selectors = [...rangeCardBlock.matchAll(/([^{}]+)\{[^}]*\}/g)]
+      .flatMap(m => m[1].split(','))
+      .map(s => s.trim());
+    expect(selectors.length).toBeGreaterThan(0);
+    expect(selectors.filter(s => !s.startsWith('html.print-range-card '))).toEqual([]);
+  });
+
+  test('range card print repeats the header, keeps rows whole and lifts the scroll cap', () => {
+    expect(rangeCardBlock).toMatch(/#rangeCardTable\s+thead\s*\{[^}]*display\s*:\s*table-header-group/);
+    expect(rangeCardBlock).toMatch(/#rangeCardTable\s+tr\s*\{[^}]*break-inside\s*:\s*avoid/);
+    expect(rangeCardBlock).toMatch(/#rangeCardTableWrap\s*\{[^}]*max-height\s*:\s*none\s*!important/);
+  });
+
+  test('CSS-RC2: the default DOPE print rule is still present', () => {
+    expect(printBlocks.some(b =>
+      /\.tool-card:not\(#dopeCard\)\s*\{\s*display\s*:\s*none\s*!important/.test(b))).toBe(true);
+  });
+});
+
 describe('CSS token & rule hygiene (CLN-4)', () => {
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   // Inline custom properties set via element style attributes in JS

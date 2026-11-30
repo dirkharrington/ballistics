@@ -6483,3 +6483,73 @@ describe('S25-14: FRHP card integration', () => {
     expect(metEl.getAttribute('step')).toBe('0.5');
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-12: range card wiring
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-12: range card wiring', () => {
+  let isoMod;
+  let initRangeCard;
+  let renderRangeCard;
+
+  const req = { zeroRangeMeters: 100, windSpeedKph: 0 };
+  const results = [{
+    bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
+              muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89 },
+    request: {},
+    points: [{ rangeMeters: 0, dropCm: 0, velocityMps: 807, energyJoules: 3552, windDriftCm: 0, timeOfFlightSec: 0 }],
+    maxOrdinateCm: 5, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 800,
+  }];
+  const toolsTab = () => document.getElementById('tab-tools');
+  const chartsTab = () => document.getElementById('tab-charts');
+
+  beforeEach(() => {
+    initRangeCard = jest.fn();
+    renderRangeCard = jest.fn();
+    document.body.innerHTML = '';
+    // Mocking range-card.js (not tools.js) also covers the re-export in tools.js.
+    // The registry is reset so the lazy tools import cannot reuse a cached tools.js.
+    jest.resetModules();
+    jest.doMock('../app/range-card.js', () => ({ initRangeCard, renderRangeCard }));
+    isoMod = require('../app/ballistics.js');
+    buildDOM();
+    isoMod._resetState();
+  });
+
+  afterEach(() => {
+    jest.dontMock('../app/range-card.js');
+  });
+
+  test('B-RC1: initRangeCard runs once across two tool-tab activations', async () => {
+    await isoMod.switchTab('tools', toolsTab());
+    await isoMod.switchTab('charts', chartsTab());
+    await isoMod.switchTab('tools', toolsTab());
+    expect(initRangeCard).toHaveBeenCalledTimes(1);
+  });
+
+  test('B-RC2: renderResults with the Tools panel active renders the range card', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await isoMod.renderResults(results, req);
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, req, 'metric');
+  });
+
+  test('B-RC3: switchTab(tools) flushes a deferred render once', async () => {
+    await isoMod.renderResults(results, req);
+    expect(renderRangeCard).not.toHaveBeenCalled();
+    await isoMod.switchTab('tools', toolsTab());
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, req, 'metric');
+    await isoMod.switchTab('charts', chartsTab());
+    await isoMod.switchTab('tools', toolsTab());
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+  });
+
+  test('B-RC4: a unit toggle with the Tools panel active re-renders in imperial', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    isoMod._setLastResults(results);
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, {}, 'imperial');
+  });
+});

@@ -39,6 +39,7 @@
       "app/custom-bullets.js",
       "app/profiles.js",
       "app/tools.js",
+      "app/range-card.js",
       "app/units.js",
       "app/url-state.js",
       "app/physics/engine.ts",

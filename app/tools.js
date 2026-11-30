@@ -1016,3 +1016,4 @@ export {
   initFrhpTool, renderFrhpTool,
 };
 export { calcMoaMrad, convertUnit, initTools, CONVERSIONS, interpolateAt, initDopeCard, renderDopeCard, initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem };
+export { initRangeCard, renderRangeCard } from './range-card.js';
