@@ -6,6 +6,7 @@ const {
   calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem,
   solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
   initFrhpTool, renderFrhpTool,
+  initEffectiveRangeTool, renderEffectiveRangeTool,
 } = require('../app/tools.js');
 
 function flushPromises() {
@@ -1856,5 +1857,277 @@ describe('initFrhpTool and renderFrhpTool (S25-14, Variant B)', () => {
     document.getElementById('frhpTableBullet').remove();
     expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
     expect(document.querySelector('#frhpTable tbody')).not.toBeNull();
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// initEffectiveRangeTool / renderEffectiveRangeTool (S25-8)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** The real card markup from index.html, so these tests cannot drift from the app shell. */
+const EFF_RANGE_CARD = new DOMParser()
+  .parseFromString(
+    require('fs').readFileSync(require('path').resolve(__dirname, '../app/index.html'), 'utf-8'),
+    'text/html',
+  )
+  .getElementById('effRangeCard').outerHTML;
+
+describe('Effective Range card (S25-8)', () => {
+  const J = ftLb => ftLb * 1.35582;
+  const result = (pairs, { name = 'Load A', maxRange } = {}) => ({
+    bullet: { name },
+    ...(maxRange === undefined ? {} : { request: { maxRangeMeters: maxRange } }),
+    points: pairs.map(([rangeMeters, ftLb]) => ({ rangeMeters, energyJoules: J(ftLb) })),
+  });
+  // Crosses 1500 ft-lbf at 150 m, 2500 ft-lbf at 50 m.
+  const crossing = (opts) => result([[0, 3000], [100, 2000], [200, 1000]], { maxRange: 200, ...opts });
+
+  const $ = id => document.getElementById(id);
+  const values = () => [...document.querySelectorAll('#effRangeResults .tool-value')].map(e => e.textContent);
+  const rows = () => [...document.querySelectorAll('#effRangeResults tbody tr')]
+    .map(tr => [...tr.cells].map(c => c.textContent));
+  const type = value => {
+    $('effRangeThreshold').value = value;
+    $('effRangeThreshold').dispatchEvent(new Event('input'));
+  };
+  const choose = value => {
+    $('effRangePreset').value = value;
+    $('effRangePreset').dispatchEvent(new Event('change'));
+  };
+
+  beforeEach(() => {
+    document.body.innerHTML = EFF_RANGE_CARD;
+    renderEffectiveRangeTool(null, 'metric');
+    initEffectiveRangeTool();
+  });
+
+  describe('markup', () => {
+    test('defaults to the Deer preset at 1500 ft-lbf with 100–5000 bounds', () => {
+      const input = $('effRangeThreshold');
+      expect(input.value).toBe('1500');
+      expect(input.min).toBe('100');
+      expect(input.max).toBe('5000');
+      expect($('effRangePreset').value).toBe('deer');
+    });
+
+    test('all four presets show their energy in ft-lbf', () => {
+      expect([...$('effRangePreset').options].map(o => o.textContent)).toEqual([
+        'Custom',
+        'Small Game (500 ft-lbf)',
+        'Deer (1500 ft-lbf)',
+        'Elk (2500 ft-lbf)',
+        'Large Bear (3000 ft-lbf)',
+      ]);
+    });
+
+    test('controls are labelled, errors are tied to the input and results are announced', () => {
+      const controls = document.querySelectorAll('#effRangeCard input, #effRangeCard select');
+      expect(controls).toHaveLength(2);
+      for (const control of controls) {
+        expect(control.labels).toHaveLength(1);
+        expect(control.labels[0].textContent.trim()).not.toBe('');
+      }
+      const described = $('effRangeThreshold').getAttribute('aria-describedby').split(' ');
+      expect(described).toEqual(['effRangeThresholdJ', 'effRangeError']);
+      described.forEach(id => expect($(id)).not.toBeNull());
+      expect($('effRangeError').getAttribute('role')).toBe('alert');
+      expect($('effRangeResults').getAttribute('aria-live')).toBe('polite');
+      expect($('effRangeCard').getAttribute('aria-labelledby')).toBe('effRangeTitle');
+      expect($('effRangeTitle').textContent).toBe('EFFECTIVE RANGE');
+    });
+
+    test('there is no Calculate button', () => {
+      expect(document.querySelector('#effRangeCard button')).toBeNull();
+    });
+  });
+
+  test('initEffectiveRangeTool and unit changes are no-ops without the card', () => {
+    document.body.innerHTML = '';
+    expect(() => initEffectiveRangeTool()).not.toThrow();
+    expect(() => renderEffectiveRangeTool([crossing()], 'metric')).not.toThrow();
+    expect(() => setToolsUnitSystem('metric')).not.toThrow();
+    expect(document.body.innerHTML).toBe('');
+  });
+
+  test.each([[null], [[]]])('results %p replace earlier output with the empty state', empty => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    expect(values()[0]).toBe('150 m');
+    renderEffectiveRangeTool(empty, 'metric');
+    expect($('effRangeResults').textContent).toBe('Run a simulation to see effective range.');
+    expect(values()).toEqual([]);
+  });
+
+  test('one bullet: shows interpolated range and energy in metric, with the threshold in J', () => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    expect(values()).toEqual(['150 m', '2033 J']);
+    expect($('effRangeThresholdJ').textContent).toBe('Threshold: 2033 J');
+    expect($('effRangeThreshold').getAttribute('aria-invalid')).toBe('false');
+    expect(document.querySelector('#effRangeResults table')).toBeNull();
+  });
+
+  test('imperial: yards and ft·lb, threshold still in ft-lbf and no joule hint', () => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    renderEffectiveRangeTool([crossing()], 'imperial');
+    expect(values()).toEqual(['164 yd', '1500 ft·lb']);
+    expect($('effRangeThreshold').value).toBe('1500');
+    expect($('effRangeThresholdJ').textContent).toBe('');
+  });
+
+  test('defaults to metric when no unit system is passed', () => {
+    setToolsUnitSystem('imperial');
+    renderEffectiveRangeTool([crossing()]);
+    expect(values()).toEqual(['150 m', '2033 J']);
+  });
+
+  test('range is rounded down, never up', () => {
+    renderEffectiveRangeTool([result([[0, 1600], [100, 1400]], { maxRange: 100 })], 'imperial');
+    expect(values()[0]).toBe('54 yd'); // 50 m = 54.68 yd
+  });
+
+  test('a unit change repaints the cached results', () => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    setToolsUnitSystem('imperial');
+    expect(values()).toEqual(['164 yd', '1500 ft·lb']);
+    setToolsUnitSystem('metric');
+    expect(values()).toEqual(['150 m', '2033 J']);
+  });
+
+  test('the joule hint follows the unit system before any simulation', () => {
+    setToolsUnitSystem('metric');
+    expect($('effRangeThresholdJ').textContent).toBe('Threshold: 2033 J');
+    setToolsUnitSystem('imperial');
+    expect($('effRangeThresholdJ').textContent).toBe('');
+  });
+
+  test('below the threshold at the muzzle', () => {
+    renderEffectiveRangeTool([result([[0, 1000], [100, 800]], { maxRange: 100 })], 'imperial');
+    expect(values()).toEqual(['Below threshold at muzzle', '1000 ft·lb']);
+  });
+
+  test('never crossing: "> max range" with its unit, capped at the requested max range', () => {
+    const long = result([[0, 3000], [990, 1700], [1020, 1600]], { maxRange: 1000 });
+    renderEffectiveRangeTool([long], 'metric');
+    expect(values()[0]).toBe('> 1000 m');
+    renderEffectiveRangeTool([long], 'imperial');
+    expect(values()[0]).toBe('> 1093 yd');
+  });
+
+  test('a yard max range survives the metric round trip', () => {
+    renderEffectiveRangeTool([result([[0, 3000], [920, 1700]], { maxRange: 915.31 })], 'imperial');
+    expect(values()[0]).toBe('> 1001 yd');
+  });
+
+  test('data stopping short of max range shows "> last point"', () => {
+    renderEffectiveRangeTool([result([[0, 3000], [800, 1700]], { maxRange: 1000 })], 'metric');
+    expect(values()).toEqual(['> 800 m', '2304 J']);
+  });
+
+  test('imported results without a request use their own data, not an earlier max range', () => {
+    const points = [[0, 3000], [600, 2000], [900, 1700]];
+    renderEffectiveRangeTool([result(points, { maxRange: 500 })], 'metric');
+    expect(values()[0]).toBe('> 500 m');
+    renderEffectiveRangeTool([result(points)], 'metric');
+    expect(values()[0]).toBe('> 900 m');
+  });
+
+  test.each([
+    ['empty', []],
+    ['missing energyJoules', [{ rangeMeters: 0 }]],
+    ['missing rangeMeters', [{ energyJoules: 3000 }]],
+  ])('%s point data shows "No data"', (_label, points) => {
+    renderEffectiveRangeTool([{ bullet: { name: 'X' }, points }], 'metric');
+    expect(values()).toEqual(['No data', '—']);
+  });
+
+  test('several bullets: one table row each and no single-bullet summary', () => {
+    renderEffectiveRangeTool([
+      crossing({ name: 'Crosses' }),
+      result([[0, 1000], [100, 800]], { name: 'Weak', maxRange: 200 }),
+      result([[0, 4000], [200, 3000]], { name: 'Strong', maxRange: 200 }),
+      { bullet: { name: 'Broken' }, points: [] },
+    ], 'metric');
+    expect([...document.querySelectorAll('#effRangeResults thead th')].map(th => th.textContent))
+      .toEqual(['Bullet', 'Range', 'Energy']);
+    expect(rows()).toEqual([
+      ['Crosses', '150 m', '2033 J'],
+      ['Weak', 'Below threshold at muzzle', '1355 J'],
+      ['Strong', '> 200 m', '4067 J'],
+      ['Broken', 'No data', '—'],
+    ]);
+    expect(values()).toEqual([]);
+
+    renderEffectiveRangeTool([crossing()], 'metric');
+    expect(document.querySelector('#effRangeResults table')).toBeNull();
+    expect(values()).toHaveLength(2);
+  });
+
+  test('bullet names are rendered as text, never markup', () => {
+    const name = '<img src=x onerror=alert(1)>';
+    renderEffectiveRangeTool([crossing({ name }), crossing()], 'metric');
+    expect(rows()[0][0]).toBe(name);
+    expect(document.querySelector('#effRangeResults img')).toBeNull();
+  });
+
+  test.each(['', '99', '5001', '-1500'])('threshold %p shows an error and no result', bad => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    expect(values()).toHaveLength(2);
+    type(bad);
+    expect($('effRangeError').textContent).toBe('Energy threshold must be between 100 and 5000 ft-lbf.');
+    expect($('effRangeThreshold').getAttribute('aria-invalid')).toBe('true');
+    expect($('effRangeResults').textContent).toBe('');
+    expect($('effRangeThresholdJ').textContent).toBe('');
+  });
+
+  test('an invalid threshold is reported even before any simulation', () => {
+    type('99');
+    expect($('effRangeError').textContent).not.toBe('');
+    expect($('effRangeResults').textContent).toBe('');
+  });
+
+  test('correcting the threshold clears the error and restores the result', () => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    type('9');
+    type('2500');
+    expect($('effRangeError').textContent).toBe('');
+    expect($('effRangeThreshold').getAttribute('aria-invalid')).toBe('false');
+    expect(values()).toEqual(['50 m', '3389 J']);
+  });
+
+  test.each([['small', '500'], ['deer', '1500'], ['elk', '2500'], ['bear', '3000']])(
+    'preset %s fills the threshold with %s', (preset, expected) => {
+      type('1234');
+      choose(preset);
+      expect($('effRangeThreshold').value).toBe(expected);
+      expect($('effRangePreset').value).toBe(preset);
+      expect($('effRangeThresholdJ').textContent).toBe(`Threshold: ${Math.floor(J(+expected))} J`);
+    },
+  );
+
+  test('selecting a preset updates the result live', () => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    choose('elk');
+    expect(values()[0]).toBe('50 m');
+  });
+
+  test('editing the threshold deselects the preset and updates the result', () => {
+    renderEffectiveRangeTool([crossing()], 'metric');
+    type('2500');
+    expect($('effRangePreset').value).toBe('');
+    expect(values()[0]).toBe('50 m');
+  });
+
+  test.each(['', 'toString', '__proto__'])('non-preset option %p leaves the threshold alone', value => {
+    $('effRangePreset').add(new Option('Other', value));
+    type('1234');
+    choose(value);
+    expect($('effRangeThreshold').value).toBe('1234');
+  });
+
+  test('a new simulation keeps the chosen threshold and updates the range', () => {
+    choose('elk');
+    renderEffectiveRangeTool([crossing()], 'metric');
+    expect(values()[0]).toBe('50 m');
+    renderEffectiveRangeTool([result([[0, 3000], [400, 2000]], { maxRange: 400 })], 'metric');
+    expect(values()[0]).toBe('200 m');
   });
 });

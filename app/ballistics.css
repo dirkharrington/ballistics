@@ -1565,6 +1565,29 @@ tr:hover td { background: var(--bg3); }
 .frhp-band-hi { color: var(--accent); }
 .frhp-band-lo { color: var(--accent2); }
 
+/* ── Effective range card (S25-8) ────────────────────────────────────────── */
+
+#effRangeCard input,
+#effRangeCard select {
+  min-width: 0;
+  min-height: 24px;
+}
+
+.effrange-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-xs);
+}
+
+.effrange-table th,
+.effrange-table td {
+  text-align: left;
+  padding: 2px 8px 2px 0;
+}
+
+.effrange-table td:first-child { overflow-wrap: anywhere; }
+
 .form-actions {
   display: flex;
   gap: 8px;

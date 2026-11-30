@@ -3152,6 +3152,65 @@ describe('MH-3: renderResults calls renderDopeCard', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// S25-8: Effective Range card wiring
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-8: Effective Range wiring', () => {
+  const J = ftLb => ftLb * 1.35582;
+  /** A result crossing 1500 ft-lbf at `crossM`; each test uses its own distance. */
+  const crossingAt = (crossM, extra = {}) => ({
+    bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
+              muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89 },
+    request: { maxRangeMeters: 2 * crossM },
+    points: [[0, 2000], [2 * crossM, 1000]].map(([rangeMeters, ftLb]) => (
+      { rangeMeters, dropCm: 0, velocityMps: 700, energyJoules: J(ftLb), windDriftCm: 0, timeOfFlightSec: 0 }
+    )),
+    maxOrdinateCm: 0, maxOrdinateRangeMeters: 0, supersonicLimitMeters: 820,
+    ...extra,
+  });
+  const output = () => document.getElementById('effRangeResults').textContent;
+
+  beforeEach(() => {
+    const shell = new DOMParser().parseFromString(
+      require('fs').readFileSync(require('path').resolve(__dirname, '../app/index.html'), 'utf-8'),
+      'text/html',
+    );
+    document.body.append(document.importNode(shell.getElementById('effRangeCard'), true));
+  });
+
+  test('renderResults updates the card on every run while the Tools tab is active', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await mod.renderResults([crossingAt(150)], {});
+    expect(output()).toContain('150 m');
+    await mod.renderResults([crossingAt(175)], {});
+    expect(output()).toContain('175 m');
+    expect(output()).not.toContain('150 m');
+  });
+
+  test('a render made while the tab is hidden appears when Tools is activated', async () => {
+    await mod.renderResults([crossingAt(250)], {});
+    expect(output()).toBe('');
+    await mod.switchTab('tools', document.getElementById('tab-tools'));
+    expect(output()).toContain('250 m');
+  });
+
+  test('the preset selector is wired when the tools chunk loads', async () => {
+    await mod.switchTab('tools', document.getElementById('tab-tools'));
+    const preset = document.getElementById('effRangePreset');
+    preset.value = 'bear';
+    preset.dispatchEvent(new Event('change'));
+    expect(document.getElementById('effRangeThreshold').value).toBe('3000');
+  });
+
+  test('results without a request ignore the max range of a stale simulation request', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    const imported = crossingAt(300, { request: undefined });
+    imported.points[1].energyJoules = J(1600);
+    await mod.renderResults([imported], { maxRangeMeters: 2000 });
+    expect(output()).toContain('> 600 m');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // MH-4: updateSweepButtonVisibility
 // ─────────────────────────────────────────────────────────────────────────────
 describe('MH-4: updateSweepButtonVisibility', () => {

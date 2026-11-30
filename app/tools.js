@@ -3,6 +3,9 @@ import { escapeHtml, computeAdjustments } from './prefs.js';
 import { applyMvSensitivity } from './mv-sens.js';
 import { toClicks, formatElevClicks, formatWindClicks, readClickValue, syncClickCustomVisibility } from './clicks.js';
 import { frhpProbability, frhpCrossoverRangeM, buildFrhpRows, validateFrhpInputs } from './frhp.js';
+import {
+  GAME_PRESETS, J_PER_FTLB, isValidThreshold, findEffectiveRange, floorDisplayRange, floorDisplayEnergy,
+} from './effective-range.js';
 
 // ── MOA / MRAD ────────────────────────────────────────────────────────────────
 
@@ -87,6 +90,7 @@ let _toolsUnitSystem  = 'metric';
 
 function setToolsUnitSystem(unitSystem = 'metric') {
   _toolsUnitSystem = normalizeUnitSystem(unitSystem);
+  _paintEffectiveRange();
 }
 
 function _saveDopeDistances() {
@@ -1010,7 +1014,111 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
   }
 }
 
+// ── Effective Range (S25-8) ───────────────────────────────────────────────────
+let _lastEffRangeResults = null;
+
+/** Display strings for one `findEffectiveRange` outcome. */
+function _effRangeText(outcome, sys) {
+  if (outcome.status === 'nodata') return { range: 'No data', energy: '—' };
+  const energy = `${floorDisplayEnergy(outcome.energyJ, sys)} ${unitLabel('energy', sys)}`;
+  if (outcome.status === 'muzzle') return { range: 'Below threshold at muzzle', energy };
+  const isLimit = outcome.status === 'beyond';
+  const range = `${floorDisplayRange(outcome.rangeM, sys, isLimit)} ${unitLabel('range', sys)}`;
+  return { range: isLimit ? `> ${range}` : range, energy };
+}
+
+function _textElement(tag, text, className = '') {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+/** One table row; every cell is set through textContent (bullet names are user-controlled). */
+function _tableRow(cellTag, texts) {
+  const tr = document.createElement('tr');
+  tr.append(...texts.map(text => _textElement(cellTag, text)));
+  return tr;
+}
+
+/** Draw the card from the cached results, the threshold input and the active unit system. */
+function _paintEffectiveRange() {
+  const output = document.getElementById('effRangeResults');
+  if (!output) return;
+  const sys     = _toolsUnitSystem;
+  const input   = document.getElementById('effRangeThreshold');
+  const ftLb    = Number(input.value);
+  const isValid = isValidThreshold(ftLb);
+
+  input.setAttribute('aria-invalid', String(!isValid));
+  document.getElementById('effRangeError').textContent =
+    isValid ? '' : 'Energy threshold must be between 100 and 5000 ft-lbf.';
+  document.getElementById('effRangeThresholdJ').textContent = isValid && sys === 'metric'
+    ? `Threshold: ${floorDisplayEnergy(ftLb * J_PER_FTLB, sys)} J`
+    : '';
+
+  output.replaceChildren();
+  if (!isValid) return;
+  if (!_lastEffRangeResults?.length) {
+    output.textContent = 'Run a simulation to see effective range.';
+    return;
+  }
+
+  // Max range comes only from the result's own request: imported results carry none.
+  const rows = _lastEffRangeResults.map(r => ({
+    name: r.bullet.name,
+    ..._effRangeText(findEffectiveRange(r.points, ftLb, r.request?.maxRangeMeters), sys),
+  }));
+
+  if (rows.length === 1) {
+    output.append(
+      _textElement('span', 'Effective range', 'tool-label'),
+      _textElement('span', rows[0].range, 'tool-value'),
+      _textElement('span', 'Energy there', 'tool-label'),
+      _textElement('span', rows[0].energy, 'tool-value'),
+    );
+    return;
+  }
+
+  const table = document.createElement('table');
+  table.className = 'effrange-table';
+  const thead = table.createTHead();
+  thead.append(_tableRow('th', ['Bullet', 'Range', 'Energy']));
+  table.createTBody().append(...rows.map(row => _tableRow('td', [row.name, row.range, row.energy])));
+  output.append(table);
+}
+
+/**
+ * Wire the Effective Range card: a preset fills the threshold; editing the threshold clears the preset.
+ * The first paint comes from `setToolsUnitSystem`.
+ */
+function initEffectiveRangeTool() {
+  const input = document.getElementById('effRangeThreshold');
+  if (!input) return;
+  const preset = document.getElementById('effRangePreset');
+  preset.addEventListener('change', () => {
+    if (!Object.hasOwn(GAME_PRESETS, preset.value)) return;
+    input.value = String(GAME_PRESETS[preset.value]);
+    _paintEffectiveRange();
+  });
+  input.addEventListener('input', () => {
+    preset.value = '';
+    _paintEffectiveRange();
+  });
+}
+
+/**
+ * Render the Effective Range card for the latest simulation (or imported) results.
+ * @param {object[]|null} results
+ * @param {'metric'|'imperial'} [unitSystem='metric']
+ */
+function renderEffectiveRangeTool(results, unitSystem = 'metric') {
+  _lastEffRangeResults = results;
+  setToolsUnitSystem(unitSystem);
+}
+
 export {
+  initEffectiveRangeTool, renderEffectiveRangeTool,
   solveMV, validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
   solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
   initFrhpTool, renderFrhpTool,

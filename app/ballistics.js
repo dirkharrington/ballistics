@@ -322,6 +322,7 @@ async function _ensureToolsLoaded() {
     toolsMod.initBcSolver(solveBCAsync);
     toolsMod.initMpbrTool();
     toolsMod.initFrhpTool();
+    toolsMod.initEffectiveRangeTool();
     toolsMod.initMvTruing({
       getContext: _getTruingContext,
       loadSimulate: () => import('./physics/engine.ts').then(m => m.simulate),
@@ -872,6 +873,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
       toolsMod.renderDopeCard(results, req, sys);
       toolsMod.renderMpbrTool(results, sys);
       toolsMod.renderFrhpTool(results, req, sys);
+      toolsMod.renderEffectiveRangeTool(results, sys);
       toolsMod.refreshBcTruing();
     } catch (_) {
       _setSimulationError(TOOLS_LOAD_ERROR_MSG);
@@ -896,6 +898,7 @@ async function switchTab(name, el) {
         toolsMod.renderDopeCard(pendingResults, _pendingDopeReq, unitSystem);
         toolsMod.renderMpbrTool(pendingResults, unitSystem);
         toolsMod.renderFrhpTool(pendingResults, _pendingDopeReq, unitSystem);
+        toolsMod.renderEffectiveRangeTool(pendingResults, unitSystem);
       }
       toolsMod.refreshBcTruing();
     } catch (_) {
