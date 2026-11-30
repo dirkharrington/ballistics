@@ -3195,7 +3195,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-10 — Share URL custom bullet embedding · FE · Size L [Should Have] ⚠️ Needs architect pass
+### S25-10 — Share URL custom bullet embedding · FE · Size L [Should Have] ✅ Done
 
 **As a** shooter who creates a custom load, **I want** to share a link that opens the exact configuration on a recipient's device, **so that** the recipient does not need to have the same custom bullet saved locally.
 

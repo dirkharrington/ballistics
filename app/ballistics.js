@@ -1,5 +1,5 @@
 import BULLET_CATALOG from 'virtual:bullet-catalog';
-import { decodeState, mergeIntoSearch } from './url-state.js';
+import { decodeState, mergeIntoSearch, URL_CB_KEY, encodeCb, decodeCbRaw, buildShareQuery } from './url-state.js';
 import { TrajectoryInputError } from './physics/errors.ts';
 import { simulateAsync, solveBCAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
 import {
@@ -7,6 +7,7 @@ import {
   mergeCatalog, isCustomBulletId,
   renderCustomBulletGroup, syncCustomDeleteGuards, syncCustomRovingTabindex,
   upsertCustomBullet, removeCustomBullet, validateCustomBulletInput,
+  toBullet, isValidCustomBulletRecord,
 } from './custom-bullets.js';
 import {
   PREF_DEFAULTS,
@@ -80,6 +81,14 @@ let selectedIds = new Set();
 function _syncBulletIndex(list) {
   _bulletById = new Map();
   for (const b of list) _bulletById.set(b.id, b);
+}
+
+/** Rebuild the bullets array from current state, including shared records. */
+function _rebuildBullets() {
+  return [
+    ...mergeCatalog(getBuiltInBullets(), customRecords),
+    ...sharedRecords.map(r => ({ ...toBullet(r), source: 'shared' })),
+  ];
 }
 
 let lastResults = [];
@@ -274,7 +283,7 @@ function _saveTruedBullet(fields, baseBullet) {
   const next = upsertCustomBullet(customRecords, payload, existing ? existing.id : null);
   if (!saveCustomBullets(next).ok) return { ok: false, message: "Couldn't save: browser storage is full or unavailable." };
   customRecords = next;
-  bullets       = mergeCatalog(getBuiltInBullets(), customRecords);
+  bullets       = _rebuildBullets();
   _syncBulletIndex(bullets);
   renderBulletList();
   showToast(existing ? 'Trued bullet updated' : 'Trued bullet added');
@@ -309,6 +318,9 @@ let customRecords       = [];    // CustomBulletRecordV1[] — mirror of storage
 let customStorageStatus = 'ok';  // 'ok' | 'empty' | 'corrupt' | 'unavailable'
 let editingCustomId     = null;  // string | null
 let pendingDeleteId     = null;  // string | null
+
+// S25-10: Shared custom bullets decoded from cb= URL params (never persisted)
+let sharedRecords = [];          // CustomBulletRecordV1[] — in-memory only
 
 // Input persistence cache & debouncers (PERF-23 / ENH-6)
 let _lastSavedPrefs = new Map();
@@ -541,6 +553,7 @@ function renderBulletList() {
     onToggle: toggleBullet,
     onEdit:   openCustomBulletEdit,
     onDelete: requestCustomBulletDelete,
+    onSave:   saveSharedBullet,
   });
   pendingDeleteId = null;
 
@@ -935,8 +948,21 @@ function currentState() {
   };
 }
 
+/**
+ * Returns the custom bullet records (G1/G7/G5 only, no drag-table) that are
+ * currently selected and eligible for `cb=` encoding in the share URL.
+ */
+function _selectedShareableCbRecords() {
+  return customRecords.filter(r =>
+    selectedIds.has(r.id) && !r.customDragTable,
+  );
+}
+
 function syncUrl() {
-  const qs = mergeIntoSearch(location.search, currentState());
+  const cbRecords = _selectedShareableCbRecords();
+  const qs = buildShareQuery(location.search, currentState(), cbRecords, {
+    urlPrefix: location.origin + location.pathname,
+  });
   /* istanbul ignore next -- qs is always non-empty (encodeState always emits 10 keys) */
   const url = location.pathname + (qs ? '?' + qs : '') + location.hash;
   history.replaceState(history.state, '', url);
@@ -945,7 +971,11 @@ function syncUrl() {
 async function copyLink() {
   _persistInputs.flush();
   syncUrl();
-  const url = location.origin + location.pathname + '?' + mergeIntoSearch(location.search, currentState());
+  const cbRecords = _selectedShareableCbRecords();
+  const qs = buildShareQuery(location.search, currentState(), cbRecords, {
+    urlPrefix: location.origin + location.pathname,
+  });
+  const url = location.origin + location.pathname + '?' + qs;
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url);
@@ -1150,7 +1180,37 @@ function init() {
     if (status === 'corrupt') {
       console.warn('Custom bullets: stored data was invalid and has been ignored');
     }
-    bullets = mergeCatalog(builtIn, customRecords);
+
+    // S25-10: Decode cb= params from URL into sharedRecords (in-memory only)
+    {
+      const rawCbValues = new URLSearchParams(
+        location.search.startsWith('?') ? location.search.slice(1) : location.search,
+      ).getAll(URL_CB_KEY);
+      const savedIds       = new Set(customRecords.map(r => r.id));
+      const builtInNamesLc = new Set(builtIn.map(b => b.name.toLowerCase()));
+      const seenSharedIds  = new Set();
+      const decoded = [];
+      for (const cbVal of rawCbValues) {
+        const rec = decodeCbRaw(cbVal);
+        if (!rec) continue;
+        if (!isValidCustomBulletRecord(rec)) continue;
+        // Anti-spoofing: reject if name matches a built-in
+        if (builtInNamesLc.has(rec.name.toLowerCase())) continue;
+        // If id matches a saved bullet, local copy wins (don't add as shared)
+        if (savedIds.has(rec.id)) continue;
+        // Deduplicate shared records by id
+        if (seenSharedIds.has(rec.id)) continue;
+        seenSharedIds.add(rec.id);
+        decoded.push(rec);
+      }
+      sharedRecords = decoded;
+    }
+
+    // Merge: built-ins + saved custom bullets + shared bullets (shared have source: 'shared')
+    bullets = [
+      ...mergeCatalog(builtIn, customRecords),
+      ...sharedRecords.map(r => ({ ...toBullet(r), source: 'shared' })),
+    ];
   }
   _syncBulletIndex(bullets);
 
@@ -1580,7 +1640,45 @@ export function closeCustomBulletForm() {
   if (formErr) formErr.textContent = '';
 }
 
-/** Handle delete requests on a custom bullet. */
+/**
+ * Save a shared bullet (source: 'shared') to localStorage, converting it into
+ * a regular saved custom bullet. Removes it from sharedRecords, updates bullets,
+ * re-renders the list, and moves focus to the now-saved card.
+ */
+export function saveSharedBullet(id) {
+  const rec = sharedRecords.find(r => r.id === id);
+  if (!rec) return;
+
+  // Check if id already exists in customRecords (race condition guard)
+  if (customRecords.some(r => r.id === id)) {
+    // Local copy already exists; just drop from sharedRecords
+    sharedRecords = sharedRecords.filter(r => r.id !== id);
+    bullets       = _rebuildBullets();
+    _syncBulletIndex(bullets);
+    renderBulletList();
+    return;
+  }
+
+  const next   = [...customRecords, rec];
+  const result = saveCustomBullets(next);
+  if (!result.ok) {
+    showToast("Couldn't save: browser storage is full or unavailable.");
+    return;
+  }
+
+  customRecords  = next;
+  sharedRecords  = sharedRecords.filter(r => r.id !== id);
+  bullets        = _rebuildBullets();
+  _syncBulletIndex(bullets);
+  renderBulletList();
+  showToast('Custom bullet saved');
+
+  // Move focus to the saved card
+  const card = document.getElementById('card-' + id);
+  /* istanbul ignore else -- card is always present after renderBulletList() */
+  if (card) card.focus();
+}
+
 export function requestCustomBulletDelete(id) {
   if (selectedIds.has(id)) {
     showToast('Deselect this bullet before deleting it.');
@@ -1617,7 +1715,7 @@ export function requestCustomBulletDelete(id) {
   }
 
   customRecords  = next;
-  bullets        = mergeCatalog(getBuiltInBullets(), customRecords);
+  bullets        = _rebuildBullets();
   _syncBulletIndex(bullets);
   pendingDeleteId = null;
 
@@ -1709,7 +1807,7 @@ function _handleCustomBulletSubmit() {
   }
 
   customRecords = next;
-  bullets       = mergeCatalog(getBuiltInBullets(), customRecords);
+  bullets       = _rebuildBullets();
   _syncBulletIndex(bullets);
   closeCustomBulletForm();
   renderBulletList();
@@ -1722,6 +1820,7 @@ function _getState() {
     bullets, _bulletById, selectedIds, lastResults, lastReq, unitSystem,
     ..._getChartState(),
     customRecords, customStorageStatus, editingCustomId, pendingDeleteId,
+    sharedRecords,
   };
 }
 function _resetState() {
@@ -1743,6 +1842,7 @@ function _resetState() {
   _cbPendingDragName  = '';
   customRecords = []; customStorageStatus = 'ok';
   editingCustomId = null; pendingDeleteId = null;
+  sharedRecords = [];
   _lazyModPromises.io = null;
   _lazyModPromises.tools = null;
   _lazyModPromises.dragCsv = null;
@@ -1757,6 +1857,7 @@ function _setSelectedIds(s)         { selectedIds = s; }
 function _setLastResults(r)         { lastResults = r; }
 function _setCustomRecords(r)       { customRecords = r; }
 function _setCustomStorageStatus(s) { customStorageStatus = s; }
+function _setSharedRecords(r)       { sharedRecords = r; }
 const _defaultBcLoadSimulate = () => import('./physics/engine.ts').then(m => m.simulate);
 let _bcLoadSimulateFn = _defaultBcLoadSimulate;
 function _setBcLoadSimulate(fn)     { _bcLoadSimulateFn = fn ?? _defaultBcLoadSimulate; }
@@ -1782,7 +1883,7 @@ export {
   _getState, _resetState, _setBullets, _setSelectedIds, _setLastResults, _setBcLoadSimulate,
   _loadIo, _loadTools, _loadDragCsv,
   debounce,
-  _setCustomRecords, _setCustomStorageStatus,
+  _setCustomRecords, _setCustomStorageStatus, _setSharedRecords,
   _renderRecentPanel,
   initThemeToggle,
   setUnitSystem, toggleUnitSystem,

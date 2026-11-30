@@ -1146,6 +1146,105 @@ describe('renderCustomBulletGroup', () => {
   });
 });
 
+// ── M-Shared: shared bullet cards (S25-10) ────────────────────────────────────
+describe('renderCustomBulletGroup — shared bullets (S25-10)', () => {
+  let listEl;
+  const noop = () => {};
+
+  beforeEach(() => {
+    listEl = document.createElement('div');
+    document.body.appendChild(listEl);
+  });
+
+  afterEach(() => {
+    document.body.removeChild(listEl);
+  });
+
+  function makeSharedBullet(overrides = {}) {
+    return {
+      ...toBullet(makeRecord()),
+      source: 'shared',
+      ...overrides,
+    };
+  }
+
+  test('shared card shows "Shared" badge and no Edit/Delete buttons', () => {
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    expect(card.querySelector('.bullet-shared-badge')).not.toBeNull();
+    expect(card.querySelector('.bullet-shared-badge').textContent).toBe('Shared');
+    expect(card.querySelector('.bullet-edit-btn')).toBeNull();
+    expect(card.querySelector('.bullet-delete-btn')).toBeNull();
+  });
+
+  test('shared card shows Save button', () => {
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    const saveBtn = card.querySelector('.bullet-save-btn');
+    expect(saveBtn).not.toBeNull();
+    expect(saveBtn.textContent).toBe('Save');
+    expect(saveBtn.type).toBe('button');
+  });
+
+  test('Save button has accessible aria-label', () => {
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const saveBtn = listEl.querySelector('.bullet-save-btn');
+    expect(saveBtn.getAttribute('aria-label')).toBe('Save ' + b.name);
+  });
+
+  test('Save button click calls onSave(id) and not onToggle', () => {
+    const saveFn = jest.fn();
+    const toggleFn = jest.fn();
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: toggleFn, onEdit: noop, onDelete: noop, onSave: saveFn,
+    });
+    const saveBtn = listEl.querySelector('.bullet-save-btn');
+    saveBtn.click();
+    expect(saveFn).toHaveBeenCalledWith(b.id);
+    expect(toggleFn).not.toHaveBeenCalled();
+  });
+
+  test('regular (non-shared) card still shows Edit/Delete, no Shared badge', () => {
+    const b = toBullet(makeRecord());
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    expect(card.querySelector('.bullet-edit-btn')).not.toBeNull();
+    expect(card.querySelector('.bullet-delete-btn')).not.toBeNull();
+    expect(card.querySelector('.bullet-shared-badge')).toBeNull();
+    expect(card.querySelector('.bullet-save-btn')).toBeNull();
+  });
+
+  test('mixed list: regular and shared cards render correctly', () => {
+    const reg = toBullet(makeRecord());
+    const shared = makeSharedBullet({ id: 'usr-aabbccddeeff0011', name: 'Shared Load', shortName: 'SL' });
+    renderCustomBulletGroup(listEl, [reg, shared], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const cards = listEl.querySelectorAll('.bullet-card--custom');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('.bullet-edit-btn')).not.toBeNull();
+    expect(cards[1].querySelector('.bullet-shared-badge')).not.toBeNull();
+  });
+});
+
 // ── M2: syncCustomRovingTabindex ──────────────────────────────────────────────
 describe('syncCustomRovingTabindex', () => {
   test('no-op when container missing or empty', () => {

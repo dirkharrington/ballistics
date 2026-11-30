@@ -484,10 +484,11 @@ export function mergeCatalog(builtIns, records) {
 
 /**
  * Append the custom bullet group to listEl.
- * ctx: { selectedIds, storageStatus, onToggle, onEdit, onDelete }
+ * ctx: { selectedIds, storageStatus, onToggle, onEdit, onDelete, onSave? }
+ * Bullets with source === 'shared' render a "Shared" badge + Save button instead of Edit/Delete.
  */
 export function renderCustomBulletGroup(listEl, customBullets, ctx) {
-  const { selectedIds, storageStatus, onToggle, onEdit, onDelete } = ctx;
+  const { selectedIds, storageStatus, onToggle, onEdit, onDelete, onSave } = ctx;
 
   const group = document.createElement('div');
   group.id = 'customBulletGroup';
@@ -587,25 +588,46 @@ export function renderCustomBulletGroup(listEl, customBullets, ctx) {
     const actions = document.createElement('div');
     actions.className = 'bullet-card-actions';
 
-    const editBtn = document.createElement('button');
-    editBtn.type = 'button';
-    editBtn.className = 'bullet-edit-btn';
-    editBtn.textContent = 'Edit';
-    editBtn.setAttribute('aria-label', 'Edit ' + b.name);
-    editBtn.addEventListener('click', e => { e.stopPropagation(); onEdit(b.id); });
-    actions.appendChild(editBtn);
+    if (b.source === 'shared') {
+      // Shared bullets: badge + Save, no Edit/Delete
+      const badge = document.createElement('span');
+      badge.className = 'bullet-shared-badge';
+      badge.textContent = 'Shared';
+      badge.setAttribute('aria-label', 'Shared bullet');
+      actions.appendChild(badge);
 
-    const delBtn = document.createElement('button');
-    delBtn.type = 'button';
-    delBtn.className = 'bullet-delete-btn';
-    delBtn.textContent = 'Delete';
-    delBtn.setAttribute('aria-label', 'Delete ' + b.name);
-    if (isSelected) {
-      delBtn.disabled = true;
-      delBtn.title = 'Deselect this bullet to delete it';
+      const saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'bullet-save-btn';
+      saveBtn.textContent = 'Save';
+      saveBtn.setAttribute('aria-label', 'Save ' + b.name);
+      saveBtn.addEventListener('click', e => {
+        e.stopPropagation();
+        /* istanbul ignore else -- onSave is always provided when shared bullets are present */
+        if (onSave) onSave(b.id);
+      });
+      actions.appendChild(saveBtn);
+    } else {
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'bullet-edit-btn';
+      editBtn.textContent = 'Edit';
+      editBtn.setAttribute('aria-label', 'Edit ' + b.name);
+      editBtn.addEventListener('click', e => { e.stopPropagation(); onEdit(b.id); });
+      actions.appendChild(editBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'bullet-delete-btn';
+      delBtn.textContent = 'Delete';
+      delBtn.setAttribute('aria-label', 'Delete ' + b.name);
+      if (isSelected) {
+        delBtn.disabled = true;
+        delBtn.title = 'Deselect this bullet to delete it';
+      }
+      delBtn.addEventListener('click', e => { e.stopPropagation(); onDelete(b.id); });
+      actions.appendChild(delBtn);
     }
-    delBtn.addEventListener('click', e => { e.stopPropagation(); onDelete(b.id); });
-    actions.appendChild(delBtn);
 
     card.appendChild(actions);
 
