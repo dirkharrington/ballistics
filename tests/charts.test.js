@@ -633,3 +633,256 @@ describe('chart performance helpers, stat cards, subtitle, buildChartConfig, and
     expect(() => syncModelPill('G1')).not.toThrow();
   });
 });
+
+describe('S25-4: per-bullet supersonic limit annotations in compare mode', () => {
+  const { simulate } = require('../app/physics/engine.ts');
+
+  const SONIC_COLOR = 'rgba(255,160,0,0.6)';
+  const COLORS = ['#ff0000', '#00ff00', '#0000ff', '#ffff00'];
+
+  /** Result whose engine-reported limit is `limit` for a run out to `maxRange`. */
+  function sonicResult(n, limit, maxRange = 1500) {
+    return makeResult(3, {
+      bullet: {
+        id: `b${n}`, name: `Bullet ${n}`, hexColor: COLORS[n], muzzleVelocityMps: 800,
+        muzzleEnergyJoules: 3000, ballisticCoefficient: 0.4, bulletWeightGrams: 10,
+      },
+      request: { maxRangeMeters: maxRange, temperatureC: 15 },
+      supersonicLimitMeters: limit,
+    });
+  }
+
+  const anns = id => _getChartMeta(id).annotations;
+  /** Vertical supersonic annotations on a chart (everything vertical except PEAK). */
+  const sonic = id => anns(id).filter(a => a.type === 'vertical' && a.label !== 'PEAK');
+  const summary = id => sonic(id).map(a => [a.label, a.value, a.color, a.row]);
+  const generic = value => ({ type: 'vertical', value, label: 'SUPERSONIC ←', color: SONIC_COLOR });
+
+  test('drop and velocity charts get one line per bullet in series color; other charts keep one line', async () => {
+    // deliberately unsorted: grouping must not depend on selection order
+    await renderCharts([sonicResult(0, 900), sonicResult(1, 700)], {});
+
+    for (const id of ['dropChart', 'velocityChart']) {
+      expect(summary(id)).toEqual([
+        ['Trans. 700 m', 700, '#00ff00', 0],
+        ['Trans. 900 m', 900, '#ff0000', 0],
+      ]);
+      expect(sonic(id).every(a => a.flip === true)).toBe(true);
+    }
+    expect(anns('dropChart').map(a => a.label)).toEqual(['Trans. 700 m', 'Trans. 900 m', 'MAX ORD', 'PEAK']);
+    expect(anns('velocityChart').map(a => a.label)).toEqual(['Trans. 700 m', 'Trans. 900 m', 'Mach 1.2']);
+    for (const id of ['energyChart', 'windChart', 'adjustChart']) {
+      expect(anns(id)).toEqual([generic(900)]);
+    }
+  });
+
+  test('a bullet without its own hex color falls back to the series color', async () => {
+    const builtIn = sonicResult(0, 700);
+    builtIn.bullet = { ...builtIn.bullet, id: '308-win-168gr', hexColor: undefined };
+    await renderCharts([builtIn, sonicResult(1, 900)], {});
+    expect(sonic('dropChart')[0].color).toBe(BULLET_COLORS['308-win-168gr']);
+  });
+
+  test('limits all within 5 m, none excluded, keep the single SUPERSONIC line', async () => {
+    // 1024.4 - 1019.4 is 5.000000000000114 in floating point and must still count as 5
+    await renderCharts([sonicResult(0, 1024.4), sonicResult(1, 1019.4)], {});
+    expect(sonic('dropChart')).toEqual([generic(1024.4)]);
+    expect(sonic('velocityChart')).toEqual([generic(1024.4)]);
+  });
+
+  test('limits more than 5 m apart get separate lines', async () => {
+    await renderCharts([sonicResult(0, 800), sonicResult(1, 805.1)], {});
+    expect(summary('dropChart')).toEqual([
+      ['Trans. 800 m', 800, '#ff0000', 0],
+      ['Trans. 805 m', 805.1, '#00ff00', 1],
+    ]);
+  });
+
+  test('a group is anchored at its lowest limit and takes that bullet color', async () => {
+    // 804 joins 800; 808 is 8 m from the drawn line (not 4 m from the joined 804)
+    await renderCharts([sonicResult(0, 804), sonicResult(1, 800), sonicResult(2, 808)], {});
+    expect(summary('velocityChart')).toEqual([
+      ['Trans. 800 m', 800, '#00ff00', 0],
+      ['Trans. 808 m', 808, '#0000ff', 1],
+    ]);
+  });
+
+  test('label rows increment for lines within 20 m and reset beyond it', async () => {
+    await renderCharts([sonicResult(0, 800), sonicResult(1, 815), sonicResult(2, 830), sonicResult(3, 850.1)], {});
+    expect(sonic('dropChart').map(a => a.row)).toEqual([0, 1, 2, 0]);
+  });
+
+  test('a gap of exactly 20 m staggers despite floating-point error', async () => {
+    // 1024.4 - 1004.4 is 20.000000000000114 in floating point
+    await renderCharts([sonicResult(0, 1004.4), sonicResult(1, 1024.4)], {});
+    expect(sonic('dropChart').map(a => a.row)).toEqual([0, 1]);
+  });
+
+  test.each([
+    ['first', [0, 1]],
+    ['second', [1, 0]],
+  ])('a still-supersonic %s bullet gets no line and the other gets a "Trans." line', async (_pos, order) => {
+    const all = [sonicResult(0, 1500), sonicResult(1, 700)];
+    await renderCharts(order.map(i => all[i]), {});
+    for (const id of ['dropChart', 'velocityChart']) {
+      expect(summary(id)).toEqual([['Trans. 700 m', 700, '#00ff00', 0]]);
+    }
+  });
+
+  test('one remaining group after an exclusion is a "Trans." line, never the generic one', async () => {
+    await renderCharts([sonicResult(0, 1500), sonicResult(1, 702), sonicResult(2, 700)], {});
+    expect(summary('dropChart')).toEqual([['Trans. 700 m', 700, '#0000ff', 0]]);
+  });
+
+  test('no line on drop or velocity when every bullet is still supersonic', async () => {
+    await renderCharts([sonicResult(0, 1500), sonicResult(1, 1500)], {});
+    expect(anns('dropChart').map(a => a.label)).toEqual(['MAX ORD', 'PEAK']);
+    expect(anns('velocityChart').map(a => a.label)).toEqual(['Mach 1.2']);
+    // other charts keep their existing single line
+    expect(anns('energyChart')).toEqual([generic(1500)]);
+  });
+
+  test('excludes a crossing past max range, a fractional unreached max range, and an unverifiable result', async () => {
+    const noRequest = sonicResult(3, 300);
+    delete noRequest.request;
+    await renderCharts([
+      sonicResult(0, 1510),                 // crossed between max range and the last sampled point
+      sonicResult(1, 914.4, 914.44),        // engine rounds an unreached max range to 0.1 m
+      sonicResult(2, 700),
+      noRequest,                            // e.g. imported JSON: max range unknown
+    ], {});
+    expect(summary('dropChart')).toEqual([['Trans. 700 m', 700, '#0000ff', 0]]);
+  });
+
+  test('exclusion follows limits reported by the real engine', async () => {
+    const bullet = {
+      id: 'real', name: 'Real', muzzleVelocityMps: 800, ballisticCoefficient: 0.4,
+      bulletWeightGrams: 10.9, muzzleEnergyJoules: 3488, bulletDiameterMm: 7.82,
+    };
+    const params = {
+      zeroRangeMeters: 100, maxRangeMeters: 2000, stepMeters: 50, windSpeedKph: 0,
+      altitudeMeters: 0, temperatureC: 15,
+    };
+    const run = (id, hexColor, maxRangeMeters) =>
+      simulate({ ...bullet, id, hexColor }, { ...params, maxRangeMeters });
+
+    const reached = run('reached', '#0000ff', 2000);
+    const crossing = reached.supersonicLimitMeters;
+    expect(crossing).toBeGreaterThan(100);
+    expect(crossing).toBeLessThan(2000);
+    const unreached = run('unreached', '#ff0000', 200.04);
+    const pastMax   = run('past-max', '#00ff00', crossing - 10);
+    // the signal under test: the engine reports a limit at or beyond max range for both
+    expect(unreached.supersonicLimitMeters).toBe(200);
+    expect(pastMax.supersonicLimitMeters).toBeGreaterThan(crossing - 10);
+
+    await renderCharts([unreached, pastMax, reached], {});
+    expect(sonic('dropChart').map(a => [a.value, a.color])).toEqual([[crossing, '#0000ff']]);
+  });
+
+  test('a single bullet keeps the SUPERSONIC line, even when still supersonic', async () => {
+    await renderCharts([sonicResult(0, 1500)], {});
+    for (const id of TRAJECTORY_CHART_IDS) expect(sonic(id)).toEqual([generic(1500)]);
+  });
+
+  test('imperial labels and values are in yards, with thresholds compared in meters', async () => {
+    await renderCharts([sonicResult(0, 800), sonicResult(1, 900)], {}, { unitSystem: 'imperial' });
+    expect(summary('dropChart')).toEqual([
+      ['Trans. 875 yd', 875, '#ff0000', 0],
+      ['Trans. 984 yd', 984, '#00ff00', 0],
+    ]);
+
+    // 5.4 m apart is more than 5 m but only 5 yd: still two lines
+    await renderCharts([sonicResult(0, 800), sonicResult(1, 805.4)], {}, { unitSystem: 'imperial' });
+    expect(sonic('dropChart').map(a => a.label)).toEqual(['Trans. 875 yd', 'Trans. 881 yd']);
+
+    // 21 m apart is beyond the stagger window even though it is under 20 + a few yards
+    await renderCharts([sonicResult(0, 800), sonicResult(1, 821)], {}, { unitSystem: 'imperial' });
+    expect(sonic('dropChart').map(a => a.row)).toEqual([0, 0]);
+  });
+
+  test('metric labels show whole meters', async () => {
+    await renderCharts([sonicResult(0, 700.6), sonicResult(1, 900.4)], {});
+    expect(sonic('dropChart').map(a => a.label)).toEqual(['Trans. 701 m', 'Trans. 900 m']);
+  });
+
+  test('annotations drawn by the live chart plugins follow selection changes in place', async () => {
+    const drawn = id => {
+      const ctx = {
+        save: jest.fn(), restore: jest.fn(), beginPath: jest.fn(), moveTo: jest.fn(),
+        lineTo: jest.fn(), stroke: jest.fn(), setLineDash: jest.fn(), fillText: jest.fn(),
+        measureText: jest.fn(() => ({ width: 60 })),
+      };
+      const scale = { max: 1500, getPixelForValue: v => v };
+      const plugin = _getChartState().charts[id].plugins.find(p => p.id === 'ballistics-annotations');
+      plugin.afterDraw({ ctx, scales: { x: scale, y: scale }, chartArea: { top: 0, bottom: 100, left: 0, right: 2000 } });
+      return ctx.fillText.mock.calls.map(c => c[0]).filter(l => /Trans|SUPERSONIC/.test(l));
+    };
+    const expectBoth = labels => {
+      expect(drawn('dropChart')).toEqual(labels);
+      expect(drawn('velocityChart')).toEqual(labels);
+    };
+    const a = sonicResult(0, 700);
+    const b = sonicResult(1, 900);
+    const c = sonicResult(2, 1500);
+
+    await renderCharts([a], {});
+    MockChart.mockClear();
+    expectBoth(['SUPERSONIC ←']);
+
+    await renderCharts([a, b], {});                       // incremental add
+    expectBoth(['Trans. 700 m', 'Trans. 900 m']);
+    expect(drawn('energyChart')).toEqual(['SUPERSONIC ←']);
+
+    await renderCharts([a, b, c], {});                    // add an excluded bullet
+    expectBoth(['Trans. 700 m', 'Trans. 900 m']);
+
+    await renderCharts([c, b, a], {});                    // noop reorder
+    expectBoth(['Trans. 700 m', 'Trans. 900 m']);
+
+    await renderCharts([c, { ...b, supersonicLimitMeters: 950 }, a], {}); // full update
+    expectBoth(['Trans. 700 m', 'Trans. 950 m']);
+
+    await renderCharts([c, a], {});                       // incremental remove
+    expectBoth(['Trans. 700 m']);
+
+    await renderCharts([c], {});                          // back to a single bullet
+    expectBoth(['SUPERSONIC ←']);
+
+    await renderCharts([c, sonicResult(3, 1500)], {});    // nothing eligible
+    expectBoth([]);
+    expect(MockChart).not.toHaveBeenCalled();
+  });
+
+  describe('drawVLine label placement', () => {
+    const xScale = { max: 1000, getPixelForValue: v => v };
+    const area = { top: 10, bottom: 200, left: 0, right: 500 };
+    const draw = ann => {
+      const ctx = {
+        beginPath: jest.fn(), moveTo: jest.fn(), lineTo: jest.fn(), stroke: jest.fn(),
+        setLineDash: jest.fn(), fillText: jest.fn(), measureText: jest.fn(() => ({ width: 60 })),
+      };
+      drawVLine(ctx, xScale, area, { label: 'L', color: '#fff', ...ann });
+      return ctx;
+    };
+
+    test('flips a flagged label to the left only when it would pass the right edge', () => {
+      const clipped = draw({ value: 438, flip: true });   // 438 + 3 + 60 = 501
+      expect(clipped.textAlign).toBe('right');
+      expect(clipped.fillText).toHaveBeenCalledWith('L', 435, 20);
+
+      const fits = draw({ value: 437, flip: true });      // ends exactly at 500
+      expect(fits.textAlign).toBe('left');
+      expect(fits.fillText).toHaveBeenCalledWith('L', 440, 20);
+    });
+
+    test('leaves unflagged labels to the right and offsets staggered rows', () => {
+      const shared = draw({ value: 490 });
+      expect(shared.measureText).not.toHaveBeenCalled();
+      expect(shared.textAlign).toBe('left');
+      expect(shared.fillText).toHaveBeenCalledWith('L', 493, 20);
+
+      expect(draw({ value: 100, row: 2 }).fillText).toHaveBeenCalledWith('L', 103, 42);
+    });
+  });
+});

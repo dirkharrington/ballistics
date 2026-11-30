@@ -75,8 +75,10 @@ export function drawVLine(ctx, xScale, chartArea, ann) {
   ctx.stroke();
   ctx.fillStyle = ann.color;
   ctx.font = '9px "Share Tech Mono", monospace';
-  ctx.textAlign = 'left';
-  ctx.fillText(ann.label, xPx + 3, chartArea.top + 10);
+  // `flip` labels move left of the line when they would be clipped at the right edge
+  const flipped = ann.flip && xPx + 3 + ctx.measureText(ann.label).width > chartArea.right;
+  ctx.textAlign = flipped ? 'right' : 'left';
+  ctx.fillText(ann.label, flipped ? xPx - 3 : xPx + 3, chartArea.top + 10 + (ann.row ?? 0) * 11);
 }
 
 /** Draw a horizontal dashed annotation line with a text label. */
@@ -98,7 +100,7 @@ export function drawHLine(ctx, yScale, chartArea, ann) {
 /**
  * Build a Chart.js plugin that draws dashed annotation lines after each render.
  *
- * @param {Array<{type:'vertical'|'horizontal', value:number, label:string, color:string}>} annotations
+ * @param {Array<{type:'vertical'|'horizontal', value:number, label:string, color:string, row?:number, flip?:boolean}>} annotations
  * @returns {object} Chart.js plugin object
  */
 export function annotationPlugin(annotations) {
@@ -115,6 +117,45 @@ export function annotationPlugin(annotations) {
       ctx.restore();
     },
   };
+}
+
+const SONIC_SAME_LINE_METERS = 5;
+const SONIC_STAGGER_METERS = 20;
+
+/**
+ * True when the result went subsonic before max range. The engine reports max range
+ * (rounded to 0.1 m) as the limit of a bullet that never did, and a value beyond it
+ * when the crossing came after. Unverifiable without the request, so false then.
+ */
+function _goesSubsonic(r) {
+  return r.supersonicLimitMeters < r.request?.maxRangeMeters - 0.1;
+}
+
+/**
+ * Supersonic-limit lines for the drop and velocity charts. Returns `sharedAnns` for a
+ * single result, or when every result shares one limit; otherwise one "Trans." line
+ * per distinct limit, skipping results still supersonic at max range.
+ */
+function _compareSonicAnns(results, sys, sharedAnns) {
+  if (results.length < 2) return sharedAnns;
+  const eligible = results.filter(_goesSubsonic)
+    .sort((a, b) => a.supersonicLimitMeters - b.supersonicLimitMeters);
+  const lines = [];
+  let anchor = -Infinity;
+  let row = 0;
+  for (const r of eligible) {
+    const limit = r.supersonicLimitMeters;
+    const gap = Math.round((limit - anchor) * 10) / 10;
+    if (gap <= SONIC_SAME_LINE_METERS) continue;
+    row = gap <= SONIC_STAGGER_METERS ? row + 1 : 0;
+    anchor = limit;
+    const value = toDisplay('range', limit, sys);
+    lines.push({
+      type: 'vertical', value, row, flip: true, color: colorFor(r.bullet),
+      label: `Trans. ${Math.round(value)} ${unitLabel('range', sys)}`,
+    });
+  }
+  return lines.length === 1 && eligible.length === results.length ? sharedAnns : lines;
 }
 
 /** Crosshair plugin — draws a vertical dashed line at the hovered/pinned data index. */
@@ -783,9 +824,10 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   const machAnn = first
     ? [{ type: 'horizontal', value: toDisplay('velocity', TRANSONIC_MACH * resultSpeedOfSound(first), sys), label: `Mach ${TRANSONIC_MACH}`, color: SONIC_COLOR }]
     : [];
+  const compareSonicAnns = _compareSonicAnns(results, sys, sonicAnn);
   const dropAnns = first
     ? [
-        ...sonicAnn,
+        ...compareSonicAnns,
         { type: 'horizontal', value: toDisplay('drop', first.maxOrdinateCm, sys),          label: 'MAX ORD', color: ORD_COLOR },
         { type: 'vertical',   value: toDisplay('range', first.maxOrdinateRangeMeters, sys), label: 'PEAK',    color: ORD_COLOR },
       ]
@@ -794,7 +836,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   const zeroDisp = toDisplay('range', req.zeroRangeMeters, sys);
   const chartDefs = [
     { id: 'dropChart',     title: 'BULLET DROP',         subtitle: `zeroed at ${zeroDisp} ${rUnit}`,     yLabel: `Drop (${dUnit})`,      key: 'dropCm',       unitKind: 'drop',     annotations: [...dropAnns] },
-    { id: 'velocityChart', title: 'VELOCITY RETENTION',  subtitle: `${vUnit} downrange`,                 yLabel: `Velocity (${vUnit})`,  key: 'velocityMps',  unitKind: 'velocity', annotations: [...sonicAnn, ...machAnn] },
+    { id: 'velocityChart', title: 'VELOCITY RETENTION',  subtitle: `${vUnit} downrange`,                 yLabel: `Velocity (${vUnit})`,  key: 'velocityMps',  unitKind: 'velocity', annotations: [...compareSonicAnns, ...machAnn] },
     { id: 'energyChart',   title: 'KINETIC ENERGY',      subtitle: `${sys === 'imperial' ? 'ft·lb' : 'joules'} downrange`, yLabel: `Energy (${eUnit})`, key: 'energyJoules', unitKind: 'energy', annotations: [...sonicAnn] },
     { id: 'windChart',     title: 'WIND DRIFT',          subtitle: windChartSubtitle(req, sys),          yLabel: `Drift (${drUnit})`,    key: 'windDriftCm',  unitKind: 'drift',    annotations: [...sonicAnn] },
   ];
