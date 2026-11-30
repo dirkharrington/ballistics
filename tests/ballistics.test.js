@@ -2726,6 +2726,67 @@ describe('copyLink', () => {
     expect(toastEl.textContent).toContain("Couldn't copy");
     delete navigator.clipboard;
   });
+
+  test('§6.3: toast includes singular omitted count when 1 drag-table bullet is selected (omitted=1)', async () => {
+    // A drag-table bullet is excluded from cb= encoding, so it counts as omitted.
+    // Use a valid hex id so loadCustomBullets accepts the record.
+    const dragRec = makeCustomRecord({
+      id: 'usr-dda00000dda00001',
+      name: 'Drag Table Omitted',
+      customDragTable: [
+        { mach: 0.0, cd: 0.5 },
+        { mach: 1.0, cd: 0.4 },
+        { mach: 2.0, cd: 0.35 },
+      ],
+    });
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([dragRec]));
+    mod.init();
+    mod._setSelectedIds(new Set([dragRec.id]));
+    const toastEl = document.getElementById('toast');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText }, configurable: true, writable: true
+    });
+    await mod.copyLink();
+    expect(toastEl.textContent).toContain("couldn't be included");
+    expect(toastEl.textContent).toMatch(/1 custom bullet[^s]/);
+    delete navigator.clipboard;
+    history.replaceState(null, '', '/');
+  });
+
+  test('§6.3: toast uses plural "bullets" when omitted > 1', async () => {
+    // Two drag-table bullets selected → both omitted from cb= → plural wording
+    const dragRec1 = makeCustomRecord({
+      id: 'usr-dda00000dda00001',
+      name: 'Drag Table One',
+      customDragTable: [
+        { mach: 0.0, cd: 0.5 },
+        { mach: 1.0, cd: 0.4 },
+        { mach: 2.0, cd: 0.35 },
+      ],
+    });
+    const dragRec2 = makeCustomRecord({
+      id: 'usr-dda00000dda00002',
+      name: 'Drag Table Two',
+      customDragTable: [
+        { mach: 0.0, cd: 0.6 },
+        { mach: 1.0, cd: 0.5 },
+        { mach: 2.0, cd: 0.45 },
+      ],
+    });
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([dragRec1, dragRec2]));
+    mod.init();
+    mod._setSelectedIds(new Set([dragRec1.id, dragRec2.id]));
+    const toastEl = document.getElementById('toast');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText }, configurable: true, writable: true
+    });
+    await mod.copyLink();
+    expect(toastEl.textContent).toMatch(/2 custom bullets couldn't be included/);
+    delete navigator.clipboard;
+    history.replaceState(null, '', '/');
+  });
 });
 
 describe('init() with URL params (FE-1)', () => {
@@ -5939,5 +6000,384 @@ describe('S25-11: atmospheric condition presets dropdown', () => {
     const pressureHpaInput = document.getElementById('pressureHpa');
     expect(altitudeInput.dataset.canonicalMetric).toBe('0');
     expect(pressureHpaInput.dataset.canonicalMetric).toBe('1013.25');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-10: Share URL with custom bullets (cb= params)
+// ─────────────────────────────────────────────────────────────────────────────
+const { encodeCb } = require('../app/url-state.js');
+
+function makeSharedRecord(overrides = {}) {
+  return {
+    id:                     'usr-aabb112233445566',
+    name:                   'Shared Load',
+    shortName:              'SL',
+    bulletWeightGrains:     175,
+    ballisticCoefficientG1: 0.505,
+    ballisticCoefficientG7: 0.243,
+    ballisticCoefficientG5: null,
+    bulletDiameterInches:   0.308,
+    muzzleVelocityFps:      2600,
+    ...overrides,
+  };
+}
+
+describe('S25-10: init decodes cb= params into sharedRecords', () => {
+  test('valid cb= param adds shared bullet to bullets and sharedRecords', () => {
+    const rec = makeSharedRecord();
+    const cbVal = encodeCb(rec);
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(cbVal));
+    mod.init();
+    const state = mod._getState();
+    expect(state.sharedRecords).toHaveLength(1);
+    expect(state.sharedRecords[0].id).toBe(rec.id);
+    // bullets array includes shared bullet
+    const sharedBullet = state.bullets.find(b => b.id === rec.id);
+    expect(sharedBullet).toBeDefined();
+    expect(sharedBullet.source).toBe('shared');
+    history.replaceState(null, '', '/');
+  });
+
+  test('malformed cb= param is silently dropped', () => {
+    history.replaceState(null, '', '/?cb=garbage_value');
+    mod.init();
+    const state = mod._getState();
+    expect(state.sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+
+  test('cb= param failing isValidCustomBulletRecord is dropped', () => {
+    // bc out of range
+    const rec = makeSharedRecord({ ballisticCoefficientG1: 999 });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+
+  test('anti-spoofing: shared bullet whose name matches a built-in is rejected', () => {
+    // Use a real built-in bullet name from BULLET_CATALOG
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    const rec = makeSharedRecord({ name: builtInName });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+
+  test('anti-spoofing: built-in name check is case-insensitive', () => {
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    const rec = makeSharedRecord({ name: builtInName.toUpperCase() });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+
+  test('if cb id matches a saved custom bullet, local copy wins (not added as shared)', () => {
+    const saved = makeCustomRecord(); // id: usr-3f2b8c1e9a4d4e6f
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([saved]));
+    // Use same id but different name in cb=
+    const rec = makeSharedRecord({ id: saved.id, name: 'Imposter bullet' });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    const state = mod._getState();
+    expect(state.sharedRecords).toHaveLength(0);
+    // The local saved bullet is in bullets
+    expect(state.customRecords.some(r => r.id === saved.id)).toBe(true);
+    history.replaceState(null, '', '/');
+  });
+
+  test('duplicate cb= ids: only first occurrence kept', () => {
+    const rec = makeSharedRecord();
+    const cbVal = encodeCb(rec);
+    // Two cb= with same id
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(cbVal) + '&cb=' + encodeURIComponent(cbVal));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(1);
+    history.replaceState(null, '', '/');
+  });
+
+  test('multiple valid cb= params add multiple shared records', () => {
+    const rec1 = makeSharedRecord();
+    const rec2 = makeSharedRecord({ id: 'usr-bbcc334455667788', name: 'Second Shared Load' });
+    const url = '/?cb=' + encodeURIComponent(encodeCb(rec1)) + '&cb=' + encodeURIComponent(encodeCb(rec2));
+    history.replaceState(null, '', url);
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(2);
+    history.replaceState(null, '', '/');
+  });
+
+  test('sharedRecords not persisted in localStorage', () => {
+    const rec = makeSharedRecord();
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    // No custom bullet key in localStorage
+    expect(localStorage.getItem(CUSTOM_BULLETS_KEY)).toBeNull();
+    history.replaceState(null, '', '/');
+  });
+
+  test('sharedRecords are reset on _resetState()', () => {
+    mod._setSharedRecords([makeSharedRecord()]);
+    mod._resetState();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+  });
+});
+
+describe('S25-10: saveSharedBullet', () => {
+  beforeEach(() => {
+    mod.init();
+  });
+
+  test('saves shared record to localStorage and removes from sharedRecords', () => {
+    const rec = makeSharedRecord();
+    mod._setSharedRecords([rec]);
+    mod._setBullets([...mod.getBuiltInBullets(), { ...rec, hexColor: '#F472B6', source: 'shared', caliber: 'Custom', ballisticCoefficient: rec.ballisticCoefficientG1, bulletWeightGrams: rec.bulletWeightGrains * 0.06479891, muzzleVelocityMps: rec.muzzleVelocityFps * 0.3048, bulletDiameterMm: rec.bulletDiameterInches * 25.4, muzzleEnergyJoules: 1 }]);
+    mod.saveSharedBullet(rec.id);
+    const state = mod._getState();
+    expect(state.sharedRecords).toHaveLength(0);
+    expect(state.customRecords.some(r => r.id === rec.id)).toBe(true);
+    // Persisted to localStorage
+    const stored = JSON.parse(localStorage.getItem(CUSTOM_BULLETS_KEY));
+    expect(stored.some(r => r.id === rec.id)).toBe(true);
+  });
+
+  test('no-op for unknown id', () => {
+    mod.saveSharedBullet('usr-0000000000000000');
+    expect(mod._getState().customRecords).toHaveLength(0);
+  });
+
+  test('shows toast with bullet name on success (§6.2 wording)', () => {
+    const rec = makeSharedRecord();
+    mod._setSharedRecords([rec]);
+    mod.saveSharedBullet(rec.id);
+    expect(document.getElementById('toast').textContent).toBe('Saved "Shared Load" to your custom bullets');
+  });
+
+  test('shows toast on storage failure and does not update state', () => {
+    const rec = makeSharedRecord();
+    mod._setSharedRecords([rec]);
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('QuotaExceededError');
+    });
+    mod.saveSharedBullet(rec.id);
+    expect(mod._getState().sharedRecords).toHaveLength(1);
+    expect(mod._getState().customRecords).toHaveLength(0);
+    jest.restoreAllMocks();
+  });
+
+  test('if id already in customRecords, drops from sharedRecords without re-saving', () => {
+    const rec = makeSharedRecord();
+    const saved = { ...rec }; // same id
+    mod._setCustomRecords([saved]);
+    mod._setSharedRecords([rec]);
+    const setItemSpy = jest.spyOn(Storage.prototype, 'setItem');
+    mod.saveSharedBullet(rec.id);
+    // sharedRecords is cleared
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    // setItem not called (no double-save)
+    expect(setItemSpy).not.toHaveBeenCalled();
+    jest.restoreAllMocks();
+  });
+});
+
+describe('S25-10: syncUrl includes cb= for selected custom bullets', () => {
+  test('selected custom bullet (no drag table) appears as cb= in URL after syncUrl', () => {
+    const rec = makeCustomRecord();
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([rec]));
+    mod.init();
+    // Select the custom bullet
+    const state = mod._getState();
+    const customBullet = state.bullets.find(b => b.id === rec.id);
+    expect(customBullet).toBeDefined();
+    // Toggle to select it
+    mod.toggleBullet(rec.id);
+    // URL should contain cb=
+    expect(window.location.search).toContain('cb=');
+  });
+
+  test('drag-table custom bullets are excluded from cb=', () => {
+    const dragRec = makeCustomRecord({
+      id: 'usr-drag0000drag0000',
+      name: 'Drag Table Bullet',
+      customDragTable: [
+        { mach: 0.0, cd: 0.5 },
+        { mach: 1.0, cd: 0.4 },
+        { mach: 2.0, cd: 0.35 },
+      ],
+    });
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([dragRec]));
+    mod.init();
+    // Manually set selection to include drag-table bullet
+    mod._setSelectedIds(new Set([dragRec.id]));
+    mod.syncUrl();
+    expect(window.location.search).not.toContain('cb=');
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('S25-10: _setSharedRecords', () => {
+  test('updates sharedRecords in state', () => {
+    mod._setSharedRecords([makeSharedRecord()]);
+    expect(mod._getState().sharedRecords).toHaveLength(1);
+    expect(mod._getState().sharedRecords[0].id).toBe('usr-aabb112233445566');
+  });
+});
+
+describe('S25-10: _rebuildBullets includes shared records', () => {
+  test('deleting a custom bullet while sharedRecords is non-empty preserves shared bullets', () => {
+    // Arrange: one saved custom bullet + one shared record
+    const saved = makeCustomRecord();
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([saved]));
+    const shared = makeSharedRecord();
+    const cbVal = encodeCb(shared);
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(cbVal));
+    mod.init();
+
+    // Should have both in bullets
+    let state = mod._getState();
+    expect(state.bullets.some(b => b.id === shared.id)).toBe(true);
+
+    // Now delete the saved custom bullet — _rebuildBullets called with sharedRecords non-empty
+    mod.requestCustomBulletDelete(saved.id);
+    mod.requestCustomBulletDelete(saved.id); // second click confirms
+    state = mod._getState();
+    expect(state.customRecords).toHaveLength(0);
+    // Shared bullet still in bullets (line 90 of ballistics.js covered)
+    expect(state.bullets.some(b => b.id === shared.id && b.source === 'shared')).toBe(true);
+
+    history.replaceState(null, '', '/');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-10: devsecops fix — Med 1–4, Low 1–3 hardening
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('S25-10 fix: Med 4 — _selectedShareableCbRecords includes selected shared bullets', () => {
+  test('selected shared bullet (in-memory) is included in cb= when copyLink/syncUrl runs', () => {
+    const rec = makeSharedRecord();
+    const cbVal = encodeCb(rec);
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(cbVal));
+    mod.init();
+    // The shared bullet should be in bullets with source: 'shared'
+    const state = mod._getState();
+    const sharedBullet = state.bullets.find(b => b.id === rec.id);
+    expect(sharedBullet).toBeDefined();
+    expect(sharedBullet.source).toBe('shared');
+    // Select the shared bullet
+    mod._setSelectedIds(new Set([rec.id]));
+    // syncUrl should include cb= for the shared bullet
+    mod.syncUrl();
+    expect(window.location.search).toContain('cb=');
+    history.replaceState(null, '', '/');
+  });
+
+  test('selected shared bullet is NOT included if its record is missing from sharedRecords (edge case)', () => {
+    // Arrange a bullet in bullets with source: 'shared' but NOT in sharedRecords
+    const rec = makeSharedRecord();
+    const bulletEntry = { ...rec, hexColor: '#F472B6', source: 'shared', caliber: 'Custom',
+      ballisticCoefficient: rec.ballisticCoefficientG1,
+      bulletWeightGrams: rec.bulletWeightGrains * 0.06479891,
+      muzzleVelocityMps: rec.muzzleVelocityFps * 0.3048,
+      bulletDiameterMm: rec.bulletDiameterInches * 25.4,
+      muzzleEnergyJoules: 1 };
+    mod._setBullets([...mod.getBuiltInBullets(), bulletEntry]);
+    // sharedRecords intentionally left empty (no matching record)
+    mod._setSharedRecords([]);
+    mod._setSelectedIds(new Set([rec.id]));
+    mod.syncUrl();
+    expect(window.location.search).not.toContain('cb=');
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('S25-10 fix: Med 3 — saveSharedBullet 50-bullet cap', () => {
+  test('shows toast and aborts when custom bullet storage is at the 50-bullet limit', () => {
+    const recs = Array.from({ length: 50 }, (_, i) =>
+      makeCustomRecord({ id: `usr-${String(i).padStart(16, '0')}`, name: `Bullet ${i}` })
+    );
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify(recs));
+    mod.init();
+    // Set sharedRecords AFTER init so they aren't cleared
+    const rec = makeSharedRecord();
+    mod._setSharedRecords([rec]);
+    mod.saveSharedBullet(rec.id);
+    expect(document.getElementById('toast').textContent).toBe('Custom bullet limit reached (50). Delete one to save this bullet.');
+    // sharedRecords unchanged
+    expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
+  });
+});
+
+describe('S25-10 fix: Med 3 — saveSharedBullet duplicate-name guard', () => {
+  test('shows toast and aborts when a custom bullet with the same name (case-insensitive) already exists', () => {
+    const saved = makeCustomRecord({ id: 'usr-9900990099009900', name: 'Shared Load' });
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([saved]));
+    mod.init();
+    // Set sharedRecords AFTER init; name matches the saved bullet (case-insensitive)
+    const rec = makeSharedRecord({ name: 'shared load' });
+    mod._setSharedRecords([rec]);
+    mod.saveSharedBullet(rec.id);
+    expect(document.getElementById('toast').textContent).toBe('You already have a custom bullet named "shared load". Rename or delete it, then save again.');
+    expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
+  });
+});
+
+describe('S25-10 fix: Med 2 — Unicode anti-spoof normalization', () => {
+  test('shared bullet with NFKC-equivalent name of a built-in is rejected', () => {
+    // 'ＡＢＣ' are fullwidth chars that NFKC normalizes to 'ABC'
+    // We use a built-in name and insert a fullwidth lookalike char where possible.
+    // Instead, craft a name that after NFKC becomes identical to a built-in name.
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    // Insert a zero-width space into the name — after normalization it should match
+    const spoofName = builtInName.slice(0, 2) + '​' + builtInName.slice(2);
+    const rec = makeSharedRecord({ name: spoofName });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+
+  test('shared bullet with LTR mark inserted is rejected if name matches a built-in', () => {
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    const spoofName = builtInName + '‎'; // left-to-right mark appended
+    const rec = makeSharedRecord({ name: spoofName });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('S25-10 fix: Med 1 — cb= per-value length cap (MAX_URL_CB) in init decode', () => {
+  test('more than MAX_URL_CB cb= values: only first 3 are decoded', () => {
+    const recs = [
+      makeSharedRecord({ id: 'usr-aabb112233445566', name: 'Bullet A' }),
+      makeSharedRecord({ id: 'usr-bbcc334455667788', name: 'Bullet B' }),
+      makeSharedRecord({ id: 'usr-ccdd556677889900', name: 'Bullet C' }),
+      makeSharedRecord({ id: 'usr-ddee778899001122', name: 'Bullet D' }),
+    ];
+    const url = '/?' + recs.map(r => 'cb=' + encodeURIComponent(encodeCb(r))).join('&');
+    history.replaceState(null, '', url);
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(3);
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('S25-10 fix: Low 3 — dedupe shared bullets by lowercased name', () => {
+  test('two cb= values with same name (different case) deduplicated', () => {
+    const rec1 = makeSharedRecord({ id: 'usr-aabb112233445566', name: 'My Bullet' });
+    const rec2 = makeSharedRecord({ id: 'usr-bbcc334455667788', name: 'MY BULLET' });
+    const url = '/?' +
+      'cb=' + encodeURIComponent(encodeCb(rec1)) +
+      '&cb=' + encodeURIComponent(encodeCb(rec2));
+    history.replaceState(null, '', url);
+    mod.init();
+    // Only the first one should be kept
+    expect(mod._getState().sharedRecords).toHaveLength(1);
+    expect(mod._getState().sharedRecords[0].id).toBe(rec1.id);
+    history.replaceState(null, '', '/');
   });
 });

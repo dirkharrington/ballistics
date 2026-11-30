@@ -1452,6 +1452,42 @@ tr:hover td { background: var(--bg3); }
 .bullet-delete-btn.confirming { color: #f87171; border-color: #f87171; }
 .bullet-delete-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 
+/* S25-10: Shared bullet badge and save button */
+.bullet-badge {
+  display: inline-flex;
+  align-items: center;
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 2px;
+  min-height: 24px;
+}
+
+.bullet-badge--shared {
+  background: #0e2a3a;
+  border: 1px solid #1e6080;
+  color: #7ecfef;
+}
+
+.bullet-save-btn {
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: 9px;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+  background: none;
+  border: 1px solid var(--border, #1e3040);
+  color: var(--text-dim);
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 2px;
+  min-height: 24px;
+  min-width: 24px;
+}
+
+.bullet-save-btn:hover { color: #c8dde8; border-color: #3a5060; }
+
 /* Custom bullet panel (Add button + form) */
 .custom-bullet-panel {
   padding: 4px 0 8px;

@@ -1,12 +1,14 @@
 import BULLET_CATALOG from 'virtual:bullet-catalog';
-import { decodeState, mergeIntoSearch } from './url-state.js';
+import { decodeState, mergeIntoSearch, URL_CB_KEY, MAX_URL_CB, encodeCb, decodeCbRaw, buildShareQuery } from './url-state.js';
 import { TrajectoryInputError } from './physics/errors.ts';
 import { simulateAsync, solveBCAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
 import {
   loadCustomBullets, saveCustomBullets, migrateLegacyCustomRounds,
+  MAX_CUSTOM_BULLETS,
   mergeCatalog, isCustomBulletId,
   renderCustomBulletGroup, syncCustomDeleteGuards, syncCustomRovingTabindex,
   upsertCustomBullet, removeCustomBullet, validateCustomBulletInput,
+  toBullet, isValidCustomBulletRecord,
 } from './custom-bullets.js';
 import {
   PREF_DEFAULTS,
@@ -81,6 +83,33 @@ let selectedIds = new Set();
 function _syncBulletIndex(list) {
   _bulletById = new Map();
   for (const b of list) _bulletById.set(b.id, b);
+}
+
+/**
+ * Med 2: Normalize a bullet name for anti-spoof comparison.
+ * Applies NFKC normalization, strips invisible/formatting characters,
+ * collapses multiple whitespace to a single space, and lowercases.
+ * @param {string} name
+ * @returns {string}
+ */
+export function _normalizeName(name) {
+  return name
+    .normalize('NFKC')
+    // Strip every Default_Ignorable_Code_Point (covers U+200B-200F, U+061C, U+FEFF,
+    // U+2060, U+2061-2064, U+180E, U+034F, U+FE0F, U+E0000-E007F, U+3164, and all
+    // other invisible/format codepoints in one property escape).
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+/** Rebuild the bullets array from current state, including shared records. */
+function _rebuildBullets() {
+  return [
+    ...mergeCatalog(getBuiltInBullets(), customRecords),
+    ...sharedRecords.map(r => ({ ...toBullet(r), source: 'shared' })),
+  ];
 }
 
 let lastResults = [];
@@ -275,7 +304,7 @@ function _saveTruedBullet(fields, baseBullet) {
   const next = upsertCustomBullet(customRecords, payload, existing ? existing.id : null);
   if (!saveCustomBullets(next).ok) return { ok: false, message: "Couldn't save: browser storage is full or unavailable." };
   customRecords = next;
-  bullets       = mergeCatalog(getBuiltInBullets(), customRecords);
+  bullets       = _rebuildBullets();
   _syncBulletIndex(bullets);
   renderBulletList();
   showToast(existing ? 'Trued bullet updated' : 'Trued bullet added');
@@ -310,6 +339,9 @@ let customRecords       = [];    // CustomBulletRecordV1[] — mirror of storage
 let customStorageStatus = 'ok';  // 'ok' | 'empty' | 'corrupt' | 'unavailable'
 let editingCustomId     = null;  // string | null
 let pendingDeleteId     = null;  // string | null
+
+// S25-10: Shared custom bullets decoded from cb= URL params (never persisted)
+let sharedRecords = [];          // CustomBulletRecordV1[] — in-memory only
 
 // Input persistence cache & debouncers (PERF-23 / ENH-6)
 let _lastSavedPrefs = new Map();
@@ -542,6 +574,7 @@ function renderBulletList() {
     onToggle: toggleBullet,
     onEdit:   openCustomBulletEdit,
     onDelete: requestCustomBulletDelete,
+    onSave:   saveSharedBullet,
   });
   pendingDeleteId = null;
 
@@ -946,8 +979,37 @@ function currentState() {
   };
 }
 
+/**
+ * Returns the custom bullet records (G1/G7/G5 only, no drag-table) that are
+ * currently selected and eligible for `cb=` encoding in the share URL.
+ * Med 4: Includes in-memory shared records that are currently selected so
+ * that "Copy Link" on a shared-URL page re-encodes the shared bullet data.
+ */
+function _selectedShareableCbRecords() {
+  // Preserve selection order using the bullets array order.
+  // Med 4: Include both saved custom bullets AND in-memory shared records so
+  // that "Copy Link" on a shared-URL page re-encodes the shared bullet data.
+  const seenIds = new Set();
+  const result = [];
+  for (const b of bullets) {
+    if (!selectedIds.has(b.id) || b.customDragTable || seenIds.has(b.id)) continue;
+    seenIds.add(b.id);
+    if (b.source === 'shared') {
+      const rec = sharedRecords.find(r => r.id === b.id);
+      if (rec) result.push(rec);
+    } else {
+      const rec = customRecords.find(r => r.id === b.id);
+      if (rec) result.push(rec);
+    }
+  }
+  return result;
+}
+
 function syncUrl() {
-  const qs = mergeIntoSearch(location.search, currentState());
+  const cbRecords = _selectedShareableCbRecords();
+  const { query: qs } = buildShareQuery(location.search, currentState(), cbRecords, {
+    urlPrefix: location.origin + location.pathname,
+  });
   /* istanbul ignore next -- qs is always non-empty (encodeState always emits 10 keys) */
   const url = location.pathname + (qs ? '?' + qs : '') + location.hash;
   history.replaceState(history.state, '', url);
@@ -956,11 +1018,22 @@ function syncUrl() {
 async function copyLink() {
   _persistInputs.flush();
   syncUrl();
-  const url = location.origin + location.pathname + '?' + mergeIntoSearch(location.search, currentState());
+  const cbRecords = _selectedShareableCbRecords();
+  const { query: qs, embeddedCount } = buildShareQuery(location.search, currentState(), cbRecords, {
+    urlPrefix: location.origin + location.pathname,
+  });
+  const url = location.origin + location.pathname + '?' + qs;
+  // Count total selected custom bullets (including drag-table ones excluded from cbRecords)
+  const totalSelectedCustom = [...selectedIds].filter(isCustomBulletId).length;
+  const omitted = totalSelectedCustom - embeddedCount;
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url);
-      showToast('Link copied');
+      if (omitted > 0) {
+        showToast(`Link copied. ${omitted} custom bullet${omitted > 1 ? 's' : ''} couldn't be included in the link.`);
+      } else {
+        showToast('Link copied');
+      }
     } else {
       showToast("Couldn't copy. Use the link in the address bar.");
     }
@@ -1161,7 +1234,44 @@ function init() {
     if (status === 'corrupt') {
       console.warn('Custom bullets: stored data was invalid and has been ignored');
     }
-    bullets = mergeCatalog(builtIn, customRecords);
+
+    // S25-10: Decode cb= params from URL into sharedRecords (in-memory only)
+    {
+      const rawCbValues = new URLSearchParams(
+        location.search.startsWith('?') ? location.search.slice(1) : location.search,
+      ).getAll(URL_CB_KEY);
+      const savedIds       = new Set(customRecords.map(r => r.id));
+      // Med 2: normalize built-in names before comparison to block Unicode lookalikes
+      const builtInNamesLc = new Set(builtIn.map(b => _normalizeName(b.name)));
+      const seenSharedIds  = new Set();
+      const seenSharedNamesLc = new Set(); // Low 3: dedupe by lowercased name
+      const decoded = [];
+      // Med 1: take only first MAX_URL_CB values, decodeCbRaw already caps per-value length
+      for (const cbVal of rawCbValues.slice(0, MAX_URL_CB)) {
+        const rec = decodeCbRaw(cbVal);
+        if (!rec) continue;
+        if (!isValidCustomBulletRecord(rec)) continue;
+        // Med 2: normalize the shared bullet's name before comparing to built-ins
+        const normalizedNameLc = _normalizeName(rec.name);
+        if (builtInNamesLc.has(normalizedNameLc)) continue;
+        // If id matches a saved bullet, local copy wins (don't add as shared)
+        if (savedIds.has(rec.id)) continue;
+        // Deduplicate shared records by id
+        if (seenSharedIds.has(rec.id)) continue;
+        // Low 3: deduplicate shared records by lowercased name
+        if (seenSharedNamesLc.has(normalizedNameLc)) continue;
+        seenSharedIds.add(rec.id);
+        seenSharedNamesLc.add(normalizedNameLc);
+        decoded.push(rec);
+      }
+      sharedRecords = decoded;
+    }
+
+    // Merge: built-ins + saved custom bullets + shared bullets (shared have source: 'shared')
+    bullets = [
+      ...mergeCatalog(builtIn, customRecords),
+      ...sharedRecords.map(r => ({ ...toBullet(r), source: 'shared' })),
+    ];
   }
   _syncBulletIndex(bullets);
 
@@ -1704,7 +1814,58 @@ export function closeCustomBulletForm() {
   if (formErr) formErr.textContent = '';
 }
 
-/** Handle delete requests on a custom bullet. */
+/**
+ * Save a shared bullet (source: 'shared') to localStorage, converting it into
+ * a regular saved custom bullet. Removes it from sharedRecords, updates bullets,
+ * re-renders the list, and moves focus to the now-saved card.
+ */
+export function saveSharedBullet(id) {
+  const rec = sharedRecords.find(r => r.id === id);
+  if (!rec) return;
+
+  // Check if id already exists in customRecords (race condition guard)
+  if (customRecords.some(r => r.id === id)) {
+    // Local copy already exists; just drop from sharedRecords
+    sharedRecords = sharedRecords.filter(r => r.id !== id);
+    bullets       = _rebuildBullets();
+    _syncBulletIndex(bullets);
+    renderBulletList();
+    return;
+  }
+
+  // Med 3: enforce 50-bullet cap
+  if (loadCustomBullets().records.length >= MAX_CUSTOM_BULLETS) {
+    showToast('Custom bullet limit reached (50). Delete one to save this bullet.');
+    return;
+  }
+
+  // Med 3: reject duplicate names (case-insensitive)
+  const recNameLc = rec.name.toLowerCase();
+  if (customRecords.some(r => r.name.toLowerCase() === recNameLc)) {
+    showToast('You already have a custom bullet named "' + rec.name + '". Rename or delete it, then save again.');
+    return;
+  }
+
+  const next   = [...customRecords, rec];
+  const result = saveCustomBullets(next);
+  if (!result.ok) {
+    showToast("Couldn't save: browser storage is full or unavailable.");
+    return;
+  }
+
+  customRecords  = next;
+  sharedRecords  = sharedRecords.filter(r => r.id !== id);
+  bullets        = _rebuildBullets();
+  _syncBulletIndex(bullets);
+  renderBulletList();
+  showToast('Saved "' + rec.name + '" to your custom bullets');
+
+  // Move focus to the saved card
+  const card = document.getElementById('card-' + id);
+  /* istanbul ignore else -- card is always present after renderBulletList() */
+  if (card) card.focus();
+}
+
 export function requestCustomBulletDelete(id) {
   if (selectedIds.has(id)) {
     showToast('Deselect this bullet before deleting it.');
@@ -1741,7 +1902,7 @@ export function requestCustomBulletDelete(id) {
   }
 
   customRecords  = next;
-  bullets        = mergeCatalog(getBuiltInBullets(), customRecords);
+  bullets        = _rebuildBullets();
   _syncBulletIndex(bullets);
   pendingDeleteId = null;
 
@@ -1833,7 +1994,7 @@ function _handleCustomBulletSubmit() {
   }
 
   customRecords = next;
-  bullets       = mergeCatalog(getBuiltInBullets(), customRecords);
+  bullets       = _rebuildBullets();
   _syncBulletIndex(bullets);
   closeCustomBulletForm();
   renderBulletList();
@@ -1846,6 +2007,7 @@ function _getState() {
     bullets, _bulletById, selectedIds, lastResults, lastReq, unitSystem,
     ..._getChartState(),
     customRecords, customStorageStatus, editingCustomId, pendingDeleteId,
+    sharedRecords,
   };
 }
 function _resetState() {
@@ -1867,6 +2029,7 @@ function _resetState() {
   _cbPendingDragName  = '';
   customRecords = []; customStorageStatus = 'ok';
   editingCustomId = null; pendingDeleteId = null;
+  sharedRecords = [];
   _lazyModPromises.io = null;
   _lazyModPromises.tools = null;
   _lazyModPromises.dragCsv = null;
@@ -1881,6 +2044,7 @@ function _setSelectedIds(s)         { selectedIds = s; }
 function _setLastResults(r)         { lastResults = r; }
 function _setCustomRecords(r)       { customRecords = r; }
 function _setCustomStorageStatus(s) { customStorageStatus = s; }
+function _setSharedRecords(r)       { sharedRecords = r; }
 const _defaultBcLoadSimulate = () => import('./physics/engine.ts').then(m => m.simulate);
 let _bcLoadSimulateFn = _defaultBcLoadSimulate;
 function _setBcLoadSimulate(fn)     { _bcLoadSimulateFn = fn ?? _defaultBcLoadSimulate; }
@@ -1906,7 +2070,7 @@ export {
   _getState, _resetState, _setBullets, _setSelectedIds, _setLastResults, _setBcLoadSimulate,
   _loadIo, _loadTools, _loadDragCsv,
   debounce,
-  _setCustomRecords, _setCustomStorageStatus,
+  _setCustomRecords, _setCustomStorageStatus, _setSharedRecords,
   _renderRecentPanel,
   initThemeToggle,
   setUnitSystem, toggleUnitSystem,
