@@ -5674,7 +5674,8 @@ describe('ENH-5: profiles, atmosphere/Eotvos controls, and custom bullet drag CS
 
     expect(window.confirm).toHaveBeenCalledWith('Replace existing profile "Conflict Profile"?');
     expect(document.getElementById('toast').textContent).toMatch(/Imported 0 of 1/);
-    expect(document.getElementById('toast').textContent).toMatch(/1 skipped/);
+    expect(document.getElementById('toast').textContent).toMatch(/1 declined/);
+    expect(document.getElementById('toast').textContent).not.toMatch(/skipped/);
   });
 
   test('S25-9: importProfilesInput change — case-insensitive collision triggers confirm', () => {
@@ -5703,5 +5704,108 @@ describe('ENH-5: profiles, atmosphere/Eotvos controls, and custom bullet drag CS
 
     expect(window.confirm).toHaveBeenCalledWith('Replace existing profile "MY PROFILE"?');
     expect(document.getElementById('toast').textContent).toMatch(/Imported 0 of 1/);
+  });
+
+  test('S25-9 Fix1: duplicate names in one file — only first kept, count reflects deduped total', () => {
+    mod.init();
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      set onerror(_fn) {},
+      readAsText: jest.fn(),
+    }));
+
+    const baseParams = {
+      bulletIds: ['308-win-168gr'], dragModel: 'G1',
+      zero: 100, maxRange: 1000, wind: 0, windDir: 90,
+      altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0,
+    };
+    // "Foo" and "FOO" are the same lowercased name — only "Foo" (first) should be imported
+    const payload = JSON.stringify([
+      { name: 'Foo', params: baseParams },
+      { name: 'FOO', params: baseParams },
+    ]);
+
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File([payload], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: payload } });
+
+    const toast = document.getElementById('toast').textContent;
+    // M = 2 (raw array), but duplicate is filtered so only 1 candidate; toast says "1 of 2"
+    expect(toast).toMatch(/Imported 1 of 2/);
+    // The duplicate was silently dropped (not an invalid or limit-skipped item), so no "skipped" message
+    expect(toast).not.toMatch(/skipped/);
+    const opts = Array.from(document.getElementById('profileSelect').options).map(o => o.value);
+    expect(opts).toContain('Foo');
+    expect(opts).not.toContain('FOO');
+  });
+
+  test('S25-9 Fix1: same name in existing + file — confirm shown once, second save skips silently via existingNames update', () => {
+    mod.init();
+    const baseParams = {
+      bulletIds: ['308-win-168gr'], dragModel: 'G1',
+      zero: 100, maxRange: 1000, wind: 0, windDir: 90,
+      altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0,
+    };
+    // Pre-save a profile named 'Alpha'
+    document.getElementById('profileNameInput').value = 'Alpha';
+    document.getElementById('saveProfileBtn').click();
+
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      set onerror(_fn) {},
+      readAsText: jest.fn(),
+    }));
+    jest.spyOn(window, 'confirm').mockReturnValue(true);
+
+    // File has 'Alpha' and 'Beta' — Alpha collides with existing, Beta is new
+    const payload = JSON.stringify([
+      { name: 'Alpha', params: baseParams },
+      { name: 'Beta',  params: baseParams },
+    ]);
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File([payload], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: payload } });
+
+    // confirm called once for Alpha; Beta is new so no confirm
+    expect(window.confirm).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('toast').textContent).toMatch(/Imported 2 of 2/);
+  });
+
+  test('S25-9 Fix3: declined count shown separately in toast', () => {
+    mod.init();
+    const baseParams = {
+      bulletIds: ['308-win-168gr'], dragModel: 'G1',
+      zero: 100, maxRange: 1000, wind: 0, windDir: 90,
+      altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0,
+    };
+    document.getElementById('profileNameInput').value = 'Existing';
+    document.getElementById('saveProfileBtn').click();
+
+    let capturedOnload = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { capturedOnload = fn; },
+      set onerror(_fn) {},
+      readAsText: jest.fn(),
+    }));
+    jest.spyOn(window, 'confirm').mockReturnValue(false);
+
+    // 'Existing' collides and user declines; 'New' is new and should import fine
+    const payload = JSON.stringify([
+      { name: 'Existing', params: baseParams },
+      { name: 'New',      params: baseParams },
+    ]);
+    const input = document.getElementById('importProfilesInput');
+    Object.defineProperty(input, 'files', { configurable: true, get: () => [new File([payload], 'p.json')] });
+    input.dispatchEvent(new Event('change'));
+    capturedOnload({ target: { result: payload } });
+
+    const toast = document.getElementById('toast').textContent;
+    expect(toast).toMatch(/Imported 1 of 2/);
+    expect(toast).toMatch(/1 declined/);
+    expect(toast).not.toMatch(/skipped/);
   });
 });

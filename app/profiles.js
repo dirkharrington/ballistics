@@ -7,8 +7,9 @@ export const MAX_PROFILES         = 20;
 export const PROFILE_NAME_MAX     = 64;
 const MAX_PROFILE_BULLETS         = 5;
 
-// Forbidden chars: C0/C1 controls and bidi overrides
-const FORBIDDEN_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+// Forbidden chars: C0/C1 controls, bidi overrides, Unicode line/para separators,
+// zero-width / invisible chars (U+200B\u2013U+200F, U+FEFF, U+00AD)
+const FORBIDDEN_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/;
 
 const REQUIRED_NUMERIC_RULES = Object.freeze([
   ['zero',        0,    3000,  true ],

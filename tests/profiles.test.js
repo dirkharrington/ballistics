@@ -86,6 +86,14 @@ describe('isValidProfile', () => {
     expect(isValidProfile(validProfile({ name: 'a'.repeat(65) }))).toBe(false);
     expect(isValidProfile(validProfile({ name: 'bad\u0007name' }))).toBe(false);
     expect(isValidProfile(validProfile({ name: 'bidi\u202Ename' }))).toBe(false);
+    // S25-9 Fix2: Unicode line/para separators and zero-width chars must be rejected
+    expect(isValidProfile(validProfile({ name: 'line\u2028sep' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'para\u2029sep' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'zero\u200Bwidth' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'lrm\u200Emark' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'rlm\u200Fmark' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'bom\uFEFFchar' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'soft\u00ADhyphen' }))).toBe(false);
     expect(isValidProfile(validProfile({ savedAt: 123 }))).toBe(false);
     expect(isValidProfile(validProfile({ savedAt: 'not-a-date' }))).toBe(false);
     expect(isValidProfile(validProfile({ savedAt: '2026-01-01T00:00:00.000Z'.padEnd(41, '0') }))).toBe(false);

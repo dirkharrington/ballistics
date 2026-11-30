@@ -1442,29 +1442,42 @@ function init() {
         return;
       }
       const M          = parsed.length;
-      const candidates = parsed.filter(item => isValidProfile(item));
+      // Deduplicate candidates by lowercased name — keep first occurrence only.
+      // File-level duplicates are dropped silently (not counted as invalid/skipped).
+      const seenInFile = new Set();
+      let fileDups = 0;
+      const candidates = parsed.filter(item => {
+        if (!isValidProfile(item)) return false;
+        const key = item.name.toLowerCase();
+        if (seenInFile.has(key)) { fileDups++; return false; }
+        seenInFile.add(key);
+        return true;
+      });
       const existingNames = new Set(loadProfiles().map(p => p.name.toLowerCase()));
       let successes = 0;
       let skipped   = 0;
+      let declined  = 0;
       for (const candidate of candidates) {
         if (existingNames.has(candidate.name.toLowerCase())) {
           if (!window.confirm(`Replace existing profile "${candidate.name}"?`)) {
-            skipped++;
+            declined++;
             continue;
           }
         }
         const res = saveProfile(candidate.name, candidate.params);
         if (res.ok) {
           successes++;
+          existingNames.add(candidate.name.toLowerCase());
         } else {
           skipped++;
         }
       }
-      const invalid = M - candidates.length;
+      const invalid = M - candidates.length - fileDups;
       const totalSkipped = skipped + invalid;
       showToast(
         `Imported ${successes} of ${M} profiles.` +
-        (totalSkipped > 0 ? ` ${totalSkipped} skipped (invalid or limit reached).` : ''),
+        (totalSkipped > 0 ? ` ${totalSkipped} skipped (invalid or limit reached).` : '') +
+        (declined > 0 ? ` ${declined} declined.` : ''),
       );
       _renderProfileSelect('');
     };
