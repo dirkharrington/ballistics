@@ -3238,7 +3238,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-13 — Drag curve (Cd vs Mach) preview for custom bullets · FE · Size M [Could Have]
+### S25-13 — Drag curve (Cd vs Mach) preview for custom bullets · FE · Size M [Could Have] ✅ Done
 
 **As an** advanced user importing a custom drag CSV, **I want** to see a preview of my Cd values before saving, **so that** I can catch data entry errors that would otherwise silently produce wrong trajectories.
 

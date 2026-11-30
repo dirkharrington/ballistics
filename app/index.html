@@ -290,6 +290,23 @@
               <button type="button" id="cbDragCsvClearBtn">Clear</button>
             </div>
             <small class="field-error" id="cbDragCsv-error"></small>
+            <div id="cbDragPreview" class="cb-drag-preview" hidden>
+              <div class="cb-drag-preview-title" id="cbDragPreviewTitle">Cd curve preview</div>
+              <fieldset class="cb-drag-ref">
+                <legend>Reference curve</legend>
+                <label><input type="radio" name="cbDragRef" id="cbDragRefG1" value="G1" checked> G1</label>
+                <label><input type="radio" name="cbDragRef" id="cbDragRefG5" value="G5"> G5</label>
+                <label><input type="radio" name="cbDragRef" id="cbDragRefG7" value="G7"> G7</label>
+              </fieldset>
+              <div class="cb-drag-preview-wrap">
+                <canvas id="cbDragPreviewChart" role="img"
+                        aria-label="Drag coefficient versus Mach chart."></canvas>
+              </div>
+              <p class="tool-note" id="cbDragPreviewSummary" aria-live="polite"></p>
+              <ul id="cbDragPreviewWarnings" class="cb-drag-preview-warnings"
+                  aria-label="Unusual drag values" hidden></ul>
+              <small class="field-error" id="cbDragPreviewError" role="alert"></small>
+            </div>
           </div>
           <!-- Form-level error -->
           <div id="customBulletFormError" class="form-error" role="alert"></div>

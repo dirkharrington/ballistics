@@ -26,6 +26,8 @@
     "collectCoverageFrom": [
       "app/sw.js",
       "app/drag-csv.js",
+      "app/drag-preview.js",
+      "app/drag-tables.js",
       "app/frhp.js",
       "app/ballistics.js",
       "app/clicks.js",

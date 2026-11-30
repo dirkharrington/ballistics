@@ -45,6 +45,7 @@ const IO_LOAD_ERROR_MSG       = "Couldn't load export/import tools. Check your c
 const TOOLS_LOAD_ERROR_MSG    = "Couldn't load the tools module. Check your connection and try again.";
 const DRAG_CSV_LOAD_ERROR_MSG = "Couldn't load CSV parser. Check your connection and try again.";
 const SWEEP_LOAD_ERROR_MSG    = "Couldn't load parameter sweep tools. Check your connection and try again.";
+const DRAG_PREVIEW_LOAD_ERROR_MSG = "Couldn't load the drag curve preview. Check your connection and try again.";
 
 // ── Debounce utility with flush/cancel (PERF-23) ──────────────────────────────
 function debounce(fn, delayMs) {
@@ -242,7 +243,7 @@ function toggleUnitSystem() {
 
 // Memoised lazy chunk loaders (PERF-28 + ENH-7).
 // Each evicts its cached promise on rejection so subsequent actions can retry.
-const _lazyModPromises = { io: null, tools: null, dragCsv: null, sweep: null };
+const _lazyModPromises = { io: null, tools: null, dragCsv: null, sweep: null, dragPreview: null };
 let _toolsInitialized = false;
 
 function _lazyLoad(key, loadFn) {
@@ -259,6 +260,7 @@ function _loadIo()      { return _lazyLoad('io',      () => import('./io.js')); 
 function _loadTools()   { return _lazyLoad('tools',   () => import('./tools.js')); }
 function _loadDragCsv() { return _lazyLoad('dragCsv', () => import('./drag-csv.js')); }
 function _loadSweep()   { return _lazyLoad('sweep',   () => import('./sweep.js')); }
+function _loadDragPreview() { return _lazyLoad('dragPreview', () => import('./drag-preview.js')); }
 
 async function _withIo(fn) {
   let io;
@@ -1705,6 +1707,27 @@ function _syncCbDragCsvUI(errMsg) {
   }
   /* istanbul ignore else -- #cbDragCsv is always present in the app shell */
   if (!_cbPendingDragTable && fileEl) fileEl.value = '';
+  _syncCbDragPreview();
+}
+
+/** Keep the preview in step with _cbPendingDragTable. Returns a promise for tests. */
+function _syncCbDragPreview() {
+  const box   = document.getElementById('cbDragPreview');
+  const errEl = document.getElementById('cbDragPreviewError');
+  if (!_cbPendingDragTable) {
+    /* istanbul ignore else -- #cbDragPreview is always present in the app shell */
+    if (box) box.hidden = true;                                      // synchronous: no chunk needed to hide
+    if (!_lazyModPromises.dragPreview) return Promise.resolve();     // never loaded → nothing to destroy
+  }
+  return _loadDragPreview().then(
+    // Read the table again here: it may have changed while the chunk loaded.
+    m => (_cbPendingDragTable ? m.showDragPreview(_cbPendingDragTable) : m.hideDragPreview()),
+    () => {
+      if (!_cbPendingDragTable) return;            // cleared before the import rejected
+      /* istanbul ignore else -- preview elements are always present in the app shell */
+      if (box && errEl) { box.hidden = false; errEl.textContent = DRAG_PREVIEW_LOAD_ERROR_MSG; }
+    },
+  );
 }
 
 /** Open form in add mode. */
@@ -2039,6 +2062,7 @@ function _resetState() {
   _lazyModPromises.tools = null;
   _lazyModPromises.dragCsv = null;
   _lazyModPromises.sweep = null;
+  _lazyModPromises.dragPreview = null;
   _toolsInitialized = false;
   _lastSavedPrefs = new Map();
   if (_simAbortController) { _simAbortController.abort(); _simAbortController = null; }
