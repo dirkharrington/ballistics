@@ -84,6 +84,10 @@ function interpolateAt(points, distMeters, field) {
 let _dopeDistances    = [100, 200, 300, 400, 500, 600, 700, 800, 1000];
 let _lastDopeResults  = null;
 let _toolsUnitSystem  = 'metric';
+// S25-6: slowest wind, in displayed units, that gets a hold column. The tolerance absorbs
+// unit-conversion error, so that 3 mph stored as km/h still counts as 3 mph.
+const HOLD_MIN_SPEED       = Object.freeze({ metric: 5, imperial: 3 });
+const HOLD_SPEED_TOLERANCE = 0.001;
 
 function setToolsUnitSystem(unitSystem = 'metric') {
   _toolsUnitSystem = normalizeUnitSystem(unitSystem);
@@ -109,8 +113,14 @@ function _buildDopeTable(results, unitSystem) {
   const hasWind = results.some(r => r.points.some(p => p.windDriftCm != null && p.windDriftCm !== 0));
   const hasCoriolis = results.some(r => r.points.some(p => p.coriolisDeflectionCm !== undefined && p.coriolisDeflectionCm !== 0));
   const hasEotvos = results.some(r => r.points.some(p => p.coriolisVerticalCm !== undefined));
-  // S25-6: uses the simulated wind speed, not the live input. JSON imports carry no request.
-  const hasHold = results.every(r => r.request?.windSpeedKph > 0);
+  // S25-6: the simulated wind speed (not the live input) in displayed units. JSON imports carry
+  // no request. Not toDisplay(): it rounds mph to an integer, which would skew the hold.
+  const holdSpeed = r => {
+    const kph = r.request?.windSpeedKph;
+    return sys === 'imperial' ? CONVERSIONS.kph.mph(kph) : kph;
+  };
+  // Omitted in light wind, where dividing by a small speed magnifies drift rounding.
+  const hasHold = results.every(r => holdSpeed(r) >= HOLD_MIN_SPEED[sys] - HOLD_SPEED_TOLERANCE);
   const holdTh = hasHold ? `<th>Hold MOA/10 ${sys === 'imperial' ? 'MPH' : 'KPH'}</th>` : '';
   const click = readClickValue();
   const windSpan = hasWind ? (hasHold ? 4 : 3) : 0;
@@ -141,13 +151,10 @@ function _buildDopeTable(results, unitSystem) {
           const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
           let holdCell = '';
           if (hasHold) {
-            const kph   = r.request.windSpeedKph;
-            // Not toDisplay(): it rounds mph to an integer, which would skew the quotient.
-            const speed = sys === 'imperial' ? CONVERSIONS.kph.mph(kph) : kph;
-            const hold  = Math.round(rawWMoa / (speed / 10) * 10) / 10;
-            holdCell = `<td>${hold > 0 ? '+' : ''}${hold.toFixed(1)}</td>`;
+            const hold = Math.round(rawWMoa / (holdSpeed(r) / 10) * 10) / 10;
+            holdCell = `<td>${formatWindClicks(-hold, 1)}</td>`;
           }
-          // Wind clicks are the dial correction: drift right (+) is corrected by dialling left.
+          // Hold and wind clicks are corrections: drift right (+) is corrected to the left.
           windCells = `<td>${wMoa > 0 ? '+' : ''}${wMoa}</td><td>${wMrad > 0 ? '+' : ''}${wMrad}</td>${holdCell}<td>${formatWindClicks(-toClicks(rawWMoa, click.moa))}</td>`;
         }
       }

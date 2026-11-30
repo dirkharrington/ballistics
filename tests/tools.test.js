@@ -780,7 +780,7 @@ describe('renderDopeCard', () => {
       renderDopeCard([windy(12)], {}, 'metric');
       expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Wind MOA', 'Wind MRAD', 'Hold MOA/10 KPH', 'Wind Clicks']);
       expect(nameSpan()).toBe('7');
-      expect(cells()).toEqual(['100', '+3.4', '+1', '+14 U', '+3.4', '+1', '+2.9', '14 L']);
+      expect(cells()).toEqual(['100', '+3.4', '+1', '+14 U', '+3.4', '+1', '2.9 L', '14 L']);
     });
 
     test('imperial: MPH header, and the speed is not rounded to a whole mph', () => {
@@ -788,24 +788,59 @@ describe('renderDopeCard', () => {
       renderDopeCard([windy(12, 10, 91.44)], {}, 'imperial');
       expect(headers()).toContain('Hold MOA/10 MPH');
       expect(headers()).not.toContain('Hold MOA/10 KPH');
-      expect(holdCell()).toBe('+5.0');
+      expect(holdCell()).toBe('5.0 L');
     });
 
-    test('sign follows drift', () => {
+    test('the letter opposes the drift, matching Wind Clicks', () => {
       renderDopeCard([windy(12, -10)], {}, 'metric');
-      expect(holdCell()).toBe('-2.9');
+      expect(holdCell()).toBe('2.9 R');
+      expect(cells().at(-1)).toBe('14 R');
     });
 
-    test.each([0.1, -0.1])('a hold that rounds to zero is unsigned (drift %p cm)', drift => {
+    test('a whole-number hold keeps one decimal', () => {
+      // 3.4377 MOA / (11.46 km/h / 10) = 2.9998
+      renderDopeCard([windy(11.46)], {}, 'metric');
+      expect(holdCell()).toBe('3.0 L');
+    });
+
+    test.each([0.1, -0.1])('a hold that rounds to zero has no letter (drift %p cm)', drift => {
       renderDopeCard([windy(80, drift)], {}, 'metric');
       expect(holdCell()).toBe('0.0');
+    });
+
+    test.each([
+      ['metric', 5],
+      ['imperial', 3 * 1.609344], // exactly 3 mph
+      ['imperial', 4.828],        // converts to 2.99999 mph
+      ['imperial', 4.83],         // what the app stores for a 3 mph input
+      ['imperial', 4.9],          // under the metric limit, over the imperial one
+    ])('shown at the light-wind limit: %s, %p km/h', (units, kph) => {
+      renderDopeCard([windy(kph)], {}, units);
+      expect(headers()).toContain(`Hold MOA/10 ${units === 'metric' ? 'KPH' : 'MPH'}`);
+      expect(holdCell()).toMatch(/^\d+\.\d L$/);
+    });
+
+    test.each([
+      ['metric', 4.99],
+      ['metric', 4.9],
+      ['imperial', 4.82], // 2.995 mph
+    ])('omitted below the light-wind limit: %s, %p km/h', (units, kph) => {
+      renderDopeCard([windy(kph)], {}, units);
+      expectNoHold();
+    });
+
+    test('the limit is judged in the displayed unit when the units are toggled', () => {
+      renderDopeCard([windy(4.9)], {}, 'imperial');
+      expect(headers()).toContain('Hold MOA/10 MPH');
+      renderDopeCard([windy(4.9)], {}, 'metric');
+      expectNoHold();
     });
 
     test('each bullet gets its own column and colspan', () => {
       renderDopeCard([windy(12), windy(12, 20)], {}, 'metric');
       expect(Array.from(document.querySelectorAll('#dopeTable th[colspan]')).map(th => th.colSpan)).toEqual([7, 7]);
       expect(headers().filter(h => h === 'Hold MOA/10 KPH')).toHaveLength(2);
-      expect([cells()[6], cells()[13]]).toEqual(['+2.9', '+5.7']);
+      expect([cells()[6], cells()[13]]).toEqual(['2.9 L', '5.7 L']);
     });
 
     test('omitted from the table and COPY TEXT when simulated wind speed is zero', () => {
@@ -842,7 +877,7 @@ describe('renderDopeCard', () => {
       sel.value = '1moa';
       sel.dispatchEvent(new Event('change'));
       expect(cells()).toContain('+3 U'); // the table really was rebuilt
-      expect(holdCell()).toBe('+2.9');
+      expect(holdCell()).toBe('2.9 L');
     });
 
     test('shows a dash in the hold column when wind drift is missing', () => {
@@ -872,7 +907,7 @@ describe('renderDopeCard', () => {
       renderDopeCard([windy(12)], {}, 'metric');
       const lines = copyText().split('\n');
       expect(lines[1]).toContain('Wind MRAD\tHold MOA/10 KPH\tWind Clicks');
-      expect(lines[2]).toBe('100\t+3.4\t+1\t+14 U\t+3.4\t+1\t+2.9\t14 L');
+      expect(lines[2]).toBe('100\t+3.4\t+1\t+14 U\t+3.4\t+1\t2.9 L\t14 L');
     });
   });
 

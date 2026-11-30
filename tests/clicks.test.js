@@ -63,6 +63,12 @@ describe('formatted click strings', () => {
     expect(formatWindClicks(-2)).toBe('2 L');
     expect(formatWindClicks(0)).toBe('0');
   });
+  test('windage with decimal places keeps them and leaves zero without a letter', () => {
+    expect(formatWindClicks(3, 1)).toBe('3.0 R');
+    expect(formatWindClicks(-2.9, 1)).toBe('2.9 L');
+    expect(formatWindClicks(0, 1)).toBe('0.0');
+    expect(formatWindClicks(-0, 1)).toBe('0.0');
+  });
 });
 
 describe('DOM helpers', () => {
