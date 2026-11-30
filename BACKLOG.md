@@ -3171,12 +3171,12 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 **Acceptance criteria:**
 - Tools tab gains an "Effective Range" card with an energy-threshold input (100–5000 ft-lbf, default 1500) and a game preset selector: Small Game (500), Deer (1500), Elk (2500), Large Bear (3000 ft-lbf). Selecting a preset populates the input; editing the input deselects the preset.
-- Card shows the range (yards or meters per unit toggle) at which KE crosses the threshold, linearly interpolated; if KE never drops below the threshold within `maxRange`, displays "> maxRange".
+- Card shows the range (yards or meters per unit toggle) at which KE crosses the threshold, computed by re-simulating the trajectory at a fine step so it is accurate to one display unit whatever step is selected and never rounded up past the true crossing; if KE never drops below the threshold within `maxRange`, displays "> maxRange". No straight-line estimate is shown, including while the calculation is pending or if it fails. Results that cannot be re-simulated (imports) show "≥" the last stored point still at or above the threshold.
 - When multiple bullets are selected, each bullet's effective range is shown in a compact per-row table (bullet name | range | energy at that range).
 - Result updates live on every simulation rerun; no separate "Calculate" button.
 - `npm test` passes at 100/100/100/100.
 
-**Notes:** `energyJoules` is already in the packed `Float64Array` (POINT_STRIDE slot [3]). No new physics needed.
+**Notes:** `energyJoules` is already in the packed `Float64Array` (POINT_STRIDE slot [3]). No new physics needed: the fine calculation reuses the existing physics worker.
 
 ---
 
