@@ -892,28 +892,26 @@ describe('S: runSweep multi-bullet', () => {
 
     expect(resolvers).toHaveLength(10);
 
-    // Resolve first task — triggers partial render (3 charts created)
+    // Resolve two tasks and reject a third with AbortError in the same tick,
+    // before the first internal drain() completes. Task 0's callback starts the
+    // drain loop and suspends at `await renderSweepCharts`. Tasks 1 and 2 then
+    // run as microtasks: task 1 sets dirty=true, task 2 sets sawAbortError=true.
+    // When renderSweepCharts returns (3 charts created), the loop guard
+    // `while (dirty && !aborted())` is false — guard fires, no second pass.
     resolvers[0]({ ...makeResult(bulA) });
-    await drain(); // partial render completes
+    resolvers[1]({ ...makeResult(bulA) });
+    rejecters[2](Object.assign(new Error('page hiding'), { name: 'AbortError' }));
 
-    const chartCountAfterPartial = MockChart.mock.calls.length;
-    const updateCountAfterPartial = mockChartUpdate.mock.calls.length;
-    expect(chartCountAfterPartial + updateCountAfterPartial).toBeGreaterThan(0);
-
-    // Reject second task with AbortError (pagehide — signal itself is NOT aborted)
-    rejecters[1](Object.assign(new Error('page hiding'), { name: 'AbortError' }));
-    await drain(); // sawAbortError is now true; drain loop exited at !aborted()
-
-    // Resolve remaining — resolve handlers see aborted()=true and skip
-    for (let i = 2; i < 10; i++) {
+    // Settle remaining — resolve handlers see aborted()=true and skip
+    for (let i = 3; i < 10; i++) {
       resolvers[i]({ ...makeResult(i < 5 ? bulA : bulB) });
     }
 
     await sweepPromise;
 
-    // No further renders after sawAbortError set
-    expect(MockChart.mock.calls.length).toBe(chartCountAfterPartial);
-    expect(mockChartUpdate.mock.calls.length).toBe(updateCountAfterPartial);
+    // Exactly one render pass: 3 charts created, no second-pass update calls
+    expect(MockChart.mock.calls.length).toBe(3);
+    expect(mockChartUpdate.mock.calls.length).toBe(0);
     expect(stateSpy).not.toHaveBeenCalled();
   });
 
@@ -1087,9 +1085,10 @@ describe('S: runSweep multi-bullet', () => {
     const resolvers = [];
     simulateAsync.mockImplementation(() => new Promise(r => resolvers.push(r)));
 
-    // Two failures: one consumed by _warmChart (swallowed), one by drain→renderSweepCharts
+    // One failure: shared by _warmChart (swallowed) and drain→renderSweepCharts via
+    // the cached rejected _chartModPromise. A single throw is enough; a second queued
+    // throw would be consumed by the :370 mutant's retry, masking the missing guard.
     MockChart.register
-      .mockImplementationOnce(() => { throw new Error('offline'); })
       .mockImplementationOnce(() => { throw new Error('offline'); });
 
     const sweepPromise = runSweep({
@@ -1122,6 +1121,8 @@ describe('S: runSweep multi-bullet', () => {
     // Chart library not retried after renderFailed
     expect(MockChart.mock.calls.length).toBe(chartCountAfterFail);
     expect(mockChartUpdate.mock.calls.length).toBe(updateCountAfterFail);
+    // register called exactly once — the :370 and :377 mutants retry and call it again
+    expect(MockChart.register).toHaveBeenCalledTimes(1);
 
     // State entered with every result (runSweep continues past renderFailed)
     expect(stateSpy).toHaveBeenCalledWith(true, expect.any(Array));
