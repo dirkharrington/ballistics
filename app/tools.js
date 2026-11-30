@@ -1,7 +1,8 @@
-import { normalizeUnitSystem, toDisplay, fromDisplay, unitLabel } from './units.js';
+import { normalizeUnitSystem, toDisplay, fromDisplay, unitLabel, readMetricInputValue } from './units.js';
 import { escapeHtml, computeAdjustments } from './prefs.js';
 import { applyMvSensitivity } from './mv-sens.js';
 import { toClicks, formatElevClicks, formatWindClicks, readClickValue, syncClickCustomVisibility } from './clicks.js';
+import { frhpProbability, frhpCrossoverRangeM, buildFrhpRows, validateFrhpInputs } from './frhp.js';
 
 // ── MOA / MRAD ────────────────────────────────────────────────────────────────
 
@@ -745,8 +746,273 @@ function initMvTruing({ getContext, loadSimulate, saveTrued }) {
   });
 }
 
+// ── FRHP Tool (S25-14) ────────────────────────────────────────────────────────
+let _lastFrhpResults = null;
+let _lastFrhpReq     = null;
+
+/**
+ * Format a range value as a rounded integer in display units.
+ * @param {number} rangeM metres
+ * @param {'metric'|'imperial'} sys
+ * @returns {number} rounded display value
+ */
+function _fmtRange(rangeM, sys) {
+  return Math.round(toDisplay('range', rangeM, sys));
+}
+
+/**
+ * Initialise the FRHP card DOM and wire input listeners.
+ * Re-renders whenever either input fires 'input' or 'change'.
+ */
+function initFrhpTool() {
+  const targetEl = document.getElementById('frhpTargetCm');
+  if (!targetEl) return;
+  const dispEl = document.getElementById('frhpDispersionMoa');
+  const detailsEl = document.getElementById('frhpTableDetails');
+
+  // Set initial <details> open state: open on ≥ 901 px.
+  if (detailsEl) {
+    detailsEl.open = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 901px)').matches
+      : false;
+  }
+
+  const onUpdate = () => {
+    if (_lastFrhpResults) renderFrhpTool(_lastFrhpResults, _lastFrhpReq, _toolsUnitSystem);
+  };
+  targetEl.addEventListener('input', onUpdate);
+  targetEl.addEventListener('change', onUpdate);
+  if (dispEl) {
+    dispEl.addEventListener('input', onUpdate);
+    dispEl.addEventListener('change', onUpdate);
+  }
+}
+
+/**
+ * Render the FRHP card using the current simulation results.
+ * @param {object[]|null} results    simulation results array
+ * @param {object}        req        last simulation request
+ * @param {'metric'|'imperial'} [unitSystem='metric']
+ */
+function renderFrhpTool(results, req, unitSystem = 'metric') {
+  const sys = normalizeUnitSystem(unitSystem);
+  _toolsUnitSystem    = sys;
+  _lastFrhpResults    = results;
+  _lastFrhpReq        = req;
+
+  const summaryEl      = document.getElementById('frhpSummary');
+  if (!summaryEl) return;
+
+  const tableEl        = document.getElementById('frhpTable');
+  const compareDivEl   = document.getElementById('frhpCompare');
+  const compareTableEl = document.getElementById('frhpCompareTable');
+  const bulletSpanEl   = document.getElementById('frhpTableBullet');
+  const errorEl        = document.getElementById('frhpError');
+  const targetEl       = document.getElementById('frhpTargetCm');
+  const dispEl         = document.getElementById('frhpDispersionMoa');
+
+  // Helper: clear everything and show the empty state
+  function showEmpty(msg) {
+    while (summaryEl.firstChild) summaryEl.removeChild(summaryEl.firstChild);
+    summaryEl.textContent = msg;
+    if (tableEl) tableEl.textContent = '';
+    if (compareDivEl) compareDivEl.hidden = true;
+    if (compareTableEl) compareTableEl.textContent = '';
+    if (bulletSpanEl) bulletSpanEl.textContent = '';
+  }
+
+  if (!results || !results.length || !results[0].points || !results[0].points.length) {
+    showEmpty('Run a simulation to see hit probability.');
+    return;
+  }
+
+  // Both inputs must be present for the card to function.
+  if (!targetEl || !dispEl) {
+    showEmpty('');
+    return;
+  }
+
+  // ── Validate inputs ──────────────────────────────────────────────────────────
+  const validation = validateFrhpInputs(targetEl.value, dispEl.value, sys);
+
+  if (!validation.ok) {
+    if (errorEl) errorEl.textContent = validation.error;
+    if (validation.field === 'target') {
+      targetEl.setAttribute('aria-invalid', 'true');
+      dispEl.removeAttribute('aria-invalid');
+    } else {
+      dispEl.setAttribute('aria-invalid', 'true');
+      targetEl.removeAttribute('aria-invalid');
+    }
+    showEmpty('');
+    return;
+  }
+
+  if (errorEl) errorEl.textContent = '';
+  targetEl.removeAttribute('aria-invalid');
+  dispEl.removeAttribute('aria-invalid');
+
+  // ── Read canonical values ────────────────────────────────────────────────────
+  const cm  = readMetricInputValue(targetEl, 'vitalZone', sys);
+  const moa = +dispEl.value;
+
+  const rUnit = unitLabel('range', sys);
+  const lastRangeM = r => r.points[r.points.length - 1].rangeMeters;
+
+  // ── Summary: 95% and 50% crossover ranges ────────────────────────────────────
+  while (summaryEl.firstChild) summaryEl.removeChild(summaryEl.firstChild);
+
+  for (const [level, id] of [[95, 'frhpR95'], [50, 'frhpR50']]) {
+    const R = frhpCrossoverRangeM(level, cm, moa);
+    const last = lastRangeM(results[0]);
+    const valText = R > last
+      ? `> ${_fmtRange(last, sys)} ${rUnit}`
+      : `${_fmtRange(R, sys)} ${rUnit}`;
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'tool-label';
+    labelSpan.textContent = `${level}% FRHP to`;
+
+    const valueSpan = document.createElement('span');
+    valueSpan.className = 'tool-value';
+    valueSpan.id = id;
+    valueSpan.textContent = valText;
+
+    summaryEl.appendChild(labelSpan);
+    summaryEl.appendChild(valueSpan);
+  }
+
+  // ── Multi-bullet comparison (§6) ────────────────────────────────────────────
+  if (compareDivEl && compareTableEl) {
+    if (results.length >= 2) {
+      compareDivEl.hidden = false;
+      compareTableEl.textContent = '';
+
+      const thead = document.createElement('thead');
+      const hRow  = document.createElement('tr');
+      const th1   = document.createElement('th');
+      const th2   = document.createElement('th');
+      th1.textContent = 'Bullet';
+      th2.textContent = `95% FRHP to (${rUnit})`;
+      hRow.appendChild(th1);
+      hRow.appendChild(th2);
+      thead.appendChild(hRow);
+      compareTableEl.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      results.forEach((r, i) => {
+        const R95  = frhpCrossoverRangeM(95, cm, moa);
+        const last = lastRangeM(r);
+        const cell2Text = R95 <= last
+          ? String(_fmtRange(R95, sys))
+          : `> ${_fmtRange(last, sys)}`;
+
+        const row = document.createElement('tr');
+        row.dataset.bulletIndex = String(i);
+
+        const td1 = document.createElement('td');
+        td1.textContent = r.bullet.name;
+
+        const td2 = document.createElement('td');
+        td2.textContent = cell2Text;
+
+        row.appendChild(td1);
+        row.appendChild(td2);
+        tbody.appendChild(row);
+      });
+      compareTableEl.appendChild(tbody);
+    } else {
+      compareDivEl.hidden = true;
+      compareTableEl.textContent = '';
+    }
+  }
+
+  // ── Per-range table (§5) ─────────────────────────────────────────────────────
+  if (tableEl) {
+    // Set bullet name in <details> caption
+    if (bulletSpanEl) bulletSpanEl.textContent = results[0].bullet.name;
+
+    const zeroRangeM = Number.isFinite(req?.zeroRangeMeters) && req.zeroRangeMeters > 0
+      ? req.zeroRangeMeters
+      : (Number.isFinite(results[0].request?.zeroRangeMeters) && results[0].request?.zeroRangeMeters > 0
+        ? results[0].request.zeroRangeMeters
+        : NaN);
+
+    const rows = buildFrhpRows(results[0].points, zeroRangeM, cm, moa);
+
+    tableEl.textContent = '';
+
+    // Header
+    const thead = document.createElement('thead');
+    const hRow  = document.createElement('tr');
+    for (const label of [`Range (${rUnit})`, 'FRHP', 'Limit']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      hRow.appendChild(th);
+    }
+    thead.appendChild(hRow);
+    tableEl.appendChild(thead);
+
+    // Find limit rows
+    let last95Idx = -1;
+    let last50Idx = -1;
+    rows.forEach((row, i) => {
+      if (row.p >= 0.95) last95Idx = i;
+      if (row.p >= 0.5)  last50Idx = i;
+    });
+
+    // Body
+    const tbody = document.createElement('tbody');
+    rows.forEach((row, i) => {
+      const tr = document.createElement('tr');
+
+      // Band class
+      if (row.p >= 0.95) {
+        tr.className = 'frhp-band-hi';
+      } else if (row.p < 0.5) {
+        tr.className = 'frhp-band-lo';
+      } else {
+        tr.className = 'frhp-band-mid';
+      }
+
+      // Range cell
+      const tdRange = document.createElement('td');
+      let rangeText = String(_fmtRange(row.rangeM, sys));
+      if (row.isZero) rangeText += ' (zero)';
+      tdRange.textContent = rangeText;
+
+      // FRHP cell
+      const tdFrhp = document.createElement('td');
+      tdFrhp.textContent = (row.p * 100).toFixed(1) + '%';
+
+      // Limit cell
+      const tdLimit = document.createElement('td');
+      const is95 = i === last95Idx;
+      const is50 = i === last50Idx;
+      if (is95 && is50) {
+        tdLimit.textContent = '95% · 50%';
+        tr.dataset.frhpLimit = '95 50';
+      } else if (is95) {
+        tdLimit.textContent = '95%';
+        tr.dataset.frhpLimit = '95';
+      } else if (is50) {
+        tdLimit.textContent = '50%';
+        tr.dataset.frhpLimit = '50';
+      }
+
+      tr.appendChild(tdRange);
+      tr.appendChild(tdFrhp);
+      tr.appendChild(tdLimit);
+      tbody.appendChild(tr);
+    });
+    tableEl.appendChild(tbody);
+  }
+}
+
 export {
   solveMV, validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
   solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
+  initFrhpTool, renderFrhpTool,
 };
 export { calcMoaMrad, convertUnit, initTools, CONVERSIONS, interpolateAt, initDopeCard, renderDopeCard, initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem };

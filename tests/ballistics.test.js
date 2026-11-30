@@ -170,6 +170,30 @@ function buildDOM() {
       <input id="mpbrVitalCm" value="20" />
       <div id="mpbrResults"></div>
     </div>
+    <section id="frhpCard" aria-labelledby="frhpTitle">
+      <h3 id="frhpTitle">FIRST-ROUND HIT PROBABILITY
+        <span id="frhpInfo" title="tooltip" aria-label="tooltip">ℹ</span></h3>
+      <div class="tool-row">
+        <label for="frhpTargetCm">Target dia. (<span data-unit-kind="vitalZone">cm</span>)</label>
+        <input type="number" id="frhpTargetCm" value="25" min="2.5" max="250" step="0.5" aria-describedby="frhpError">
+      </div>
+      <div class="tool-row">
+        <label for="frhpDispersionMoa">Dispersion (1σ, MOA)</label>
+        <input type="number" id="frhpDispersionMoa" value="1.0" min="0.1" max="10" step="0.1" aria-describedby="frhpError">
+      </div>
+      <small class="field-error" id="frhpError" role="alert"></small>
+      <div class="tool-results" id="frhpSummary" aria-live="polite"></div>
+      <p class="tool-note" id="frhpAssumption">Normal dispersion only. Excludes wind &amp; ranging error.</p>
+      <div id="frhpCompare" hidden>
+        <table id="frhpCompareTable" class="frhp-table"></table>
+      </div>
+      <details id="frhpTableDetails">
+        <summary>Per-range table: <span id="frhpTableBullet"></span></summary>
+        <div id="frhpTableWrap" class="frhp-table-wrap">
+          <table id="frhpTable" class="frhp-table"></table>
+        </div>
+      </details>
+    </section>
     <section id="mvTruingCard">
       <input type="number" id="truingRange"><input type="number" id="truingDrop">
       <select id="truingDropUnit"><option value="cm">cm</option><option value="moa">MOA</option></select>
@@ -5415,5 +5439,83 @@ describe('ENH-5: profiles, atmosphere/Eotvos controls, and custom bullet drag CS
     csvInput.dispatchEvent(new Event('change'));
     await flushMicrotasks();
     expect(document.getElementById('cbDragCsv-error').textContent).toBe('Error reading file.');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-14: FRHP card integration tests
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-14: FRHP card integration', () => {
+  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+
+  function makeFrhpResults(maxRange = 1000, step = 100) {
+    const points = [];
+    for (let r = 0; r <= maxRange; r += step) {
+      points.push({ rangeMeters: r, dropCm: 0, velocityMps: 800, energyJoules: 3000, windDriftCm: 0, timeOfFlightSec: 0 });
+    }
+    return [{
+      bullet: { id: '308-win-168gr', name: '.308 Win 168gr BTHP',
+                muzzleVelocityMps: 807, muzzleEnergyJoules: 3552,
+                ballisticCoefficient: 0.475, bulletWeightGrams: 10.89 },
+      request: { zeroRangeMeters: 100 },
+      points,
+      maxOrdinateCm: 8.1, maxOrdinateRangeMeters: 68, supersonicLimitMeters: 823,
+    }];
+  }
+
+  test('renderResults populates frhpSummary when toolsPanel is active', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    const results = makeFrhpResults();
+    await mod.renderResults(results, { zeroRangeMeters: 100 });
+    await flush();
+    const summary = document.getElementById('frhpSummary');
+    expect(summary.textContent).toContain('m');
+    // Should show R95 ≈ 176 m (Variant B)
+    expect(document.getElementById('frhpR95').textContent).toBe('176 m');
+  });
+
+  test('switchTab tools with dirty results renders frhpSummary', async () => {
+    // Render results (tools panel not active, so it goes dirty)
+    await mod.renderResults(makeFrhpResults(), { zeroRangeMeters: 100 });
+    await flush();
+    // Now switch to tools tab → should flush and render FRHP
+    await mod.switchTab('tools', document.getElementById('tab-tools'));
+    await flush();
+    expect(document.getElementById('frhpR95').textContent).toBe('176 m');
+  });
+
+  test('_ensureToolsLoaded calls initFrhpTool (input events are wired after tab switch)', async () => {
+    // Switch to tools tab to trigger _ensureToolsLoaded
+    await mod.renderResults(makeFrhpResults(), { zeroRangeMeters: 100 });
+    await flush();
+    await mod.switchTab('tools', document.getElementById('tab-tools'));
+    await flush();
+    // After initFrhpTool, changing the dispersion and firing input should update frhpSummary
+    document.getElementById('frhpDispersionMoa').value = '2';
+    document.getElementById('frhpDispersionMoa').dispatchEvent(new Event('input'));
+    // R95(2 MOA) ≈ 88 m
+    expect(document.getElementById('frhpR95').textContent).toBe('88 m');
+  });
+
+  test('unit toggle metric→imperial→metric on #frhpTargetCm: 25 → 9.8 → 25 (no drift)', async () => {
+    mod.init();
+    // Initial metric value
+    expect(document.getElementById('frhpTargetCm').value).toBe('25');
+    // Switch to imperial
+    await mod.setUnitSystem('imperial');
+    expect(document.getElementById('frhpTargetCm').value).toBe('9.8');
+    // Check UNIT_INPUT_CONFIG imperial bounds
+    const impEl = document.getElementById('frhpTargetCm');
+    expect(impEl.getAttribute('min')).toBe('1');
+    expect(impEl.getAttribute('max')).toBe('100');
+    expect(impEl.getAttribute('step')).toBe('0.1');
+    // Switch back to metric
+    await mod.setUnitSystem('metric');
+    expect(document.getElementById('frhpTargetCm').value).toBe('25');
+    // Check UNIT_INPUT_CONFIG metric bounds
+    const metEl = document.getElementById('frhpTargetCm');
+    expect(metEl.getAttribute('min')).toBe('2.5');
+    expect(metEl.getAttribute('max')).toBe('250');
+    expect(metEl.getAttribute('step')).toBe('0.5');
   });
 });

@@ -540,6 +540,34 @@
           <div class="tool-results" id="mpbrResults"></div>
         </div>
 
+        <!-- FRHP (S25-14) -->
+        <section class="tool-card" id="frhpCard" aria-labelledby="frhpTitle">
+          <h3 class="tool-title" id="frhpTitle">FIRST-ROUND HIT PROBABILITY
+            <span id="frhpInfo" title="Assumes circular Gaussian dispersion: shots are normally distributed with 1&#x3C3; equal to the dispersion you enter (MOA) in both axes, centred on the aim point: P = 1 &#x2212; e^(&#x2212;r&#xB2;/2&#x3C3;&#xB2;). Ignores wind-call, range-estimation and aiming error, so real-world hit rates will be lower." aria-label="Assumes circular Gaussian dispersion: shots are normally distributed with 1&#x3C3; equal to the dispersion you enter (MOA) in both axes, centred on the aim point: P = 1 &#x2212; e^(&#x2212;r&#xB2;/2&#x3C3;&#xB2;). Ignores wind-call, range-estimation and aiming error, so real-world hit rates will be lower.">&#x2139;</span></h3>
+          <div class="tool-row">
+            <label for="frhpTargetCm">Target dia. (<span data-unit-kind="vitalZone">cm</span>)</label>
+            <input type="number" id="frhpTargetCm" value="25" min="2.5" max="250" step="0.5"
+                   inputmode="decimal" aria-describedby="frhpError">
+          </div>
+          <div class="tool-row">
+            <label for="frhpDispersionMoa">Dispersion (1&#x3C3;, MOA)</label>
+            <input type="number" id="frhpDispersionMoa" value="1.0" min="0.1" max="10" step="0.1"
+                   inputmode="decimal" aria-describedby="frhpError">
+          </div>
+          <small class="field-error" id="frhpError" role="alert"></small>
+          <div class="tool-results" id="frhpSummary" aria-live="polite"></div>
+          <p class="tool-note" id="frhpAssumption">Normal dispersion only. Excludes wind &amp; ranging error.</p>
+          <div id="frhpCompare" hidden>
+            <table id="frhpCompareTable" class="frhp-table"></table>
+          </div>
+          <details id="frhpTableDetails">
+            <summary>Per-range table: <span id="frhpTableBullet"></span></summary>
+            <div id="frhpTableWrap" class="frhp-table-wrap">
+              <table id="frhpTable" class="frhp-table"></table>
+            </div>
+          </details>
+        </section>
+
         <!-- MOA / MRAD calculator -->
         <div class="tool-card">
           <h3 class="tool-title">MOA / MRAD Calculator</h3>

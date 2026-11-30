@@ -3253,7 +3253,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-14 — First-round hit probability (FRHP) card · Full · Size L [Could Have] ⚠️ Needs architect pass
+### S25-14 — First-round hit probability (FRHP) card · Full · Size L [Could Have] ✅ Done
 
 **As a** precision shooter, **I want** to enter my system's expected dispersion and a target size to see at what range my first-round hit probability drops below 95%, **so that** I can derive a true effective-range verdict from real physics rather than a rule-of-thumb chart.
 
