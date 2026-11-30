@@ -1,7 +1,7 @@
 import BULLET_CATALOG from 'virtual:bullet-catalog';
 import { decodeState, mergeIntoSearch, URL_CB_KEY, MAX_URL_CB, encodeCb, decodeCbRaw, buildShareQuery } from './url-state.js';
 import { TrajectoryInputError } from './physics/errors.ts';
-import { simulateAsync, solveBCAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
+import { simulateAsync, solveBCAsync, energyProfileAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
 import {
   loadCustomBullets, saveCustomBullets, migrateLegacyCustomRounds,
   MAX_CUSTOM_BULLETS,
@@ -323,7 +323,7 @@ async function _ensureToolsLoaded() {
     toolsMod.initBcSolver(solveBCAsync);
     toolsMod.initMpbrTool();
     toolsMod.initFrhpTool();
-    toolsMod.initEffectiveRangeTool(simulateAsync);
+    toolsMod.initEffectiveRangeTool(energyProfileAsync);
     toolsMod.initMvTruing({
       getContext: _getTruingContext,
       loadSimulate: () => import('./physics/engine.ts').then(m => m.simulate),

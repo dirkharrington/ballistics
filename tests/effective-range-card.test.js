@@ -3,10 +3,11 @@
 const { readFileSync } = require('fs');
 const { resolve } = require('path');
 const {
-  initEffectiveRangeTool, renderEffectiveRangeTool, setToolsUnitSystem,
+  initEffectiveRangeTool, renderEffectiveRangeTool, setToolsUnitSystem, _retainedEffectiveRangeSamples,
 } = require('../app/tools.js');
 const { fineRequest } = require('../app/effective-range.js');
 const { simulate } = require('../app/physics/engine.ts');
+const { packEnergySamples } = require('../app/physics/packed-points.ts');
 
 const appFile = name => readFileSync(resolve(__dirname, '../app', name), 'utf-8');
 
@@ -23,12 +24,12 @@ const FINE = [[0, 3000], [50.05, 2600], [150.05, 1600], [150.3, 1400], [200.25, 
 
 /**
  * A simulated result. Its own `points` are deliberately coarse (muzzle and max range only);
- * the stand-in simulator answers with `fine`.
+ * the stand-in worker answers with `fine`.
  */
 function result({ name = 'Load A', fine = FINE, maxRange = 200 } = {}) {
   const points = toPoints([fine[0] ?? [0, 3000], fine[fine.length - 1] ?? [maxRange, 1000]]);
   return {
-    bullet:  { name, fine: toPoints(fine) },
+    bullet:  { name, fine: packEnergySamples(toPoints(fine)) },
     request: { maxRangeMeters: maxRange, stepMeters: 100 },
     points,
   };
@@ -66,20 +67,36 @@ let sim;
  */
 const MAX_SIMULATIONS = 20;
 const boundedSim = (...args) => (sim.mock.calls.length < MAX_SIMULATIONS ? sim(...args) : new Promise(() => {}));
-/** Replies held back until the test releases them, keyed by bullet name. */
+const abortError = () => new DOMException('Simulation aborted', 'AbortError');
+/** Replies held back until the test releases them, keyed by bullet name (latest run wins). */
 let held;
+/** Held replies ignore cancellation, modelling a reply that is already on its way. */
 function holdReplies() {
-  sim.mockImplementation(bullet => new Promise((res, rej) => {
-    held[bullet.name] = { resolve: () => res({ points: bullet.fine }), reject: rej };
+  sim.mockImplementation((bullet, _request, { signal }) => new Promise((res, rej) => {
+    held[bullet.name] = { signal, resolve: () => res(bullet.fine), reject: rej };
   }));
 }
+/** Held replies reject when cancelled, as the worker pool does. */
+function holdCancellableReplies() {
+  sim.mockImplementation((bullet, _request, { signal }) => new Promise((res, rej) => {
+    signal.addEventListener('abort', () => rej(abortError()));
+    held[bullet.name] = { signal, resolve: () => res(bullet.fine), reject: rej };
+  }));
+}
+
+let warn;
 
 beforeEach(() => {
   document.body.innerHTML = CARD;
   held = {};
-  sim = jest.fn(bullet => Promise.resolve({ points: bullet.fine }));
+  warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  sim = jest.fn(bullet => Promise.resolve(bullet.fine));
   renderEffectiveRangeTool(null, 'metric');
   initEffectiveRangeTool(boundedSim);
+});
+
+afterEach(() => {
+  warn.mockRestore();
 });
 
 describe('markup', () => {
@@ -178,7 +195,7 @@ describe('re-simulation', () => {
   test('re-simulates the result with a fine request', async () => {
     const r = result();
     await render([r]);
-    expect(sim.mock.calls).toEqual([[r.bullet, fineRequest(r.request)]]);
+    expect(sim.mock.calls).toEqual([[r.bullet, fineRequest(r.request), { signal: expect.any(AbortSignal) }]]);
   });
 
   test('shows "Calculating…" while pending, never a figure from the coarse points', async () => {
@@ -190,12 +207,14 @@ describe('re-simulation', () => {
     expect(values()).toEqual(['150 m', '2169 J']);
   });
 
-  test('a failed calculation says so and shows no figure', async () => {
+  test('a failed calculation says so, shows no figure and logs the reason', async () => {
     holdReplies();
     await render([result()]);
-    held['Load A'].reject(new Error('worker failed'));
+    const error = new Error('worker failed');
+    held['Load A'].reject(error);
     await flush();
     expect(values()).toEqual(['Could not calculate', '—']);
+    expect(warn.mock.calls).toEqual([['Effective range calculation failed:', error]]);
   });
 
   test('a simulator that throws is reported the same way', async () => {
@@ -205,7 +224,7 @@ describe('re-simulation', () => {
   });
 
   test('accepts a synchronous simulator', async () => {
-    sim.mockImplementation(bullet => ({ points: bullet.fine }));
+    sim.mockImplementation(bullet => bullet.fine);
     await render([result()]);
     expect(values()[0]).toBe('150 m');
   });
@@ -264,6 +283,118 @@ describe('re-simulation', () => {
     type('99');
     await render([result()]);
     expect(sim).not.toHaveBeenCalled();
+  });
+});
+
+describe('retention', () => {
+  test('keeps only the packed samples the worker returned', async () => {
+    const r = result();
+    await render([r]);
+    expect(_retainedEffectiveRangeSamples()).toHaveLength(1);
+    expect(_retainedEffectiveRangeSamples()[0]).toBe(r.bullet.fine);
+    expect(r.bullet.fine).toBeInstanceOf(Float64Array);
+  });
+
+  test('does not grow across successive result sets', async () => {
+    for (let run = 0; run < 8; run++) {
+      await render([result({ name: 'A' }), result({ name: 'B' })]);
+      expect(_retainedEffectiveRangeSamples()).toHaveLength(2);
+    }
+    expect(sim).toHaveBeenCalledTimes(16);
+  });
+
+  test('a result that stays on the card is kept, and one that returns is calculated again', async () => {
+    const [a, b, c] = ['A', 'B', 'C'].map(name => result({ name }));
+    await render([a, b]);
+    await render([b, c]);
+    expect(sim).toHaveBeenCalledTimes(3);
+    expect(_retainedEffectiveRangeSamples()).toHaveLength(2);
+    await render([a]);
+    expect(sim).toHaveBeenCalledTimes(4);
+    expect(_retainedEffectiveRangeSamples()).toHaveLength(1);
+  });
+
+  test.each([[null], [[]]])('clearing the card with %p releases everything', async empty => {
+    await render([result()]);
+    await render(empty);
+    expect(_retainedEffectiveRangeSamples()).toEqual([]);
+  });
+});
+
+describe('cancellation', () => {
+  beforeEach(holdCancellableReplies);
+
+  test('superseded runs are cancelled, current ones are not', async () => {
+    await render([result({ name: 'Old' })]);
+    expect(held.Old.signal.aborted).toBe(false);
+    await render([result({ name: 'New' })]);
+    expect(held.Old.signal.aborted).toBe(true);
+    expect(held.New.signal.aborted).toBe(false);
+    await render(null);
+    expect(held.New.signal.aborted).toBe(true);
+  });
+
+  test('threshold, preset, unit changes and repeat renders cancel nothing', async () => {
+    const r = result();
+    await render([r]);
+    type('2500');
+    choose('deer');
+    await render([r], 'imperial');
+    expect(held['Load A'].signal.aborted).toBe(false);
+    expect(sim).toHaveBeenCalledTimes(1);
+  });
+
+  test('a cancelled run is not reported as a failure', async () => {
+    await render([result({ name: 'Old' })]);
+    await render([result({ name: 'New' })]);
+    held.New.resolve();
+    await flush();
+    expect(values()[0]).toBe('150 m');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  test('a late cancellation cannot discard the run that replaced it', async () => {
+    const r = result();
+    renderEffectiveRangeTool([r], 'metric');
+    renderEffectiveRangeTool(null, 'metric');
+    renderEffectiveRangeTool([r], 'metric');
+    await flush();
+    held['Load A'].resolve();
+    await flush();
+    expect(values()[0]).toBe('150 m');
+    expect(sim).toHaveBeenCalledTimes(2);
+  });
+
+  describe('by the worker pool while the result is still wanted', () => {
+    /** The first run is torn down, as on page hide; later runs answer. */
+    beforeEach(() => {
+      sim.mockImplementation(bullet => Promise.resolve(bullet.fine));
+      sim.mockImplementationOnce(() => Promise.reject(abortError()));
+    });
+
+    test('stays pending, is not logged and does not retry by itself', async () => {
+      await render([result()]);
+      await flush();
+      expect(values()).toEqual(['Calculating…', '—']);
+      expect(sim).toHaveBeenCalledTimes(1);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    test('is retried by the next paint', async () => {
+      await render([result()]);
+      type('1500');
+      await flush();
+      expect(values()[0]).toBe('150 m');
+      expect(sim).toHaveBeenCalledTimes(2);
+    });
+
+    test('is retried when the page is shown again', async () => {
+      await render([result()]);
+      window.dispatchEvent(new Event('pageshow'));
+      await flush();
+      expect(values()[0]).toBe('150 m');
+      expect(sim).toHaveBeenCalledTimes(2);
+    });
   });
 });
 
@@ -535,7 +666,7 @@ describe('with the physics engine', () => {
   };
 
   test('shows the same answer whatever step the user picked', async () => {
-    sim.mockImplementation(simulate);
+    sim.mockImplementation((b, params) => packEnergySamples(simulate(b, params).points));
     const answers = [];
     for (const stepMeters of [10, 25, 100]) {
       await render([simulate(bullet, { ...request, stepMeters })]);

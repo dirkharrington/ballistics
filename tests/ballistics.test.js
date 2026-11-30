@@ -232,10 +232,12 @@ function buildDOM() {
 jest.mock('../app/physics/engine-async.ts', () => ({
   simulateAsync: jest.fn(),
   solveBCAsync: jest.fn(),
+  energyProfileAsync: jest.fn(),
   prewarmPhysicsWorker: jest.fn(),
 }));
 const { simulate } = require('../app/physics/engine.ts');
-const { simulateAsync } = require('../app/physics/engine-async.ts');
+const { simulateAsync, energyProfileAsync } = require('../app/physics/engine-async.ts');
+const { packEnergySamples } = require('../app/physics/packed-points.ts');
 const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY } = require('../app/prefs.js');
 const { _setCharts } = require('../app/charts.js');
 const { onSortHeaderClick, _getSortState } = require('../app/table.js');
@@ -3163,7 +3165,7 @@ describe('S25-8: Effective Range wiring', () => {
   const crossingAt = (crossM, extra = {}) => ({
     bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
               muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89,
-              fine: toPoints([[0, 2000], [crossM + 0.05, 1600], [crossM + 0.3, 1400]]) },
+              fine: packEnergySamples(toPoints([[0, 2000], [crossM + 0.05, 1600], [crossM + 0.3, 1400]])) },
     request: { maxRangeMeters: 2 * crossM },
     points: toPoints([[0, 2000], [2 * crossM, 1000]]),
     maxOrdinateCm: 0, maxOrdinateRangeMeters: 0, supersonicLimitMeters: 820,
@@ -3188,9 +3190,10 @@ describe('S25-8: Effective Range wiring', () => {
     );
     document.body.append(document.importNode(shell.getElementById('effRangeCard'), true));
     // Capped so a card that re-simulates in a loop stalls and fails instead of hanging the run.
-    simulateAsync.mockImplementation(bullet => (simulateAsync.mock.calls.length > 20
+    energyProfileAsync.mockReset();
+    energyProfileAsync.mockImplementation(bullet => (energyProfileAsync.mock.calls.length > 20
       ? new Promise(() => {})
-      : Promise.resolve({ points: bullet.fine })));
+      : Promise.resolve(bullet.fine)));
     select();
   });
 
@@ -3203,11 +3206,14 @@ describe('S25-8: Effective Range wiring', () => {
     expect(output()).not.toContain('150 m');
   });
 
-  test('the card re-simulates through the physics worker at a fine step', async () => {
+  test('the card samples energy through the physics worker, bypassing the cached simulation', async () => {
     document.getElementById('toolsPanel').classList.add('active');
     const result = crossingAt(200);
     await show([result]);
-    expect(simulateAsync).toHaveBeenCalledWith(result.bullet, { maxRangeMeters: 402, stepMeters: 0.25 });
+    expect(energyProfileAsync.mock.calls).toEqual([
+      [result.bullet, { maxRangeMeters: 402, stepMeters: 0.25 }, { signal: expect.any(AbortSignal) }],
+    ]);
+    expect(simulateAsync).not.toHaveBeenCalled();
   });
 
   test('a render made while the tab is hidden appears when Tools is activated', async () => {
@@ -3290,7 +3296,7 @@ describe('S25-8: Effective Range wiring', () => {
     await mod.renderResults([imported], { maxRangeMeters: 2000 });
     await flushMicrotasks();
     expect(output()).toContain('≥ 600 m');
-    expect(simulateAsync).not.toHaveBeenCalled();
+    expect(energyProfileAsync).not.toHaveBeenCalled();
   });
 });
 

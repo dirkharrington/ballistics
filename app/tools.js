@@ -1017,26 +1017,52 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
 
 // ── Effective Range (S25-8) ───────────────────────────────────────────────────
 let _lastEffRangeResults = null;
-let _effSimulate = null;
-/** One finely sampled trajectory per result object, so thresholds and units never re-simulate. */
-const _effFine = new WeakMap();
+let _effSampleEnergy = null;
+/**
+ * Fine energy samples for the results on the card, one entry per result object, so
+ * thresholds and units never re-simulate. An entry is dropped when its result leaves.
+ */
+const _effFine = new Map();
+
+/** Cancel and release every entry whose result is no longer on the card. */
+function _releaseSupersededSamples(results) {
+  for (const [result, entry] of _effFine) {
+    if (results?.includes(result)) continue;
+    _effFine.delete(result);
+    entry.controller.abort();
+  }
+}
+
+/** The samples currently held (undefined while pending or failed). For tests. */
+function _retainedEffectiveRangeSamples() {
+  return [..._effFine.values()].map(entry => entry.samples);
+}
 
 /**
- * The finely sampled trajectory for `result`, starting the simulation on first use.
- * A late reply is filed under its own result, then the card repaints from current state.
- * @returns {{ state: 'pending'|'done'|'failed', points?: object[] }}
+ * The fine energy samples for `result`, starting the calculation on first use.
+ * The card repaints from current state when a reply for a still-wanted entry arrives.
+ * @returns {{ state: 'pending'|'done'|'failed', samples?: Float64Array }}
  */
-function _fineTrajectory(result) {
+function _fineSamples(result) {
   let entry = _effFine.get(result);
   if (entry) return entry;
-  entry = { state: 'pending' };
+  const controller = new AbortController();
+  entry = { state: 'pending', controller };
   _effFine.set(result, entry);
-  new Promise(resolve => resolve(_effSimulate(result.bullet, fineRequest(result.request))))
-    .then(
-      fine => Object.assign(entry, { state: 'done', points: fine.points }),
-      () => { entry.state = 'failed'; },
-    )
-    .then(() => { if (_lastEffRangeResults?.includes(result)) _paintEffectiveRange(); });
+  new Promise(resolve => resolve(
+    _effSampleEnergy(result.bullet, fineRequest(result.request), { signal: controller.signal }),
+  )).then(
+    samples => { Object.assign(entry, { state: 'done', samples }); },
+    err => {
+      if (err?.name !== 'AbortError') {
+        entry.state = 'failed';
+        console.warn('Effective range calculation failed:', err);
+      } else if (_effFine.get(result) === entry) {
+        // Cancelled while still wanted (worker torn down on page hide): the next paint retries.
+        _effFine.delete(result);
+      }
+    },
+  ).then(() => { if (_effFine.get(result) === entry) _paintEffectiveRange(); });
   return entry;
 }
 
@@ -1057,13 +1083,13 @@ function _effRangeText(outcome, sys, isStored) {
 /** Range and energy text for one result. */
 function _effRangeRow(result, ftLb, sys) {
   // Imported results carry no request, so they cannot be re-simulated.
-  if (!result.request || !_effSimulate) {
+  if (!result.request || !_effSampleEnergy) {
     return _effRangeText(findEffectiveRange(result.points, ftLb), sys, true);
   }
-  const fine = _fineTrajectory(result);
+  const fine = _fineSamples(result);
   if (fine.state === 'pending') return { range: 'Calculating…', energy: '—' };
   if (fine.state === 'failed') return { range: 'Could not calculate', energy: '—' };
-  const outcome = findEffectiveRange(fine.points, ftLb, {
+  const outcome = findEffectiveRange(fine.samples, ftLb, {
     maxRangeM: result.request.maxRangeMeters,
     rounding:  ENGINE_ROUNDING,
   });
@@ -1130,10 +1156,11 @@ function _paintEffectiveRange() {
 /**
  * Wire the Effective Range card: a preset fills the threshold; editing the threshold clears the preset.
  * The first paint comes from `setToolsUnitSystem`.
- * @param {Function|null} [simulate]  `(bullet, request) => result | Promise<result>`; the physics worker
+ * @param {Function|null} [sampleEnergy]  the physics worker:
+ *   `(bullet, request, { signal }) => Promise<Float64Array>` of [rangeMeters, energyJoules] pairs
  */
-function initEffectiveRangeTool(simulate = null) {
-  _effSimulate = simulate;
+function initEffectiveRangeTool(sampleEnergy = null) {
+  _effSampleEnergy = sampleEnergy;
   const input = document.getElementById('effRangeThreshold');
   if (!input) return;
   const preset = document.getElementById('effRangePreset');
@@ -1155,11 +1182,15 @@ function initEffectiveRangeTool(simulate = null) {
  */
 function renderEffectiveRangeTool(results, unitSystem = 'metric') {
   _lastEffRangeResults = results;
+  _releaseSupersededSamples(results);
   setToolsUnitSystem(unitSystem);
 }
 
+// A page restored from the back/forward cache repaints, retrying anything its teardown cancelled.
+window.addEventListener('pageshow', () => _paintEffectiveRange());
+
 export {
-  initEffectiveRangeTool, renderEffectiveRangeTool,
+  initEffectiveRangeTool, renderEffectiveRangeTool, _retainedEffectiveRangeSamples,
   solveMV, validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
   solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
   initFrhpTool, renderFrhpTool,

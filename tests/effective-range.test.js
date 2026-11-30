@@ -17,6 +17,7 @@ const {
   floorDisplayEnergy,
 } = require('../app/effective-range.js');
 const { simulate } = require('../app/physics/engine.ts');
+const { packEnergySamples } = require('../app/physics/packed-points.ts');
 
 /** Joules for a threshold in ft-lbf. */
 const J = ftLb => ftLb * J_PER_FTLB;
@@ -226,6 +227,39 @@ describe('findEffectiveRange: unusable input', () => {
   });
 });
 
+describe('findEffectiveRange: packed samples', () => {
+  const options = { maxRangeM: 500, rounding: ENGINE_ROUNDING };
+
+  test.each([
+    ['crossing', pts([0, 3000], [100, 2000], [200, 1000])],
+    ['muzzle', pts([0, 1000], [100, 800])],
+    ['beyond max range', pts([0, 3000], [501, 2000])],
+    ['short data', pts([0, 3000], [400, 2000])],
+    ['out of order', pts([0, 3000], [200, 2500], [100, 1000])],
+    ['empty', []],
+  ])('give the same answer as point objects (%s)', (_label, points) => {
+    expect(findEffectiveRange(packEnergySamples(points), 1500, options))
+      .toEqual(findEffectiveRange(points, 1500, options));
+  });
+
+  test('read [range, energy] pairs', () => {
+    const samples = Float64Array.of(0, J(3000), 100, J(2000), 200, J(1000));
+    expect(findEffectiveRange(samples, 1500)).toEqual({ status: 'crossed', rangeM: 100, energyJ: J(2000) });
+  });
+
+  test('with a range but no energy at the end are no data', () => {
+    expect(findEffectiveRange(Float64Array.of(0, J(3000), 100), 1500)).toEqual(NO_DATA);
+  });
+
+  test('still need a valid threshold', () => {
+    expect(findEffectiveRange(Float64Array.of(0, J(6000)), NaN)).toEqual(NO_DATA);
+  });
+
+  test('in any other typed array are not read', () => {
+    expect(findEffectiveRange(Float32Array.of(0, 9000), 1500)).toEqual(NO_DATA);
+  });
+});
+
 describe('display rounding', () => {
   test('metric range rounds down', () => {
     expect(floorDisplayRange(523.99, 'metric')).toBe(523);
@@ -273,10 +307,10 @@ describe('accuracy against the physics engine', () => {
   const THRESHOLDS = [100, ...Object.values(GAME_PRESETS)];
   const UNITS = ['metric', 'imperial'];
 
-  /** What the card does: simulate at the user's step, then re-simulate that result finely. */
+  /** What the card does: simulate at the user's step, then sample that result finely, as the worker does. */
   const cardTrajectory = (bullet, stepMeters, maxRangeMeters = MAX_M) => {
     const coarse = simulate(bullet, { ...request, stepMeters, maxRangeMeters });
-    return simulate(coarse.bullet, fineRequest(coarse.request)).points;
+    return packEnergySamples(simulate(coarse.bullet, fineRequest(coarse.request)).points);
   };
 
   /** Independent reference: 0.5 m steps. */
@@ -314,8 +348,9 @@ describe('accuracy against the physics engine', () => {
   test('fine samples are always less than one yard apart, even at 5000 fps', () => {
     const fastest = { ...catalog[0], muzzleVelocityMps: 5000 * 0.3048 };
     const trajectories = [...runs.map(r => r.fineByStep[0]), cardTrajectory(fastest, 100)];
-    for (const points of trajectories) {
-      const widest = Math.max(...points.slice(1).map((p, i) => p.rangeMeters - points[i].rangeMeters));
+    for (const samples of trajectories) {
+      const ranges = Array.from(samples).filter((_, i) => i % 2 === 0);
+      const widest = Math.max(...ranges.slice(1).map((r, i) => r - ranges[i]));
       expect(widest).toBeLessThan(0.9144);
     }
   });

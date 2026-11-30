@@ -15,6 +15,20 @@ interface WorkerSolveBCRequest {
   bcParams: SolveBCParams;
 }
 
+interface WorkerEnergyProfileRequest {
+  type: 'energyProfile';
+  id: number;
+  bullet: Bullet;
+  params: TrajectoryParams;
+}
+
+type WorkerPayload = WorkerRequest | WorkerSolveBCRequest | WorkerEnergyProfileRequest;
+
+interface WorkerEnergyProfileResponse {
+  id: number;
+  samples: Float64Array;
+}
+
 interface WorkerSuccessResponse {
   id: number;
   maxOrdinateCm: number;
@@ -41,7 +55,8 @@ interface WorkerErrorResponse {
   };
 }
 
-type WorkerResponse = WorkerSuccessResponse | WorkerSolveBCResponse | WorkerErrorResponse;
+type WorkerResponse =
+  | WorkerSuccessResponse | WorkerSolveBCResponse | WorkerEnergyProfileResponse | WorkerErrorResponse;
 
 export interface SimulateAsyncOptions {
   readonly signal?: AbortSignal;
@@ -54,7 +69,7 @@ interface WorkerSlot {
 
 interface QueuedTask {
   readonly id: number;
-  readonly payload: WorkerRequest | WorkerSolveBCRequest;
+  readonly payload: WorkerPayload;
   readonly bullet?: Bullet;
   readonly params?: TrajectoryParams;
   readonly resolve: (value: any) => void;
@@ -149,6 +164,8 @@ function _spawnWorker(): WorkerSlot {
         task.reject(e);
       } else if ('bc' in evt.data) {
         task.resolve(evt.data.bc);
+      } else if ('samples' in evt.data) {
+        task.resolve(evt.data.samples);
       } else {
         const {
           maxOrdinateCm,
@@ -201,7 +218,7 @@ function _drainQueue(): void {
 }
 
 function _enqueue<T>(
-  buildPayload: (id: number) => WorkerRequest | WorkerSolveBCRequest,
+  buildPayload: (id: number) => WorkerPayload,
   signal?: AbortSignal,
   bullet?: Bullet,
   params?: TrajectoryParams,
@@ -274,6 +291,19 @@ export function simulateAsync(
       _cacheSet(key, result);
       return result;
     });
+}
+
+/**
+ * Simulate in the worker and return only packed `[rangeMeters, energyJoules]` pairs (S25-8).
+ * Deliberately bypasses the result cache: fine trajectories are large, and the
+ * caller owns how long it keeps them.
+ */
+export function energyProfileAsync(
+  bullet: Bullet,
+  params: TrajectoryParams,
+  options?: SimulateAsyncOptions,
+): Promise<Float64Array> {
+  return _enqueue<Float64Array>(id => ({ type: 'energyProfile', id, bullet, params }), options?.signal);
 }
 
 /**
