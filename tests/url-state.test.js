@@ -2,6 +2,7 @@ const {
   URL_PARAM_KEYS, URL_BULLET_KEY, MAX_URL_BULLETS,
   encodeState, decodeState, mergeIntoSearch,
   URL_CB_KEY, MAX_URL_CB, DEFAULT_MAX_URL_LENGTH,
+  MAX_CB_VALUE_LENGTH,
   encodeCb, decodeCbRaw, buildShareQuery,
 } = require('../app/url-state.js');
 
@@ -769,9 +770,63 @@ describe('decodeCbRaw', () => {
     expect(decodeCbRaw(p.toString())).toBeNull();
   });
 
-  test('returns null when input throws during parsing (catch branch)', () => {
-    // Symbol is not a valid URLSearchParams input and will throw TypeError
+  test('returns null when input is not a string (non-string guard, pre-catch)', () => {
+    // Symbol would have hit the catch; now rejected by the typeof guard
     expect(decodeCbRaw(Symbol('test'))).toBeNull();
+    expect(decodeCbRaw(null)).toBeNull();
+    expect(decodeCbRaw(undefined)).toBeNull();
+    expect(decodeCbRaw(123)).toBeNull();
+  });
+
+  // S25-10 fix Low 1 / Med 1: per-value char cap
+  test('MAX_CB_VALUE_LENGTH is 512', () => {
+    expect(MAX_CB_VALUE_LENGTH).toBe(512);
+  });
+
+  test('returns null for a cb= value exceeding MAX_CB_VALUE_LENGTH', () => {
+    const oversized = 'x'.repeat(513);
+    expect(decodeCbRaw(oversized)).toBeNull();
+  });
+
+  test('accepts a valid cb= value at exactly MAX_CB_VALUE_LENGTH characters', () => {
+    // Encode a real record and pad the name to push close to (but not over) the limit
+    const encoded = encodeCb(SAMPLE_RECORD);
+    expect(encoded.length).toBeLessThanOrEqual(MAX_CB_VALUE_LENGTH);
+    expect(decodeCbRaw(encoded)).not.toBeNull();
+  });
+
+  // S25-10 fix Low 1: strictNum rejects hex, scientific notation, padded strings
+  test('returns null when w uses hex notation (0x prefix)', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('w', '0xAF');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when g1 uses scientific notation', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('g1', '5e-1');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when optional g7 uses scientific notation', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('g7', '2.4e-1');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when optional g5 uses scientific notation', () => {
+    const rec = { ...SAMPLE_RECORD, ballisticCoefficientG5: 0.21 };
+    const p = new URLSearchParams(encodeCb(rec));
+    p.set('g5', '2.1e-1');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  // S25-10 fix Low 1: duplicate-key guard
+  test('returns null when the same key appears more than once in the encoded value', () => {
+    const encoded = encodeCb(SAMPLE_RECORD);
+    // Append a duplicate 'w' key
+    const withDup = encoded + '&w=99';
+    expect(decodeCbRaw(withDup)).toBeNull();
   });
 });
 

@@ -1,9 +1,10 @@
 import BULLET_CATALOG from 'virtual:bullet-catalog';
-import { decodeState, mergeIntoSearch, URL_CB_KEY, encodeCb, decodeCbRaw, buildShareQuery } from './url-state.js';
+import { decodeState, mergeIntoSearch, URL_CB_KEY, MAX_URL_CB, encodeCb, decodeCbRaw, buildShareQuery } from './url-state.js';
 import { TrajectoryInputError } from './physics/errors.ts';
 import { simulateAsync, solveBCAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
 import {
   loadCustomBullets, saveCustomBullets, migrateLegacyCustomRounds,
+  MAX_CUSTOM_BULLETS,
   mergeCatalog, isCustomBulletId,
   renderCustomBulletGroup, syncCustomDeleteGuards, syncCustomRovingTabindex,
   upsertCustomBullet, removeCustomBullet, validateCustomBulletInput,
@@ -81,6 +82,26 @@ let selectedIds = new Set();
 function _syncBulletIndex(list) {
   _bulletById = new Map();
   for (const b of list) _bulletById.set(b.id, b);
+}
+
+/**
+ * Med 2: Normalize a bullet name for anti-spoof comparison.
+ * Applies NFKC normalization, strips invisible/formatting characters,
+ * collapses multiple whitespace to a single space, and lowercases.
+ * @param {string} name
+ * @returns {string}
+ */
+export function _normalizeName(name) {
+  return name
+    .normalize('NFKC')
+    // Strip invisible/formatting chars: zero-width space (U+200B) through
+    // right-to-left mark (U+200F), Arabic letter mark (U+061C),
+    // zero-width no-break space (U+FEFF), word joiner (U+2060),
+    // non-breaking space (U+00A0), and soft hyphen (U+00AD)
+    .replace(/[​-‏؜﻿⁠ ­]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 /** Rebuild the bullets array from current state, including shared records. */
@@ -951,11 +972,27 @@ function currentState() {
 /**
  * Returns the custom bullet records (G1/G7/G5 only, no drag-table) that are
  * currently selected and eligible for `cb=` encoding in the share URL.
+ * Med 4: Includes in-memory shared records that are currently selected so
+ * that "Copy Link" on a shared-URL page re-encodes the shared bullet data.
  */
 function _selectedShareableCbRecords() {
-  return customRecords.filter(r =>
-    selectedIds.has(r.id) && !r.customDragTable,
-  );
+  // Preserve selection order using the bullets array order.
+  // Med 4: Include both saved custom bullets AND in-memory shared records so
+  // that "Copy Link" on a shared-URL page re-encodes the shared bullet data.
+  const seenIds = new Set();
+  const result = [];
+  for (const b of bullets) {
+    if (!selectedIds.has(b.id) || b.customDragTable || seenIds.has(b.id)) continue;
+    seenIds.add(b.id);
+    if (b.source === 'shared') {
+      const rec = sharedRecords.find(r => r.id === b.id);
+      if (rec) result.push(rec);
+    } else {
+      const rec = customRecords.find(r => r.id === b.id);
+      if (rec) result.push(rec);
+    }
+  }
+  return result;
 }
 
 function syncUrl() {
@@ -1187,20 +1224,27 @@ function init() {
         location.search.startsWith('?') ? location.search.slice(1) : location.search,
       ).getAll(URL_CB_KEY);
       const savedIds       = new Set(customRecords.map(r => r.id));
-      const builtInNamesLc = new Set(builtIn.map(b => b.name.toLowerCase()));
+      // Med 2: normalize built-in names before comparison to block Unicode lookalikes
+      const builtInNamesLc = new Set(builtIn.map(b => _normalizeName(b.name)));
       const seenSharedIds  = new Set();
+      const seenSharedNamesLc = new Set(); // Low 3: dedupe by lowercased name
       const decoded = [];
-      for (const cbVal of rawCbValues) {
+      // Med 1: take only first MAX_URL_CB values, decodeCbRaw already caps per-value length
+      for (const cbVal of rawCbValues.slice(0, MAX_URL_CB)) {
         const rec = decodeCbRaw(cbVal);
         if (!rec) continue;
         if (!isValidCustomBulletRecord(rec)) continue;
-        // Anti-spoofing: reject if name matches a built-in
-        if (builtInNamesLc.has(rec.name.toLowerCase())) continue;
+        // Med 2: normalize the shared bullet's name before comparing to built-ins
+        const normalizedNameLc = _normalizeName(rec.name);
+        if (builtInNamesLc.has(normalizedNameLc)) continue;
         // If id matches a saved bullet, local copy wins (don't add as shared)
         if (savedIds.has(rec.id)) continue;
         // Deduplicate shared records by id
         if (seenSharedIds.has(rec.id)) continue;
+        // Low 3: deduplicate shared records by lowercased name
+        if (seenSharedNamesLc.has(normalizedNameLc)) continue;
         seenSharedIds.add(rec.id);
+        seenSharedNamesLc.add(normalizedNameLc);
         decoded.push(rec);
       }
       sharedRecords = decoded;
@@ -1656,6 +1700,19 @@ export function saveSharedBullet(id) {
     bullets       = _rebuildBullets();
     _syncBulletIndex(bullets);
     renderBulletList();
+    return;
+  }
+
+  // Med 3: enforce 50-bullet cap
+  if (loadCustomBullets().records.length >= MAX_CUSTOM_BULLETS) {
+    showToast('Cannot save: custom bullet limit reached');
+    return;
+  }
+
+  // Med 3: reject duplicate names (case-insensitive)
+  const recNameLc = rec.name.toLowerCase();
+  if (customRecords.some(r => r.name.toLowerCase() === recNameLc)) {
+    showToast('A custom bullet with that name already exists');
     return;
   }
 

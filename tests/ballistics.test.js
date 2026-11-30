@@ -5665,3 +5665,134 @@ describe('S25-10: _rebuildBullets includes shared records', () => {
     history.replaceState(null, '', '/');
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-10: devsecops fix — Med 1–4, Low 1–3 hardening
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('S25-10 fix: Med 4 — _selectedShareableCbRecords includes selected shared bullets', () => {
+  test('selected shared bullet (in-memory) is included in cb= when copyLink/syncUrl runs', () => {
+    const rec = makeSharedRecord();
+    const cbVal = encodeCb(rec);
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(cbVal));
+    mod.init();
+    // The shared bullet should be in bullets with source: 'shared'
+    const state = mod._getState();
+    const sharedBullet = state.bullets.find(b => b.id === rec.id);
+    expect(sharedBullet).toBeDefined();
+    expect(sharedBullet.source).toBe('shared');
+    // Select the shared bullet
+    mod._setSelectedIds(new Set([rec.id]));
+    // syncUrl should include cb= for the shared bullet
+    mod.syncUrl();
+    expect(window.location.search).toContain('cb=');
+    history.replaceState(null, '', '/');
+  });
+
+  test('selected shared bullet is NOT included if its record is missing from sharedRecords (edge case)', () => {
+    // Arrange a bullet in bullets with source: 'shared' but NOT in sharedRecords
+    const rec = makeSharedRecord();
+    const bulletEntry = { ...rec, hexColor: '#F472B6', source: 'shared', caliber: 'Custom',
+      ballisticCoefficient: rec.ballisticCoefficientG1,
+      bulletWeightGrams: rec.bulletWeightGrains * 0.06479891,
+      muzzleVelocityMps: rec.muzzleVelocityFps * 0.3048,
+      bulletDiameterMm: rec.bulletDiameterInches * 25.4,
+      muzzleEnergyJoules: 1 };
+    mod._setBullets([...mod.getBuiltInBullets(), bulletEntry]);
+    // sharedRecords intentionally left empty (no matching record)
+    mod._setSharedRecords([]);
+    mod._setSelectedIds(new Set([rec.id]));
+    mod.syncUrl();
+    expect(window.location.search).not.toContain('cb=');
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('S25-10 fix: Med 3 — saveSharedBullet 50-bullet cap', () => {
+  test('shows toast and aborts when custom bullet storage is at the 50-bullet limit', () => {
+    const recs = Array.from({ length: 50 }, (_, i) =>
+      makeCustomRecord({ id: `usr-${String(i).padStart(16, '0')}`, name: `Bullet ${i}` })
+    );
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify(recs));
+    mod.init();
+    // Set sharedRecords AFTER init so they aren't cleared
+    const rec = makeSharedRecord();
+    mod._setSharedRecords([rec]);
+    mod.saveSharedBullet(rec.id);
+    expect(document.getElementById('toast').textContent).toBe('Cannot save: custom bullet limit reached');
+    // sharedRecords unchanged
+    expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
+  });
+});
+
+describe('S25-10 fix: Med 3 — saveSharedBullet duplicate-name guard', () => {
+  test('shows toast and aborts when a custom bullet with the same name (case-insensitive) already exists', () => {
+    const saved = makeCustomRecord({ id: 'usr-9900990099009900', name: 'Shared Load' });
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([saved]));
+    mod.init();
+    // Set sharedRecords AFTER init; name matches the saved bullet (case-insensitive)
+    const rec = makeSharedRecord({ name: 'shared load' });
+    mod._setSharedRecords([rec]);
+    mod.saveSharedBullet(rec.id);
+    expect(document.getElementById('toast').textContent).toBe('A custom bullet with that name already exists');
+    expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
+  });
+});
+
+describe('S25-10 fix: Med 2 — Unicode anti-spoof normalization', () => {
+  test('shared bullet with NFKC-equivalent name of a built-in is rejected', () => {
+    // 'ＡＢＣ' are fullwidth chars that NFKC normalizes to 'ABC'
+    // We use a built-in name and insert a fullwidth lookalike char where possible.
+    // Instead, craft a name that after NFKC becomes identical to a built-in name.
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    // Insert a zero-width space into the name — after normalization it should match
+    const spoofName = builtInName.slice(0, 2) + '​' + builtInName.slice(2);
+    const rec = makeSharedRecord({ name: spoofName });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+
+  test('shared bullet with LTR mark inserted is rejected if name matches a built-in', () => {
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    const spoofName = builtInName + '‎'; // left-to-right mark appended
+    const rec = makeSharedRecord({ name: spoofName });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('S25-10 fix: Med 1 — cb= per-value length cap (MAX_URL_CB) in init decode', () => {
+  test('more than MAX_URL_CB cb= values: only first 3 are decoded', () => {
+    const recs = [
+      makeSharedRecord({ id: 'usr-aabb112233445566', name: 'Bullet A' }),
+      makeSharedRecord({ id: 'usr-bbcc334455667788', name: 'Bullet B' }),
+      makeSharedRecord({ id: 'usr-ccdd556677889900', name: 'Bullet C' }),
+      makeSharedRecord({ id: 'usr-ddee778899001122', name: 'Bullet D' }),
+    ];
+    const url = '/?' + recs.map(r => 'cb=' + encodeURIComponent(encodeCb(r))).join('&');
+    history.replaceState(null, '', url);
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(3);
+    history.replaceState(null, '', '/');
+  });
+});
+
+describe('S25-10 fix: Low 3 — dedupe shared bullets by lowercased name', () => {
+  test('two cb= values with same name (different case) deduplicated', () => {
+    const rec1 = makeSharedRecord({ id: 'usr-aabb112233445566', name: 'My Bullet' });
+    const rec2 = makeSharedRecord({ id: 'usr-bbcc334455667788', name: 'MY BULLET' });
+    const url = '/?' +
+      'cb=' + encodeURIComponent(encodeCb(rec1)) +
+      '&cb=' + encodeURIComponent(encodeCb(rec2));
+    history.replaceState(null, '', url);
+    mod.init();
+    // Only the first one should be kept
+    expect(mod._getState().sharedRecords).toHaveLength(1);
+    expect(mod._getState().sharedRecords[0].id).toBe(rec1.id);
+    history.replaceState(null, '', '/');
+  });
+});

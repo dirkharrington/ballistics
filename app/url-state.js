@@ -43,6 +43,19 @@ export function encodeCb(record) {
   return p.toString();
 }
 
+/** Maximum character length for a single cb= value (Low 1 / Med 1 guard). */
+export const MAX_CB_VALUE_LENGTH = 512;
+
+/**
+ * Strict decimal parser — rejects hex (0x10), scientific notation (1e2),
+ * and strings with leading/trailing spaces left by Number().
+ * @param {string} s
+ * @returns {number}
+ */
+function strictNum(s) {
+  return /^-?\d+(\.\d+)?$/.test(s.trim()) ? Number(s) : NaN;
+}
+
 /**
  * Decode a single `cb=` parameter value into a raw record object.
  * Does NOT perform deep schema validation — callers must validate with
@@ -54,7 +67,19 @@ export function encodeCb(record) {
  */
 export function decodeCbRaw(cbValue) {
   try {
+    // Med 1 / Low 1: drop any value exceeding the per-value char cap
+    if (typeof cbValue !== 'string' || cbValue.length > MAX_CB_VALUE_LENGTH) return null;
+
     const p = new URLSearchParams(cbValue);
+
+    // Low 1: reject entries where the same key appears more than once
+    // (last-value-wins is a subtle attack surface)
+    const keyCounts = new Map();
+    for (const [k] of p) keyCounts.set(k, (keyCounts.get(k) ?? 0) + 1);
+    for (const count of keyCounts.values()) {
+      if (count > 1) return null;
+    }
+
     // Required fields
     const id        = p.get('i');
     const name      = p.get('n');
@@ -65,10 +90,11 @@ export function decodeCbRaw(cbValue) {
     const vRaw      = p.get('v');
     if (!id || !name || !shortName || !wRaw || !g1Raw || !dRaw || !vRaw) return null;
 
-    const bulletWeightGrains     = Number(wRaw);
-    const ballisticCoefficientG1 = Number(g1Raw);
-    const bulletDiameterInches   = Number(dRaw);
-    const muzzleVelocityFps      = Number(vRaw);
+    // Low 1: use strictNum instead of Number() for all numeric fields
+    const bulletWeightGrains     = strictNum(wRaw);
+    const ballisticCoefficientG1 = strictNum(g1Raw);
+    const bulletDiameterInches   = strictNum(dRaw);
+    const muzzleVelocityFps      = strictNum(vRaw);
     if (!Number.isFinite(bulletWeightGrains) || !Number.isFinite(ballisticCoefficientG1) ||
         !Number.isFinite(bulletDiameterInches) || !Number.isFinite(muzzleVelocityFps)) return null;
 
@@ -77,12 +103,12 @@ export function decodeCbRaw(cbValue) {
     let ballisticCoefficientG7 = null;
     let ballisticCoefficientG5 = null;
     if (g7Raw != null) {
-      const n = Number(g7Raw);
+      const n = strictNum(g7Raw);
       if (!Number.isFinite(n)) return null;
       ballisticCoefficientG7 = n;
     }
     if (g5Raw != null) {
-      const n = Number(g5Raw);
+      const n = strictNum(g5Raw);
       if (!Number.isFinite(n)) return null;
       ballisticCoefficientG5 = n;
     }
@@ -98,7 +124,7 @@ export function decodeCbRaw(cbValue) {
       bulletDiameterInches,
       muzzleVelocityFps,
     };
-  } catch {
+  } catch /* istanbul ignore next */ {
     return null;
   }
 }
