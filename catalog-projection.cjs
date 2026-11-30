@@ -1,5 +1,5 @@
 /**
- * Project raw bullets.yaml entries down to the 9 runtime fields needed by the
+ * Project raw bullets.yaml entries down to the 10 runtime fields needed by the
  * frontend and physics engine, stripping unread prose (`description`, `caliber`).
  *
  * @param {Array<Record<string, unknown>>} bullets
@@ -13,6 +13,7 @@ function projectBulletCatalog(bullets) {
     muzzleVelocityMps,
     ballisticCoefficient,
     ballisticCoefficientG7,
+    ballisticCoefficientG5,
     bulletDiameterMm,
     muzzleEnergyJoules,
     hexColor,
@@ -23,6 +24,7 @@ function projectBulletCatalog(bullets) {
     muzzleVelocityMps,
     ballisticCoefficient,
     ballisticCoefficientG7,
+    ballisticCoefficientG5,
     bulletDiameterMm,
     muzzleEnergyJoules,
     hexColor,
