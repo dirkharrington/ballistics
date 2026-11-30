@@ -1175,8 +1175,8 @@ describe('renderCustomBulletGroup — shared bullets (S25-10)', () => {
       onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
     });
     const card = listEl.querySelector('.bullet-card--custom');
-    expect(card.querySelector('.bullet-shared-badge')).not.toBeNull();
-    expect(card.querySelector('.bullet-shared-badge').textContent).toBe('Shared');
+    expect(card.querySelector('.bullet-badge--shared')).not.toBeNull();
+    expect(card.querySelector('.bullet-badge--shared').textContent).toBe('Shared');
     expect(card.querySelector('.bullet-edit-btn')).toBeNull();
     expect(card.querySelector('.bullet-delete-btn')).toBeNull();
   });
@@ -1227,7 +1227,7 @@ describe('renderCustomBulletGroup — shared bullets (S25-10)', () => {
     const card = listEl.querySelector('.bullet-card--custom');
     expect(card.querySelector('.bullet-edit-btn')).not.toBeNull();
     expect(card.querySelector('.bullet-delete-btn')).not.toBeNull();
-    expect(card.querySelector('.bullet-shared-badge')).toBeNull();
+    expect(card.querySelector('.bullet-badge--shared')).toBeNull();
     expect(card.querySelector('.bullet-save-btn')).toBeNull();
   });
 
@@ -1241,7 +1241,7 @@ describe('renderCustomBulletGroup — shared bullets (S25-10)', () => {
     const cards = listEl.querySelectorAll('.bullet-card--custom');
     expect(cards).toHaveLength(2);
     expect(cards[0].querySelector('.bullet-edit-btn')).not.toBeNull();
-    expect(cards[1].querySelector('.bullet-shared-badge')).not.toBeNull();
+    expect(cards[1].querySelector('.bullet-badge--shared')).not.toBeNull();
   });
 });
 

@@ -47,13 +47,14 @@ export function encodeCb(record) {
 export const MAX_CB_VALUE_LENGTH = 512;
 
 /**
- * Strict decimal parser — rejects hex (0x10), scientific notation (1e2),
- * and strings with leading/trailing spaces left by Number().
+ * Strict decimal parser — rejects spaces, negatives, hex (0x10), scientific
+ * notation (1e2). Tests the raw string against the contract §3.2 step-5 regex,
+ * which forbids leading/trailing whitespace and signs.
  * @param {string} s
  * @returns {number}
  */
 function strictNum(s) {
-  return /^-?\d+(\.\d+)?$/.test(s.trim()) ? Number(s) : NaN;
+  return /^(?:\d{1,5}(?:\.\d{1,6})?|\.\d{1,6})$/.test(s) ? Number(s) : NaN;
 }
 
 /**
@@ -132,7 +133,8 @@ export function decodeCbRaw(cbValue) {
 /**
  * Build a full query string that includes both the encoded URL state and
  * custom bullet `cb=` params (appended last). Drops trailing `cb=` params
- * if the full URL would exceed `maxLength` characters.
+ * if the full URL would exceed `maxLength` characters, and also skips any
+ * bullet whose encoded cb= value exceeds MAX_CB_VALUE_LENGTH (512).
  *
  * @param {string} existingSearch   current location.search (may be '' or '?…')
  * @param {object} state            UrlState object for encodeState / mergeIntoSearch
@@ -142,7 +144,7 @@ export function decodeCbRaw(cbValue) {
  * @param {string} [opts.urlPrefix='']   origin + pathname (e.g. 'https://example.com/')
  *                                        used only for the length check
  * @param {number} [opts.maxLength=2048] total URL char budget
- * @returns {string} query string without leading '?'
+ * @returns {{ query: string, embeddedCount: number }}
  */
 export function buildShareQuery(existingSearch, state, cbRecords, {
   urlPrefix = '',
@@ -152,23 +154,29 @@ export function buildShareQuery(existingSearch, state, cbRecords, {
   const baseQs = mergeIntoSearch(existingSearch, state);
   const result = new URLSearchParams(baseQs);
 
-  // Append cb= params one at a time, checking length after each
+  let embeddedCount = 0;
+  // Append cb= params one at a time, checking length and per-value cap after each
   const toEncode = cbRecords.slice(0, MAX_URL_CB);
   for (const rec of toEncode) {
     const encoded = encodeCb(rec);
-    // Speculatively append and check length
+    // Per-bullet cap: skip bullets whose encoded cb= value exceeds 512 chars
+    // encLen = length of the value as it appears in the URL (percent-encoded)
+    const encLen = new URLSearchParams([['cb', encoded]]).toString().length - 3;
+    if (encLen > MAX_CB_VALUE_LENGTH) continue;
+    // Speculatively append and check whole-URL length
     result.append(URL_CB_KEY, encoded);
     const fullUrl = urlPrefix + '?' + result.toString();
     if (fullUrl.length > maxLength) {
-      // Remove the last cb= we just added
+      // Remove the last cb= we just added and stop
       const all = result.getAll(URL_CB_KEY);
       result.delete(URL_CB_KEY);
       all.slice(0, -1).forEach(v => result.append(URL_CB_KEY, v));
       break;
     }
+    embeddedCount++;
   }
 
-  return result.toString();
+  return { query: result.toString(), embeddedCount };
 }
 
 const NUM_RE = /^-?\d{1,5}(\.\d{1,3})?$/;

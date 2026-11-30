@@ -591,7 +591,7 @@ export function renderCustomBulletGroup(listEl, customBullets, ctx) {
     if (b.source === 'shared') {
       // Shared bullets: badge + Save, no Edit/Delete
       const badge = document.createElement('span');
-      badge.className = 'bullet-shared-badge';
+      badge.className = 'bullet-badge bullet-badge--shared';
       badge.textContent = 'Shared';
       badge.setAttribute('aria-label', 'Shared bullet');
       actions.appendChild(badge);

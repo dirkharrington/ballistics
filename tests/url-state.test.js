@@ -828,12 +828,25 @@ describe('decodeCbRaw', () => {
     const withDup = encoded + '&w=99';
     expect(decodeCbRaw(withDup)).toBeNull();
   });
+
+  // S25-10 fix Low 2: strictNum rejects negatives and padded strings (contract §3.2 step 5)
+  test('returns null when w is a negative number (contract forbids leading minus)', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('w', '-75');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when w has leading/trailing spaces (contract forbids whitespace)', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('w', ' 75');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
 });
 
 // ── S25-10: buildShareQuery ───────────────────────────────────────────────────
 describe('buildShareQuery', () => {
   test('includes base state keys', () => {
-    const qs = buildShareQuery('', BASE_STATE, []);
+    const { query: qs } = buildShareQuery('', BASE_STATE, []);
     const params = new URLSearchParams(qs);
     expect(params.get('zero')).toBe('100');
     expect(params.get('dragModel')).toBe('G1');
@@ -841,7 +854,7 @@ describe('buildShareQuery', () => {
 
   test('appends cb= for each eligible record (up to MAX_URL_CB)', () => {
     const recs = [SAMPLE_RECORD, RECORD_NO_G7];
-    const qs = buildShareQuery('', BASE_STATE, recs);
+    const { query: qs } = buildShareQuery('', BASE_STATE, recs);
     const params = new URLSearchParams(qs);
     const cbVals = params.getAll('cb');
     expect(cbVals).toHaveLength(2);
@@ -856,13 +869,13 @@ describe('buildShareQuery', () => {
       { ...SAMPLE_RECORD, id: 'usr-aabbccddeeff0011', name: 'Third bullet', shortName: 'Third' },
       { ...SAMPLE_RECORD, id: 'usr-aabbccddeeff0022', name: 'Fourth bullet', shortName: 'Fourth' },
     ];
-    const qs = buildShareQuery('', BASE_STATE, recs);
+    const { query: qs } = buildShareQuery('', BASE_STATE, recs);
     const params = new URLSearchParams(qs);
     expect(params.getAll('cb')).toHaveLength(3);
   });
 
   test('cb= params appear after all state keys', () => {
-    const qs = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD]);
+    const { query: qs } = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD]);
     const keys = [...new URLSearchParams(qs).keys()];
     const cbIdx = keys.lastIndexOf('cb');
     const zeroIdx = keys.indexOf('zero');
@@ -870,7 +883,7 @@ describe('buildShareQuery', () => {
   });
 
   test('no cb= params when empty records array', () => {
-    const qs = buildShareQuery('', BASE_STATE, []);
+    const { query: qs } = buildShareQuery('', BASE_STATE, []);
     expect(new URLSearchParams(qs).has('cb')).toBe(false);
   });
 
@@ -882,7 +895,7 @@ describe('buildShareQuery', () => {
       { ...RECORD_NO_G7, name: longName + 'B' },
     ];
     // Set a very tight maxLength so even one cb= might not fit
-    const qs = buildShareQuery('', BASE_STATE, recs, {
+    const { query: qs } = buildShareQuery('', BASE_STATE, recs, {
       urlPrefix: 'https://example.com/',
       maxLength: 200,
     });
@@ -892,7 +905,7 @@ describe('buildShareQuery', () => {
   });
 
   test('removes existing cb= from existingSearch (owned key)', () => {
-    const qs = buildShareQuery('?cb=oldvalue&zero=500', BASE_STATE, [SAMPLE_RECORD]);
+    const { query: qs } = buildShareQuery('?cb=oldvalue&zero=500', BASE_STATE, [SAMPLE_RECORD]);
     const params = new URLSearchParams(qs);
     const cbVals = params.getAll('cb');
     // Should not contain the old 'oldvalue'
@@ -902,7 +915,7 @@ describe('buildShareQuery', () => {
   });
 
   test('preserves unknown keys from existingSearch before state keys', () => {
-    const qs = buildShareQuery('?utm_source=x', BASE_STATE, []);
+    const { query: qs } = buildShareQuery('?utm_source=x', BASE_STATE, []);
     const params = new URLSearchParams(qs);
     expect(params.get('utm_source')).toBe('x');
     const keys = [...params.keys()];
@@ -912,7 +925,7 @@ describe('buildShareQuery', () => {
   test('uses DEFAULT_MAX_URL_LENGTH when no opts provided', () => {
     // With no prefix and lots of records, all 3 should fit in 2048
     const rec3 = { ...SAMPLE_RECORD, id: 'usr-aabbccddeeff0033', name: 'Third', shortName: 'T3' };
-    const qs = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD, RECORD_NO_G7, rec3]);
+    const { query: qs } = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD, RECORD_NO_G7, rec3]);
     expect(new URLSearchParams(qs).getAll('cb')).toHaveLength(3);
   });
 
@@ -928,12 +941,38 @@ describe('buildShareQuery', () => {
     // set maxLength to fit first but not second
     const prefix = 'https://example.com/';
     const firstFitLength = prefix.length + 1 + baseQs.length + 4 + encodeURIComponent(firstEncoded).length + 100;
-    const qs = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD, bigSecond], {
+    const { query: qs } = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD, bigSecond], {
       urlPrefix: prefix,
       maxLength: firstFitLength,
     });
     const cbVals = new URLSearchParams(qs).getAll('cb');
     expect(cbVals).toHaveLength(1);
     expect(decodeCbRaw(cbVals[0]).id).toBe(SAMPLE_RECORD.id);
+  });
+
+  // S25-10 fix Low 1: embeddedCount and per-bullet 512-char cap
+  test('returns embeddedCount equal to number of cb= params appended', () => {
+    const recs = [SAMPLE_RECORD, RECORD_NO_G7];
+    const { embeddedCount } = buildShareQuery('', BASE_STATE, recs);
+    expect(embeddedCount).toBe(2);
+  });
+
+  test('returns embeddedCount 0 when no records', () => {
+    const { embeddedCount } = buildShareQuery('', BASE_STATE, []);
+    expect(embeddedCount).toBe(0);
+  });
+
+  test('skips bullet whose encoded cb= value exceeds MAX_CB_VALUE_LENGTH (512)', () => {
+    // Create a name so long that the encoded cb= value will exceed 512 chars.
+    // UTF-8 non-ASCII chars like é (2 bytes) percent-encode to %C3%A9 (6 chars each),
+    // so a 90-char name of multi-byte chars easily pushes the encoded value over 512.
+    const bigName = 'é'.repeat(90); // 90 × 'é'
+    const bigRec = { ...SAMPLE_RECORD, id: 'usr-bbbbbbbbbbbbbbbb', name: bigName, shortName: 'BIG' };
+    const { query: qs, embeddedCount } = buildShareQuery('', BASE_STATE, [bigRec, RECORD_NO_G7]);
+    const cbVals = new URLSearchParams(qs).getAll('cb');
+    // bigRec should be skipped; RECORD_NO_G7 should be present
+    expect(embeddedCount).toBe(1);
+    expect(cbVals).toHaveLength(1);
+    expect(decodeCbRaw(cbVals[0]).id).toBe(RECORD_NO_G7.id);
   });
 });

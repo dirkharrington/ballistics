@@ -94,11 +94,10 @@ function _syncBulletIndex(list) {
 export function _normalizeName(name) {
   return name
     .normalize('NFKC')
-    // Strip invisible/formatting chars: zero-width space (U+200B) through
-    // right-to-left mark (U+200F), Arabic letter mark (U+061C),
-    // zero-width no-break space (U+FEFF), word joiner (U+2060),
-    // non-breaking space (U+00A0), and soft hyphen (U+00AD)
-    .replace(/[​-‏؜﻿⁠ ­]/g, '')
+    // Strip every Default_Ignorable_Code_Point (covers U+200B-200F, U+061C, U+FEFF,
+    // U+2060, U+2061-2064, U+180E, U+034F, U+FE0F, U+E0000-E007F, U+3164, and all
+    // other invisible/format codepoints in one property escape).
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
     .replace(/\s+/g, ' ')
     .trim()
     .toLowerCase();
@@ -997,7 +996,7 @@ function _selectedShareableCbRecords() {
 
 function syncUrl() {
   const cbRecords = _selectedShareableCbRecords();
-  const qs = buildShareQuery(location.search, currentState(), cbRecords, {
+  const { query: qs } = buildShareQuery(location.search, currentState(), cbRecords, {
     urlPrefix: location.origin + location.pathname,
   });
   /* istanbul ignore next -- qs is always non-empty (encodeState always emits 10 keys) */
@@ -1009,14 +1008,21 @@ async function copyLink() {
   _persistInputs.flush();
   syncUrl();
   const cbRecords = _selectedShareableCbRecords();
-  const qs = buildShareQuery(location.search, currentState(), cbRecords, {
+  const { query: qs, embeddedCount } = buildShareQuery(location.search, currentState(), cbRecords, {
     urlPrefix: location.origin + location.pathname,
   });
   const url = location.origin + location.pathname + '?' + qs;
+  // Count total selected custom bullets (including drag-table ones excluded from cbRecords)
+  const totalSelectedCustom = [...selectedIds].filter(isCustomBulletId).length;
+  const omitted = totalSelectedCustom - embeddedCount;
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url);
-      showToast('Link copied');
+      if (omitted > 0) {
+        showToast(`Link copied. ${omitted} custom bullet${omitted > 1 ? 's' : ''} couldn't be included in the link.`);
+      } else {
+        showToast('Link copied');
+      }
     } else {
       showToast("Couldn't copy. Use the link in the address bar.");
     }
@@ -1705,14 +1711,14 @@ export function saveSharedBullet(id) {
 
   // Med 3: enforce 50-bullet cap
   if (loadCustomBullets().records.length >= MAX_CUSTOM_BULLETS) {
-    showToast('Cannot save: custom bullet limit reached');
+    showToast('Custom bullet limit reached (50). Delete one to save this bullet.');
     return;
   }
 
   // Med 3: reject duplicate names (case-insensitive)
   const recNameLc = rec.name.toLowerCase();
   if (customRecords.some(r => r.name.toLowerCase() === recNameLc)) {
-    showToast('A custom bullet with that name already exists');
+    showToast('You already have a custom bullet named "' + rec.name + '". Rename or delete it, then save again.');
     return;
   }
 
@@ -1728,7 +1734,7 @@ export function saveSharedBullet(id) {
   bullets        = _rebuildBullets();
   _syncBulletIndex(bullets);
   renderBulletList();
-  showToast('Custom bullet saved');
+  showToast('Saved "' + rec.name + '" to your custom bullets');
 
   // Move focus to the saved card
   const card = document.getElementById('card-' + id);

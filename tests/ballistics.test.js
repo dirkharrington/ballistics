@@ -2719,6 +2719,67 @@ describe('copyLink', () => {
     expect(toastEl.textContent).toContain("Couldn't copy");
     delete navigator.clipboard;
   });
+
+  test('§6.3: toast includes singular omitted count when 1 drag-table bullet is selected (omitted=1)', async () => {
+    // A drag-table bullet is excluded from cb= encoding, so it counts as omitted.
+    // Use a valid hex id so loadCustomBullets accepts the record.
+    const dragRec = makeCustomRecord({
+      id: 'usr-dda00000dda00001',
+      name: 'Drag Table Omitted',
+      customDragTable: [
+        { mach: 0.0, cd: 0.5 },
+        { mach: 1.0, cd: 0.4 },
+        { mach: 2.0, cd: 0.35 },
+      ],
+    });
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([dragRec]));
+    mod.init();
+    mod._setSelectedIds(new Set([dragRec.id]));
+    const toastEl = document.getElementById('toast');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText }, configurable: true, writable: true
+    });
+    await mod.copyLink();
+    expect(toastEl.textContent).toContain("couldn't be included");
+    expect(toastEl.textContent).toMatch(/1 custom bullet[^s]/);
+    delete navigator.clipboard;
+    history.replaceState(null, '', '/');
+  });
+
+  test('§6.3: toast uses plural "bullets" when omitted > 1', async () => {
+    // Two drag-table bullets selected → both omitted from cb= → plural wording
+    const dragRec1 = makeCustomRecord({
+      id: 'usr-dda00000dda00001',
+      name: 'Drag Table One',
+      customDragTable: [
+        { mach: 0.0, cd: 0.5 },
+        { mach: 1.0, cd: 0.4 },
+        { mach: 2.0, cd: 0.35 },
+      ],
+    });
+    const dragRec2 = makeCustomRecord({
+      id: 'usr-dda00000dda00002',
+      name: 'Drag Table Two',
+      customDragTable: [
+        { mach: 0.0, cd: 0.6 },
+        { mach: 1.0, cd: 0.5 },
+        { mach: 2.0, cd: 0.45 },
+      ],
+    });
+    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([dragRec1, dragRec2]));
+    mod.init();
+    mod._setSelectedIds(new Set([dragRec1.id, dragRec2.id]));
+    const toastEl = document.getElementById('toast');
+    const writeText = jest.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText }, configurable: true, writable: true
+    });
+    await mod.copyLink();
+    expect(toastEl.textContent).toMatch(/2 custom bullets couldn't be included/);
+    delete navigator.clipboard;
+    history.replaceState(null, '', '/');
+  });
 });
 
 describe('init() with URL params (FE-1)', () => {
@@ -5563,11 +5624,11 @@ describe('S25-10: saveSharedBullet', () => {
     expect(mod._getState().customRecords).toHaveLength(0);
   });
 
-  test('shows toast "Custom bullet saved" on success', () => {
+  test('shows toast with bullet name on success (§6.2 wording)', () => {
     const rec = makeSharedRecord();
     mod._setSharedRecords([rec]);
     mod.saveSharedBullet(rec.id);
-    expect(document.getElementById('toast').textContent).toBe('Custom bullet saved');
+    expect(document.getElementById('toast').textContent).toBe('Saved "Shared Load" to your custom bullets');
   });
 
   test('shows toast on storage failure and does not update state', () => {
@@ -5719,7 +5780,7 @@ describe('S25-10 fix: Med 3 — saveSharedBullet 50-bullet cap', () => {
     const rec = makeSharedRecord();
     mod._setSharedRecords([rec]);
     mod.saveSharedBullet(rec.id);
-    expect(document.getElementById('toast').textContent).toBe('Cannot save: custom bullet limit reached');
+    expect(document.getElementById('toast').textContent).toBe('Custom bullet limit reached (50). Delete one to save this bullet.');
     // sharedRecords unchanged
     expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
   });
@@ -5734,7 +5795,7 @@ describe('S25-10 fix: Med 3 — saveSharedBullet duplicate-name guard', () => {
     const rec = makeSharedRecord({ name: 'shared load' });
     mod._setSharedRecords([rec]);
     mod.saveSharedBullet(rec.id);
-    expect(document.getElementById('toast').textContent).toBe('A custom bullet with that name already exists');
+    expect(document.getElementById('toast').textContent).toBe('You already have a custom bullet named "shared load". Rename or delete it, then save again.');
     expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
   });
 });
