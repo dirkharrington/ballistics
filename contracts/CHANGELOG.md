@@ -3,6 +3,17 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-11-30: S25-12 range card and S25-13 drag curve preview
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `s25-12-range-card.md` | 1.0.0 | New.<br>**New module:** `app/range-card.js` (the decision was a new module, not a `table.js` export), re-exported from `tools.js` with one line so it stays in the lazy tools chunk. Exports `RANGE_CARD_PRINT_CLASS`, `rangeCardHeaders`, `buildRangeCardRows`, `formatRangeCardConditions`, `initRangeCard`, `renderRangeCard(results, req, unitSystem)`.<br>**Data:** reads unpacked `TrajectoryPoint` objects, never the packed `Float64Array`. The slot layout [0]–[4] was confirmed, but only the worker side sees it. Rows are capped at `maxRange + 0.5 m`.<br>**Columns:** Range, Drop, `MOA↑` (elevation correction), Wind, Wind MOA, Vel, Energy, plus a conditions line.<br>**Print:** a separate `@media print` block scoped to `html.print-range-card`, set by the button and kept in sync on `beforeprint`/`afterprint` (stale classes self-heal). The existing DOPE print block is unchanged.<br>**Markup:** `#rangeCard` is the last, full-width child of `.tools-grid`.<br>**`ballistics.js`:** three call sites after the DOPE lines. | Internal: **no** (additive). Wire: **none** |
+| `s25-13-drag-preview.md` | 1.0.0 | New.<br>**New modules:** `app/drag-tables.js` (`REFERENCE_DRAG_MODELS`, `referenceCdCurve(model)`) returns frozen copies of `virtual:physics-tables` `G1/G5/G7_CD_TABLE`. This was chosen over an `engine.ts` accessor: the engine's compiled `Float64Array` tables are fps-keyed and private. `app/drag-preview.js` is lazy-loaded by `ballistics.js` and reuses `charts.js` `_loadChart()` (no `charts.js` edits). It exports `isUnusualCd`, `previewXMax`, `buildDragPreviewConfig`, `showDragPreview`, `hideDragPreview`.<br>**Lifecycle:** a single `Chart` instance, updated in place, destroyed on hide, with a `_seq` guard against load races. The single hook is `_syncCbDragPreview()`, called at the end of `_syncCbDragCsvUI`, which covers CSV parse, Clear, Add, Edit, Save and Cancel.<br>**UI:** `#cbDragPreview` sits inside the custom bullet form, with a G1/G5/G7 radio toggle and a visible list of unusual points (Cd < 0.1 or > 1.5) alongside the tooltip. | Internal: **no** (additive). Wire: **none** |
+
+User-visible: Tools gains a printable step-interval range card. The custom bullet form shows a Cd-vs-Mach preview with a reference overlay whenever a drag table is loaded or edited. Existing DOPE printing is unchanged.
+
+---
+
 ## 2026-11-29: S25-14 first-round hit probability (FRHP) card
 
 | Contract | Version | Change | Breaking |
