@@ -6,7 +6,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ### Added
 
-- Drag curve preview for custom bullets: after a drag CSV is parsed, or when editing a bullet with a saved drag table, the form charts Cd against Mach with a switchable G1/G5/G7 reference curve. Points with Cd below 0.1 or above 1.5 are drawn as red triangles, with a tooltip and a text list; they do not block saving. (S25-13)
+- Drag curve preview for custom bullets: after a drag CSV is parsed, or when editing a bullet with a saved drag table, the form charts Cd against Mach with a switchable G1/G5/G7 reference curve. Points with Cd below 0.1 or above 1.5 are drawn as red triangles, with a tooltip and a text list; they do not block saving. (S25-13, PR #248)
 - First-round hit probability card (Tools tab): enter target diameter and 1σ dispersion (MOA) to see hit probability by range and the 95% and 50% crossover ranges, with a 95% crossover comparison when several bullets are selected. Assumes circular Gaussian dispersion and excludes wind and ranging error. (S25-14, PR #233)
 - Multi-bullet sweep comparison: a sweep now covers every selected bullet, with each bullet drawn in its own color, a line style per sweep step, and charts that update as results arrive. (S25-7, PR #234)
 - Custom bullets in share URLs: up to 3 selected custom bullets are encoded as `cb=` parameters (512 characters each, 2048 for the whole URL; bullets with a custom drag table are excluded). Recipients see them marked "Shared" and nothing is stored until they click Save. (S25-10, PR #232)
