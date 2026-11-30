@@ -3137,7 +3137,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have] ✅ Done
+### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have] ✅ Done (PR #244)
 
 **As a** long-range shooter whose field wind speed differs from my modeled wind speed, **I want** the DOPE card to show a "hold per 10 mph" (or per 10 kph) column, **so that** I can quickly scale my windage correction to any observed wind speed without mental arithmetic.
 
