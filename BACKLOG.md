@@ -3165,7 +3165,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-8 — Terminal / effective range calculator · Full · Size M [Should Have]
+### S25-8 — Terminal / effective range calculator · Full · Size M [Should Have] ✅ Done
 
 **As a** hunter, **I want** to see the exact range at which my load drops below the minimum ethical kinetic energy for my target game, **so that** I can make an ethical shot-distance decision from real physics rather than a rule-of-thumb chart.
 

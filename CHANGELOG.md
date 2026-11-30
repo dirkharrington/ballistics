@@ -6,6 +6,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ### Added
 
+- Effective Range card (Tools tab): shows the range at which each selected load drops below a minimum kinetic energy (100–5000 ft-lbf, default 1500, with Small Game, Deer, Elk and Large Bear presets). The threshold is entered in ft-lbf in both unit modes (metric also shows it in J); range and energy follow the unit toggle and are rounded down. (S25-8)
 - First-round hit probability card (Tools tab): enter target diameter and 1σ dispersion (MOA) to see hit probability by range and the 95% and 50% crossover ranges, with a 95% crossover comparison when several bullets are selected. Assumes circular Gaussian dispersion and excludes wind and ranging error. (S25-14, PR #233)
 - Multi-bullet sweep comparison: a sweep now covers every selected bullet, with each bullet drawn in its own color, a line style per sweep step, and charts that update as results arrive. (S25-7, PR #234)
 - Custom bullets in share URLs: up to 3 selected custom bullets are encoded as `cb=` parameters (512 characters each, 2048 for the whole URL; bullets with a custom drag table are excluded). Recipients see them marked "Shared" and nothing is stored until they click Save. (S25-10, PR #232)

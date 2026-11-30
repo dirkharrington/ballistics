@@ -1587,6 +1587,7 @@ tr:hover td { background: var(--bg3); }
 }
 
 .effrange-table td:first-child { overflow-wrap: anywhere; }
+.effrange-table td:last-child { white-space: nowrap; }
 
 .form-actions {
   display: flex;
