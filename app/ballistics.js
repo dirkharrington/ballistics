@@ -745,6 +745,16 @@ async function runSimulation() {
   }
 }
 
+// ── Blob download helper (mirrors io.js _downloadBlob without introducing an eager io.js import) ──
+function _downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a   = document.createElement('a');
+  a.href     = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 // ── Export & import delegation (lazy-loaded via app/io.js, PERF-28) ───────────
 function exportTrajectoryCSV() {
   return _withIo(io => io.exportTrajectoryCSV(lastResults, unitSystem));
@@ -1404,14 +1414,7 @@ function init() {
       return;
     }
     const blob = new Blob([JSON.stringify(profiles)], { type: 'application/json' });
-    const url  = URL.createObjectURL(blob);
-    const a    = document.createElement('a');
-    a.href     = url;
-    a.download = `ballistics-profiles-${new Date().toISOString().slice(0, 10)}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    _downloadBlob(blob, `ballistics-profiles-${new Date().toISOString().slice(0, 10)}.json`);
   }, { signal });
   document.getElementById('importProfilesBtn')?.addEventListener('click', () => {
     document.getElementById('importProfilesInput')?.click();
@@ -1419,7 +1422,13 @@ function init() {
   document.getElementById('importProfilesInput')?.addEventListener('change', e => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.size > 256 * 1024) {
+      showToast('File too large (max 256 KB).');
+      e.target.value = '';
+      return;
+    }
     const reader = new FileReader();
+    reader.onerror = () => showToast('Failed to read file');
     reader.onload = ev => {
       let parsed;
       try {
@@ -1434,11 +1443,17 @@ function init() {
       }
       const M          = parsed.length;
       const candidates = parsed.filter(item => isValidProfile(item));
+      const existingNames = new Set(loadProfiles().map(p => p.name.toLowerCase()));
       let successes = 0;
       let skipped   = 0;
       for (const candidate of candidates) {
-        /* istanbul ignore next -- isValidProfile guarantees candidate.params exists */
-        const res = saveProfile(candidate.name, candidate.params ?? candidate);
+        if (existingNames.has(candidate.name.toLowerCase())) {
+          if (!window.confirm(`Replace existing profile "${candidate.name}"?`)) {
+            skipped++;
+            continue;
+          }
+        }
+        const res = saveProfile(candidate.name, candidate.params);
         if (res.ok) {
           successes++;
         } else {
