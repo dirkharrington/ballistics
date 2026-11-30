@@ -7,7 +7,7 @@ import {
   _loadChart, _warmChart, _chartAnimation, _lineTension, buildChartConfig,
   resetCrosshairState, _resetReadoutCache, destroyCharts,
   _observeChartCanvases, _attachTouchForwarder, _getChartState,
-  _setChartEntry, _getChartMeta, CHART_LOAD_ERROR_MSG,
+  _setChartEntry, _getChartMeta, CHART_LOAD_ERROR_MSG, colorFor,
 } from './charts.js';
 
 // Five-step sweep color ramp (independent of bullet catalog colors)
@@ -21,20 +21,83 @@ export const SWEEP_RANGES = {
   temperature: [0, 10, 20, 30, 40],
 };
 
-/** Build the 5 simulation requests for a parameter sweep on a single bullet. */
-export function buildSweepRequests(baseReq, sweepParam, bulletId) {
+/** Per-step line dash for multi-bullet mode (index = sweepStepIndex). Step 0 is solid. */
+export const SWEEP_STEP_DASHES = [[], [10, 4], [4, 4], [2, 3], [10, 3, 2, 3]];
+
+/**
+ * Build the simulation requests for a parameter sweep.
+ * Accepts a single bullet ID string (legacy) or an array of IDs (multi-bullet).
+ * Returns requests in bullet-major order: all steps for ids[0], then all for ids[1], etc.
+ */
+export function buildSweepRequests(baseReq, sweepParam, bulletIdOrIds) {
   const values = SWEEP_RANGES[sweepParam] ?? SWEEP_RANGES.wind;
-  return values.map(v => {
-    const r = { ...baseReq, bulletIds: [bulletId] };
-    if (sweepParam === 'wind')        r.windSpeedKph   = v;
-    if (sweepParam === 'altitude')    r.altitudeMeters = v;
-    if (sweepParam === 'temperature') r.temperatureC   = v;
-    return r;
-  });
+  const ids = typeof bulletIdOrIds === 'string' ? [bulletIdOrIds] : bulletIdOrIds;
+  if (!ids || ids.length === 0) return [];
+  return ids.flatMap(id =>
+    values.map(v => {
+      const r = { ...baseReq, bulletIds: [id] };
+      if (sweepParam === 'wind')        r.windSpeedKph   = v;
+      if (sweepParam === 'altitude')    r.altitudeMeters = v;
+      if (sweepParam === 'temperature') r.temperatureC   = v;
+      return r;
+    }),
+  );
+}
+
+/**
+ * Pure: build legend items for multi mode from datasets + hidden state.
+ * Returns bullet items (one per distinct bulletId) followed by step items (one per distinct step).
+ */
+export function buildSweepLegendItems(datasets, hidden, { stepSwatchColor = '#c8dde8' } = {}) {
+  const bulletItems = [];
+  const stepItems = [];
+  const seenBullets = new Set();
+  const seenSteps = new Set();
+
+  for (const ds of datasets) {
+    if (ds.bulletId !== undefined && !seenBullets.has(ds.bulletId)) {
+      seenBullets.add(ds.bulletId);
+      bulletItems.push({
+        text:        ds.bulletName,
+        fillStyle:   ds.borderColor,
+        strokeStyle: ds.borderColor,
+        lineWidth:   2,
+        lineDash:    [],
+        pointStyle:  'circle',
+        hidden:      hidden.bullets.has(ds.bulletId),
+        sweepLegend: { kind: 'bullet', bulletId: ds.bulletId },
+      });
+    }
+    if (ds.sweepStepIndex !== undefined && !seenSteps.has(ds.sweepStepIndex)) {
+      seenSteps.add(ds.sweepStepIndex);
+      stepItems.push({
+        text:        ds.sweepStepLabel,
+        fillStyle:   'transparent',
+        strokeStyle: stepSwatchColor,
+        lineWidth:   2,
+        lineDash:    SWEEP_STEP_DASHES[ds.sweepStepIndex % SWEEP_STEP_DASHES.length],
+        pointStyle:  'line',
+        hidden:      hidden.steps.has(ds.sweepStepIndex),
+        sweepLegend: { kind: 'step', stepIndex: ds.sweepStepIndex },
+      });
+    }
+  }
+
+  return [...bulletItems, ...stepItems];
+}
+
+/** Pure: set ds.hidden on every dataset from hidden state; returns datasets. */
+export function applySweepVisibility(datasets, hidden) {
+  for (const ds of datasets) {
+    if (ds.bulletId !== undefined) {
+      ds.hidden = hidden.bullets.has(ds.bulletId) || hidden.steps.has(ds.sweepStepIndex);
+    }
+  }
+  return datasets;
 }
 
 /** Render the 3 parameter sweep comparison charts (reusing instances in place). */
-export async function renderSweepCharts(sweepResultsList, sweepParam, { onExportPNG, unitSystem = 'metric' } = {}) {
+export async function renderSweepCharts(sweepResultsList, sweepParam, { onExportPNG, unitSystem = 'metric', signal } = {}) {
   const sys         = normalizeUnitSystem(unitSystem);
   const rUnit       = unitLabel('range', sys);
   const dUnit       = unitLabel('drop', sys);
@@ -49,7 +112,17 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
     temperature: unitLabel('temp', sys),
   };
   const unit        = labels[sweepParam] ?? '';
-  const subtitle    = `${sweepParam} sweep (${dispValues.join(', ')} ${unit})`;
+
+  // Determine render mode from result tags
+  const mode = sweepResultsList.some(r => (r.sweepBulletCount ?? 1) >= 2) ? 'multi' : 'single';
+  const stepIndexOf = (r, i) => r.sweepStepIndex ?? i;
+
+  // Subtitle
+  let subtitle = `${sweepParam} sweep (${dispValues.join(', ')} ${unit})`;
+  if (mode === 'multi') {
+    const N = Math.max(...sweepResultsList.map(r => r.sweepBulletCount ?? 1));
+    subtitle += ` · ${N} rounds`;
+  }
 
   document.getElementById('emptyState').style.display = 'none';
   const rc = document.getElementById('resultsContainer');
@@ -70,33 +143,75 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
     ({ Chart: ChartCtor } = await _loadChart());
   } catch (_) {
     _setSimulationError(CHART_LOAD_ERROR_MSG);
-    return;
+    return false;
   }
 
-  const buildSweepDatasets = def => sweepResultsList.map((r, i) => ({
-    label:            `${dispValues[i]} ${unit}`,
-    data:             r.points.map(p => ({
-      x: toDisplay('range', p.rangeMeters, sys),
-      y: toDisplay(def.unitKind, p[def.key], sys),
-    })),
-    borderColor:      SWEEP_COLORS[i % SWEEP_COLORS.length],
-    backgroundColor:  'transparent',
-    borderWidth:      2,
-    pointRadius:      0,
-    pointHoverRadius: 4,
-    tension:          _lineTension(r.points),
-  }));
+  if (signal?.aborted) return false;
+
+  const buildSweepDatasets = (def, sweepHidden) => {
+    if (mode === 'single') {
+      return sweepResultsList.map((r, i) => {
+        const s = stepIndexOf(r, i);
+        return {
+          label:            `${dispValues[s]} ${unit}`,
+          data:             r.points.map(p => ({
+            x: toDisplay('range', p.rangeMeters, sys),
+            y: toDisplay(def.unitKind, p[def.key], sys),
+          })),
+          borderColor:      SWEEP_COLORS[s % SWEEP_COLORS.length],
+          backgroundColor:  'transparent',
+          borderWidth:      2,
+          pointRadius:      0,
+          pointHoverRadius: 4,
+          tension:          _lineTension(r.points),
+        };
+      });
+    }
+
+    // Multi mode — sweepHidden is always a live Set pair in this path
+    const h = sweepHidden;
+    return sweepResultsList.map((r, i) => {
+      const s         = stepIndexOf(r, i);
+      const bulletId  = r.bullet.id;
+      const bulletName = r.bullet.name;
+      return {
+        label:            `${bulletName} · ${dispValues[s]} ${unit}`,
+        bulletId,
+        bulletName,
+        sweepStepIndex:   s,
+        sweepStepLabel:   `${dispValues[s]} ${unit}`,
+        data:             r.points.map(p => ({
+          x: toDisplay('range', p.rangeMeters, sys),
+          y: toDisplay(def.unitKind, p[def.key], sys),
+        })),
+        borderColor:      colorFor(r.bullet),
+        borderDash:       SWEEP_STEP_DASHES[s % SWEEP_STEP_DASHES.length],
+        backgroundColor:  'transparent',
+        borderWidth:      2,
+        pointRadius:      0,
+        pointHoverRadius: 4,
+        tension:          _lineTension(r.points),
+        hidden:           h.bullets.has(bulletId) || h.steps.has(s),
+      };
+    });
+  };
 
   const { charts } = _getChartState();
-  const canReuse = SWEEP_CHART_IDS.every(id => charts[id] && _getChartMeta(id) && document.getElementById(id));
+  const canReuse = SWEEP_CHART_IDS.every(id =>
+    charts[id] && document.getElementById(id) &&
+    _getChartMeta(id).sweepMode === mode,
+  );
 
   if (canReuse) {
     sweepDefs.forEach(def => {
       const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
       /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
       if (subEl) subEl.textContent = subtitle;
-      const datasets = buildSweepDatasets(def);
       const meta = _getChartMeta(def.id);
+      const datasets = buildSweepDatasets(def, mode === 'multi' ? meta.sweepHidden : null);
+      if (mode === 'multi') {
+        applySweepVisibility(datasets, meta.sweepHidden);
+      }
       meta.results = sweepResultsList;
       meta.unitSystem = sys;
       const anim = _chartAnimation(datasets);
@@ -106,7 +221,7 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
       charts[def.id].options.animation = anim;
       charts[def.id].update(anim ? undefined : 'none');
     });
-    return;
+    return true;
   }
 
   cc.innerHTML = '';
@@ -130,18 +245,35 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
     panel.querySelector('.export-btn')
       ?.addEventListener('click', () => onExportPNG?.(def.id));
 
-    const datasets = buildSweepDatasets(def);
-    const meta = { results: sweepResultsList, unitSystem: sys };
+    const sweepHidden = { bullets: new Set(), steps: new Set() };
+    const datasets = buildSweepDatasets(def, sweepHidden);
+    const meta = { results: sweepResultsList, unitSystem: sys, sweepMode: mode };
+    if (mode === 'multi') meta.sweepHidden = sweepHidden;
     const canvas = document.getElementById(def.id);
-    const chart = new ChartCtor(canvas.getContext('2d'), buildChartConfig(def, datasets, sweepResultsList, { unitSystem: sys }));
+    const cfg = buildChartConfig(def, datasets, sweepResultsList, { unitSystem: sys });
+    if (mode === 'multi') {
+      cfg.options.plugins.legend.labels.generateLabels =
+        chart => buildSweepLegendItems(chart.data.datasets, _getChartMeta(def.id).sweepHidden);
+      cfg.options.plugins.legend.onClick = (_e, item, legend) => {
+        const h = _getChartMeta(def.id).sweepHidden;
+        const { kind, bulletId, stepIndex } = item.sweepLegend;
+        const set = kind === 'bullet' ? h.bullets : h.steps;
+        const key = kind === 'bullet' ? bulletId : stepIndex;
+        set.has(key) ? set.delete(key) : set.add(key);
+        applySweepVisibility(legend.chart.data.datasets, h);
+        legend.chart.update();
+      };
+    }
+    const chart = new ChartCtor(canvas.getContext('2d'), cfg);
     _setChartEntry(def.id, chart, meta);
     _attachTouchForwarder(canvas);
   });
 
   _observeChartCanvases(SWEEP_CHART_IDS);
+  return true;
 }
 
-/** Run a 5-step parameter sweep on the first selected bullet and render sweep charts. */
+/** Run a parameter sweep on the selected bullets and render sweep charts. */
 export async function runSweep({
   selectedIds,
   lastReq = null,
@@ -154,13 +286,14 @@ export async function runSweep({
   if (!selectedIds || selectedIds.size === 0) return;
   _setSimulationError(null);
   const sys        = normalizeUnitSystem(unitSystem);
-  const bulletId   = [...selectedIds][0];
   const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
   const btn        = document.getElementById('sweepBtn');
   if (btn) btn.querySelector('span').textContent = '⏳ SWEEPING...';
 
+  const ids = [...selectedIds];
+
   const base = lastReq ?? {
-    bulletIds:            [bulletId],
+    bulletIds:            ids,
     zeroRangeMeters:      readMetricInputValue(document.getElementById('zeroRange'), 'range', sys),
     maxRangeMeters:       readMetricInputValue(document.getElementById('maxRange'), 'range', sys),
     stepMeters:           readMetricInputValue(document.getElementById('step'), 'step', sys),
@@ -174,37 +307,112 @@ export async function runSweep({
     mvSensMps:            readMetricInputValue(document.getElementById('mvSens'), 'mvSens', sys, 0),
   };
 
-  const requests = buildSweepRequests(base, sweepParam, bulletId);
-  const bullet   = getBulletById?.(bulletId);
+  // Resolve bullets (filter out missing/null)
+  const bullets = ids.map(id => [id, getBulletById?.(id)]).filter(([, b]) => b);
 
-  if (!bullet) {
+  if (bullets.length === 0) {
     if (btn) btn.querySelector('span').textContent = 'SWEEP';
     return;
   }
+
+  if (bullets.length === 1) {
+    // Legacy single path — G6: byte-for-byte equivalent
+    const [[bulletId, bullet]] = bullets;
+    const requests = buildSweepRequests(base, sweepParam, bulletId);
+
+    _warmChart();
+    const signal = nextSignal ? nextSignal() : undefined;
+    let results;
+    try {
+      results = await Promise.all(
+        requests.map(r => simulateAsync(
+          applyMvSensitivity(bullet, r.mvSensMps, r.temperatureC),
+          r,
+          signal ? { signal } : undefined,
+        )),
+      );
+    } catch (err) {
+      if (err?.name === 'AbortError') return;
+      if (btn) btn.querySelector('span').textContent = 'SWEEP';
+      /* istanbul ignore else -- simulate only throws TrajectoryInputError */
+      if (err instanceof TrajectoryInputError) console.warn('[sweep]', err.message);
+      return;
+    }
+    if (signal?.aborted) return;
+
+    onSweepStateChange?.(true, results);
+    await renderSweepCharts(results, sweepParam, { onExportPNG, unitSystem: sys });
+
+    if (btn) btn.querySelector('span').textContent = 'SWEEP';
+    const clearBtn = document.getElementById('clearSweepBtn');
+    if (clearBtn) clearBtn.style.display = 'block';
+    return;
+  }
+
+  // Multi path — 2 or more bullets
+  const bulletCount = bullets.length;
+  const requests = buildSweepRequests(base, sweepParam, bullets.map(([id]) => id));
+  const S = SWEEP_RANGES[sweepParam]?.length ?? 5;
 
   _warmChart();
   const signal = nextSignal ? nextSignal() : undefined;
-  let results;
-  try {
-    results = await Promise.all(
-      requests.map(r => simulateAsync(
-        applyMvSensitivity(bullet, r.mvSensMps, r.temperatureC),
-        r,
-        signal ? { signal } : undefined,
-      )),
+  const slots = new Array(requests.length).fill(null);
+  let sawAbortError = false;
+  const aborted = () => signal?.aborted || sawAbortError;
+
+  let rendering = null, dirty = false, renderFailed = false;
+
+  const drain = async () => {
+    while (dirty && !aborted()) {
+      dirty = false;
+      const snap = slots.filter(Boolean);
+      const ok = await renderSweepCharts(snap, sweepParam, { onExportPNG, unitSystem: sys, signal });
+      if (ok === false) { renderFailed = true; break; }
+    }
+    rendering = null;
+  };
+
+  const scheduleRender = () => {
+    dirty = true;
+    if (!rendering && !renderFailed) rendering = drain();
+    return rendering;
+  };
+
+  const tasks = requests.map((r, k) => {
+    const [, bullet] = bullets[Math.floor(k / S)];
+    return simulateAsync(
+      applyMvSensitivity(bullet, r.mvSensMps, r.temperatureC),
+      r,
+      signal ? { signal } : undefined,
+    ).then(
+      result => {
+        if (aborted()) return;
+        slots[k] = { ...result, sweepStepIndex: k % S, sweepBulletCount: bulletCount };
+        scheduleRender();
+      },
+      err => {
+        if (err?.name === 'AbortError') {
+          sawAbortError = true;
+        } else if (err instanceof TrajectoryInputError) {
+          console.warn('[sweep]', err.message);
+        }
+        /* istanbul ignore else -- non-TrajectoryInputError/non-AbortError leave slot null */
+      },
     );
-  } catch (err) {
-    if (err?.name === 'AbortError') return;
+  });
+
+  await Promise.allSettled(tasks);
+  await rendering;
+
+  if (aborted()) return;
+
+  const final = slots.filter(Boolean);
+  if (final.length === 0) {
     if (btn) btn.querySelector('span').textContent = 'SWEEP';
-    /* istanbul ignore else -- simulate only throws TrajectoryInputError */
-    if (err instanceof TrajectoryInputError) console.warn('[sweep]', err.message);
     return;
   }
-  if (signal?.aborted) return;
 
-  onSweepStateChange?.(true, results);
-  await renderSweepCharts(results, sweepParam, { onExportPNG, unitSystem: sys });
-
+  onSweepStateChange?.(true, final);
   if (btn) btn.querySelector('span').textContent = 'SWEEP';
   const clearBtn = document.getElementById('clearSweepBtn');
   if (clearBtn) clearBtn.style.display = 'block';
