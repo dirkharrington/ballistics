@@ -1,10 +1,17 @@
 'use strict';
 
+const { readFileSync } = require('fs');
+const { resolve } = require('path');
+const yaml = require('js-yaml');
+const { projectBulletCatalog } = require('../catalog-projection.cjs');
 const {
   J_PER_FTLB,
   EFFECTIVE_RANGE_THRESHOLD_BOUNDS,
   GAME_PRESETS,
+  FINE_STEP_M,
+  ENGINE_ROUNDING,
   isValidThreshold,
+  fineRequest,
   findEffectiveRange,
   floorDisplayRange,
   floorDisplayEnergy,
@@ -17,6 +24,9 @@ const J = ftLb => ftLb * J_PER_FTLB;
 /** Points from [rangeMeters, energy in ft-lbf] pairs. */
 const pts = (...pairs) => pairs.map(([rangeMeters, ftLb]) => ({ rangeMeters, energyJoules: J(ftLb) }));
 
+/** `findEffectiveRange` with a max range and, optionally, engine rounding. */
+const find = (points, ftLb, maxRangeM, rounding) => findEffectiveRange(points, ftLb, { maxRangeM, rounding });
+
 const NO_DATA = { status: 'nodata' };
 
 describe('constants', () => {
@@ -27,6 +37,11 @@ describe('constants', () => {
   test('presets and bounds match the story', () => {
     expect(GAME_PRESETS).toEqual({ small: 500, deer: 1500, elk: 2500, bear: 3000 });
     expect(EFFECTIVE_RANGE_THRESHOLD_BOUNDS).toEqual({ min: 100, max: 5000 });
+  });
+
+  test('engine rounding is half of the 0.1 precision', () => {
+    expect(ENGINE_ROUNDING).toEqual({ rangeM: 0.05, energyJ: 0.05 });
+    expect(FINE_STEP_M).toBe(0.25);
   });
 });
 
@@ -40,132 +55,153 @@ describe('isValidThreshold', () => {
   });
 });
 
+describe('fineRequest', () => {
+  const request = { zeroRangeMeters: 100, maxRangeMeters: 1000, stepMeters: 100, dragModel: 'G7' };
+
+  test('samples finely and runs just past max range, keeping every other input', () => {
+    expect(fineRequest(request)).toEqual({
+      zeroRangeMeters: 100, maxRangeMeters: 1002, stepMeters: 0.25, dragModel: 'G7',
+    });
+  });
+
+  test('does not change the original request', () => {
+    fineRequest(request);
+    expect(request.stepMeters).toBe(100);
+    expect(request.maxRangeMeters).toBe(1000);
+  });
+
+  test.each([4999, 5000])('never asks the engine for more than 5000 m (max range %p)', maxRangeMeters => {
+    expect(fineRequest({ ...request, maxRangeMeters }).maxRangeMeters).toBe(5000);
+  });
+});
+
 describe('findEffectiveRange: crossing', () => {
-  test('interpolates linearly between the bracketing points and compares in joules', () => {
-    const res = findEffectiveRange(pts([0, 3000], [100, 2000], [200, 1000]), 1500, 200);
-    expect(res.status).toBe('crossed');
-    expect(res.rangeM).toBeCloseTo(150, 9);
-    expect(res.energyJ).toBeCloseTo(J(1500), 9);
+  test('reports the last point at or above the threshold, never an interpolated range', () => {
+    expect(find(pts([0, 3000], [100, 2000], [200, 1000]), 1500, 200))
+      .toEqual({ status: 'crossed', rangeM: 100, energyJ: J(2000) });
   });
 
   test('reads the threshold as ft-lbf, not joules', () => {
     // 2000 J is below the 1500 ft-lbf (2033.73 J) threshold although the number 2000 exceeds 1500.
     const points = [{ rangeMeters: 0, energyJoules: 2000 }, { rangeMeters: 100, energyJoules: 1900 }];
-    expect(findEffectiveRange(points, 1500, 100).status).toBe('muzzle');
+    expect(find(points, 1500, 100).status).toBe('muzzle');
   });
 
-  test('energy exactly equal to the threshold is not below: crossing starts at that point', () => {
-    const res = findEffectiveRange(pts([0, 3000], [100, 1500], [200, 1000]), 1500, 200);
-    expect(res.status).toBe('crossed');
-    expect(res.rangeM).toBeCloseTo(100, 9);
+  test('energy exactly equal to the threshold is not below', () => {
+    expect(find(pts([0, 3000], [100, 1500], [200, 1000]), 1500, 200))
+      .toEqual({ status: 'crossed', rangeM: 100, energyJ: J(1500) });
   });
 
   test('exact equality at the final point is not below', () => {
-    expect(findEffectiveRange(pts([0, 3000], [100, 1500]), 1500, 100))
-      .toEqual({ status: 'beyond', rangeM: 100, energyJ: J(1500) });
+    expect(find(pts([0, 3000], [100, 1500]), 1500)).toEqual({ status: 'short', rangeM: 100, energyJ: J(1500) });
   });
 
   test('exact equality at the muzzle is not below', () => {
-    const res = findEffectiveRange(pts([0, 1500], [100, 1000]), 1500, 100);
-    expect(res.status).toBe('crossed');
-    expect(res.rangeM).toBe(0);
+    expect(find(pts([0, 1500], [100, 1000]), 1500, 100))
+      .toEqual({ status: 'crossed', rangeM: 0, energyJ: J(1500) });
   });
 
   test('bad data after the answer does not change it', () => {
     const points = [...pts([0, 3000], [100, 1000]), { rangeMeters: NaN, energyJoules: NaN }];
-    expect(findEffectiveRange(points, 1500, 500).status).toBe('crossed');
+    expect(find(points, 1500, 500).status).toBe('crossed');
+  });
+
+  test('works without options', () => {
+    expect(findEffectiveRange(pts([0, 3000], [100, 2000]), 1500).status).toBe('short');
   });
 });
 
 describe('findEffectiveRange: muzzle', () => {
   test('below the threshold at range 0', () => {
-    expect(findEffectiveRange(pts([0, 1000], [100, 800]), 1500, 100))
+    expect(find(pts([0, 1000], [100, 800]), 1500, 100))
       .toEqual({ status: 'muzzle', rangeM: 0, energyJ: J(1000) });
   });
 
   test('already below at a first point away from the muzzle is no data', () => {
-    expect(findEffectiveRange(pts([100, 1000], [200, 800]), 1500, 200)).toEqual(NO_DATA);
+    expect(find(pts([100, 1000], [200, 800]), 1500, 200)).toEqual(NO_DATA);
   });
 
   test('data starting away from the muzzle can still cross later', () => {
-    const res = findEffectiveRange(pts([100, 2000], [200, 1000]), 1500, 200);
-    expect(res.rangeM).toBeCloseTo(150, 9);
+    expect(find(pts([100, 2000], [200, 1000]), 1500, 200).rangeM).toBe(100);
   });
 });
 
 describe('findEffectiveRange: max range', () => {
-  // 30 m steps to a 1000 m max range end at 1020 m.
-  const overrun = last => pts([0, 3000], [990, 1600], [1020, last]);
-
-  test('a crossing past max range reads as beyond max range, with energy at max range', () => {
-    // Crossing at 990 + 30 * 100/150 = 1010 m.
-    const res = findEffectiveRange(overrun(1450), 1500, 1000);
-    expect(res.status).toBe('beyond');
-    expect(res.rangeM).toBe(1000);
-    expect(res.energyJ).toBeCloseTo(J(1550), 6);
+  test('a point at or past max range still above the threshold is beyond it', () => {
+    expect(find(pts([0, 3000], [990, 1700], [1020, 1600], [1050, 1000]), 1500, 1000))
+      .toEqual({ status: 'beyond', rangeM: 1000, energyJ: J(1600) });
   });
 
-  test('a crossing inside max range in the overrunning segment is still reported', () => {
-    // Crossing at 990 + 30 * 100/600 = 995 m.
-    const res = findEffectiveRange(overrun(1000), 1500, 1000);
-    expect(res.status).toBe('crossed');
-    expect(res.rangeM).toBeCloseTo(995, 9);
+  test('a crossing exactly at max range is beyond it: equality is not below', () => {
+    expect(find(pts([0, 3000], [500, 1500], [500.25, 1499]), 1500, 500))
+      .toEqual({ status: 'beyond', rangeM: 500, energyJ: J(1500) });
   });
 
-  test('never crossing, with points past max range, is capped at max range', () => {
-    const res = findEffectiveRange(overrun(1580), 1500, 1000);
-    expect(res.status).toBe('beyond');
-    expect(res.rangeM).toBe(1000);
-    expect(res.energyJ).toBeCloseTo(J(1600 - 20 / 3), 6);
+  test('a crossing between max range and the previous point is not claimed as beyond', () => {
+    expect(find(pts([0, 3000], [499.75, 1501], [500.25, 1499]), 1500, 500))
+      .toEqual({ status: 'crossed', rangeM: 499.75, energyJ: J(1501) });
   });
 
   test('stops reading at max range, so later bad data is ignored', () => {
-    const points = [...overrun(1580), { rangeMeters: 5, energyJoules: 0 }];
-    expect(findEffectiveRange(points, 1500, 1000).status).toBe('beyond');
+    const points = [...pts([0, 3000], [1000, 1600]), { rangeMeters: 5, energyJoules: 0 }];
+    expect(find(points, 1500, 1000).status).toBe('beyond');
   });
 
   test('data stopping short of max range reports the last point', () => {
-    expect(findEffectiveRange(pts([0, 3000], [800, 1800]), 1500, 1000))
-      .toEqual({ status: 'beyond', rangeM: 800, energyJ: J(1800) });
+    expect(find(pts([0, 3000], [800, 1800]), 1500, 1000))
+      .toEqual({ status: 'short', rangeM: 800, energyJ: J(1800) });
   });
 
-  test('a final point short only by the engine 0.1 m rounding counts as max range', () => {
-    expect(findEffectiveRange(pts([0, 3000], [548.6, 1800]), 1500, 548.64).rangeM).toBe(548.64);
+  test.each([undefined, null, NaN, Infinity, 0, -10, '500'])('unusable max range %p is ignored', maxRange => {
+    expect(find(pts([0, 3000], [800, 1800]), 1500, maxRange))
+      .toEqual({ status: 'short', rangeM: 800, energyJ: J(1800) });
+  });
+});
+
+describe('findEffectiveRange: engine rounding', () => {
+  const at = (rangeMeters, energyJoules) => ({ rangeMeters, energyJoules });
+  const muzzle = at(0, 3000);
+
+  test('lowers the reported range and energy by the rounding', () => {
+    const res = find([muzzle, at(100, 2500), at(200, 1000)], 1500, 500, ENGINE_ROUNDING);
+    expect(res.rangeM).toBeCloseTo(99.95, 9);
+    expect(res.energyJ).toBeCloseTo(2499.95, 9);
   });
 
-  test('a final point short by more than the rounding is not stretched to max range', () => {
-    expect(findEffectiveRange(pts([0, 3000], [548.5, 1800]), 1500, 548.64).rangeM).toBe(548.5);
+  test('an energy that rounding could have lifted over the threshold counts as below', () => {
+    const points = [muzzle, at(100, 2500), at(200, J(1500) + 0.04)];
+    expect(find(points, 1500, 500, ENGINE_ROUNDING).status).toBe('crossed');
+    expect(find(points, 1500, 500).status).toBe('short');
   });
 
-  test.each([undefined, null, NaN, Infinity, 0, -10, '500'])(
-    'unusable max range %p falls back to the last point', maxRange => {
-      expect(findEffectiveRange(pts([0, 3000], [800, 1800]), 1500, maxRange))
-        .toEqual({ status: 'beyond', rangeM: 800, energyJ: J(1800) });
-    },
-  );
-
-  test('unknown max range still finds a crossing', () => {
-    expect(findEffectiveRange(pts([0, 2000], [100, 1000]), 1500).status).toBe('crossed');
+  test('a point rounded to exactly max range does not prove anything beyond it', () => {
+    const res = find([muzzle, at(500, 2500), at(500.3, 1000)], 1500, 500, ENGINE_ROUNDING);
+    expect(res.status).toBe('crossed');
+    expect(res.rangeM).toBeCloseTo(499.95, 9);
   });
 
-  test('a single point exactly at max range and above threshold is beyond', () => {
-    expect(findEffectiveRange(pts([50, 2000]), 1500, 50))
-      .toEqual({ status: 'beyond', rangeM: 50, energyJ: J(2000) });
+  test('a point safely past max range does', () => {
+    expect(find([muzzle, at(500.1, 2500)], 1500, 500, ENGINE_ROUNDING))
+      .toEqual({ status: 'beyond', rangeM: 500, energyJ: 2500 - 0.05 });
   });
 
-  test('data starting past max range is no data', () => {
-    expect(findEffectiveRange(pts([600, 2000], [700, 1900]), 1500, 500)).toEqual(NO_DATA);
+  test('range never goes negative', () => {
+    expect(find([muzzle, at(1, 1000)], 1500, 500, ENGINE_ROUNDING).rangeM).toBe(0);
+  });
+
+  test('data stopping short is lowered too', () => {
+    expect(find([muzzle, at(400, 2500)], 1500, 500, ENGINE_ROUNDING).rangeM).toBeCloseTo(399.95, 9);
   });
 });
 
 describe('findEffectiveRange: unusable input', () => {
   test.each([[[]], [undefined], [null], ['points'], [{ length: 2 }]])('points %p is no data', points => {
-    expect(findEffectiveRange(points, 1500, 500)).toEqual(NO_DATA);
+    expect(find(points, 1500, 500)).toEqual(NO_DATA);
   });
 
   test.each([NaN, Infinity, -Infinity, 0, 99, 5001, undefined])(
     'threshold %p is no data, never beyond max range', threshold => {
-      expect(findEffectiveRange(pts([0, 6000], [100, 5900]), threshold, 100)).toEqual(NO_DATA);
+      expect(find(pts([0, 6000], [100, 5900]), threshold, 100)).toEqual(NO_DATA);
     },
   );
 
@@ -177,16 +213,16 @@ describe('findEffectiveRange: unusable input', () => {
     ['infinite energyJoules', { rangeMeters: 50, energyJoules: -Infinity }],
     ['negative range', { rangeMeters: -1, energyJoules: 3000 }],
   ])('%s before an answer is no data', (_label, bad) => {
-    // The point that follows would otherwise produce an answer.
+    // The points that follow would otherwise produce an answer.
     const points = [bad, ...pts([100, 3000], [200, 1000])];
-    expect(findEffectiveRange(points, 1500, 500)).toEqual(NO_DATA);
+    expect(find(points, 1500, 500)).toEqual(NO_DATA);
   });
 
   test.each([
     ['descending', pts([0, 3000], [200, 2500], [100, 1000])],
     ['repeated', pts([0, 3000], [100, 2500], [100, 1000])],
   ])('%s ranges before an answer are no data', (_label, points) => {
-    expect(findEffectiveRange(points, 1500, 500)).toEqual(NO_DATA);
+    expect(find(points, 1500, 500)).toEqual(NO_DATA);
   });
 });
 
@@ -224,38 +260,127 @@ describe('display rounding', () => {
   });
 });
 
-describe('against the physics engine', () => {
-  const bullet = {
-    id: 't', name: 'Test', muzzleVelocityMps: 807, ballisticCoefficient: 0.475,
-    bulletWeightGrams: 10.89, bulletDiameterMm: 7.82,
-  };
+describe('accuracy against the physics engine', () => {
+  const catalog = projectBulletCatalog(
+    yaml.load(readFileSync(resolve(__dirname, '../app/data/bullets.yaml'), 'utf-8')).app.bullets,
+  );
+  const MAX_M = 1500;
   const request = {
-    zeroRangeMeters: 100, maxRangeMeters: 1000, stepMeters: 30, windSpeedKph: 0,
+    zeroRangeMeters: 100, maxRangeMeters: MAX_M, windSpeedKph: 0,
     altitudeMeters: 0, temperatureC: 15, sightHeightMm: 40,
   };
+  const STEPS = [10, 25, 100];
+  const THRESHOLDS = [100, ...Object.values(GAME_PRESETS)];
+  const UNITS = ['metric', 'imperial'];
 
-  test('engine points run past max range and the result is capped at the request', () => {
-    const { points } = simulate(bullet, request);
-    expect(points[points.length - 1].rangeMeters).toBeGreaterThan(1000);
-    const res = findEffectiveRange(points, 100, request.maxRangeMeters);
-    expect(res.status).toBe('beyond');
-    expect(res.rangeM).toBe(1000);
+  /** What the card does: simulate at the user's step, then re-simulate that result finely. */
+  const cardTrajectory = (bullet, stepMeters, maxRangeMeters = MAX_M) => {
+    const coarse = simulate(bullet, { ...request, stepMeters, maxRangeMeters });
+    return simulate(coarse.bullet, fineRequest(coarse.request)).points;
+  };
+
+  /** Independent reference: 0.5 m steps. */
+  const referenceTrajectory = bullet =>
+    simulate(bullet, { ...request, stepMeters: 0.5, maxRangeMeters: MAX_M + 20 }).points;
+
+  /** Reference crossing in metres: 0 at the muzzle, Infinity when never below. */
+  const referenceCrossing = (points, ftLb) => {
+    const i = points.findIndex(p => p.energyJoules < J(ftLb));
+    if (i < 0) return Infinity;
+    if (i === 0) return 0;
+    const [a, b] = [points[i - 1], points[i]];
+    return a.rangeMeters
+      + (a.energyJoules - J(ftLb)) / (a.energyJoules - b.energyJoules) * (b.rangeMeters - a.rangeMeters);
+  };
+
+  /** Reference energy at a range, between the two reference points around it. */
+  const energyAt = (points, rangeM) => {
+    const i = points.findIndex(p => p.rangeMeters >= rangeM);
+    const [a, b] = [points[i - 1], points[i]];
+    return a.energyJoules
+      + (rangeM - a.rangeMeters) / (b.rangeMeters - a.rangeMeters) * (b.energyJoules - a.energyJoules);
+  };
+
+  const runs = catalog.map(bullet => ({
+    bullet,
+    reference: referenceTrajectory(bullet),
+    fineByStep: STEPS.map(step => cardTrajectory(bullet, step)),
+  }));
+
+  test('covers the whole catalog', () => {
+    expect(runs).toHaveLength(37);
   });
 
-  test('crossing lies between the two engine points that bracket the threshold', () => {
-    const { points } = simulate(bullet, request);
-    const res = findEffectiveRange(points, 1500, request.maxRangeMeters);
-    expect(res.status).toBe('crossed');
-    const after = points.findIndex(p => p.energyJoules < J(1500));
-    expect(res.rangeM).toBeGreaterThanOrEqual(points[after - 1].rangeMeters);
-    expect(res.rangeM).toBeLessThan(points[after].rangeMeters);
+  test('fine samples are always less than one yard apart, even at 5000 fps', () => {
+    const fastest = { ...catalog[0], muzzleVelocityMps: 5000 * 0.3048 };
+    const trajectories = [...runs.map(r => r.fineByStep[0]), cardTrajectory(fastest, 100)];
+    for (const points of trajectories) {
+      const widest = Math.max(...points.slice(1).map((p, i) => p.rangeMeters - points[i].rangeMeters));
+      expect(widest).toBeLessThan(0.9144);
+    }
+  });
+
+  test('range is never above the 0.5 m-step reference and within one display unit of it', () => {
+    const failures = [];
+    let crossings = 0;
+    for (const { bullet, reference, fineByStep } of runs) {
+      for (const ftLb of THRESHOLDS) {
+        const trueM = referenceCrossing(reference, ftLb);
+        STEPS.forEach((step, i) => {
+          const res = findEffectiveRange(fineByStep[i], ftLb, { maxRangeM: MAX_M, rounding: ENGINE_ROUNDING });
+          const label = `${bullet.id} ${ftLb} ft-lbf step ${step}: ${res.status} ${res.rangeM} vs ${trueM}`;
+          if (trueM === 0) {
+            if (res.status !== 'muzzle') failures.push(label);
+          } else if (trueM > MAX_M + 1) {
+            if (res.status !== 'beyond' || res.rangeM !== MAX_M) failures.push(label);
+          } else if (trueM < MAX_M - 1) {
+            crossings += 1;
+            if (res.status !== 'crossed' || res.energyJ < J(ftLb)) failures.push(label);
+            for (const unit of UNITS) {
+              const short = floorDisplayRange(trueM, unit) - floorDisplayRange(res.rangeM, unit);
+              if (short < 0 || short > 1) failures.push(`${label} (${unit} off by ${short})`);
+            }
+          }
+        });
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(crossings).toBeGreaterThan(200);
+  });
+
+  test('the "> max range" decision and its energy hold either side of the true crossing', () => {
+    const failures = [];
+    let decisions = 0;
+    for (const { bullet, reference } of runs) {
+      const trueM = referenceCrossing(reference, 1500);
+      if (!(trueM > 150 && trueM < MAX_M - 10)) continue;
+      for (const step of STEPS) {
+        for (const maxRange of [Math.floor(trueM) - 2, Math.ceil(trueM) + 2]) {
+          const res = findEffectiveRange(cardTrajectory(bullet, step, maxRange), 1500, {
+            maxRangeM: maxRange, rounding: ENGINE_ROUNDING,
+          });
+          const expected = maxRange < trueM ? 'beyond' : 'crossed';
+          const label = `${bullet.id} step ${step} max ${maxRange} true ${trueM}: ${res.status}`;
+          decisions += 1;
+          if (res.status !== expected || res.rangeM > trueM) failures.push(label);
+          if (res.status === 'beyond') {
+            // Energy shown is never above the energy at max range, and within a metre's loss of it.
+            const excess = res.energyJ - energyAt(reference, maxRange);
+            if (excess > 0.1 || excess < -8) failures.push(`${label} energy off by ${excess}`);
+          }
+        }
+      }
+    }
+    expect(failures).toEqual([]);
+    expect(decisions).toBeGreaterThan(100);
   });
 
   test('a yard-based max range reads back as the same number of yards', () => {
     for (const yards of [100, 300, 600, 700]) {
       const maxRangeMeters = Math.round(yards * 0.9144 * 100) / 100;
-      const { points } = simulate(bullet, { ...request, maxRangeMeters, stepMeters: 22.86 });
-      const res = findEffectiveRange(points, 100, maxRangeMeters);
+      const points = cardTrajectory(catalog[0], 22.86, maxRangeMeters);
+      const res = findEffectiveRange(points, 100, { maxRangeM: maxRangeMeters, rounding: ENGINE_ROUNDING });
+      expect(res.status).toBe('beyond');
       expect(floorDisplayRange(res.rangeM, 'imperial', true)).toBe(yards);
     }
   });

@@ -1573,6 +1573,9 @@ tr:hover td { background: var(--bg3); }
   min-height: 24px;
 }
 
+/* Safety note: --text keeps 4.5:1 on --panel in both themes (--text-dim does not). */
+#effRangeSafety { color: var(--text); }
+
 .effrange-table {
   width: 100%;
   border-collapse: collapse;

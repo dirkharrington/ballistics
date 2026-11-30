@@ -3,6 +3,11 @@
  * below a minimum for the target game. Pure math, no DOM access.
  *
  * The threshold is always entered in ft-lbf; comparisons are made in joules.
+ *
+ * No interpolation: kinetic energy falls along a convex curve, so a straight line
+ * between two points overstates the range. The answer is the last calculated point
+ * still at or above the threshold, which is accurate when the points are close
+ * together (see `fineRequest`) and can never overstate.
  */
 
 export const J_PER_FTLB = 1.35582;
@@ -13,8 +18,23 @@ export const EFFECTIVE_RANGE_THRESHOLD_BOUNDS = Object.freeze({ min: 100, max: 5
 /** Game presets, value = minimum kinetic energy in ft-lbf. */
 export const GAME_PRESETS = Object.freeze({ small: 500, deer: 1500, elk: 2500, bear: 3000 });
 
-/** The engine rounds `rangeMeters` to 0.1 m, so the final point may sit this far short of max range. */
-const RANGE_ROUNDING_M = 0.05;
+/**
+ * Sample spacing for the re-simulation. The engine samples at most once per
+ * integration step, so real spacing stays under one metre (and under one yard).
+ */
+export const FINE_STEP_M = 0.25;
+
+/** How far past max range the re-simulation runs, so a point at or beyond it always exists. */
+const OVERRUN_M = 2;
+
+/** Largest `maxRangeMeters` the engine accepts. */
+const ENGINE_MAX_RANGE_M = 5000;
+
+/** The engine rounds `rangeMeters` and `energyJoules` to 0.1, so each may be high by half of that. */
+export const ENGINE_ROUNDING = Object.freeze({ rangeM: 0.05, energyJ: 0.05 });
+
+/** Stored points are reported as they are. */
+const NO_ROUNDING = Object.freeze({ rangeM: 0, energyJ: 0 });
 
 /** Absorbs binary floating-point error before rounding down. */
 const FLOAT_SLACK = 1e-6;
@@ -34,51 +54,68 @@ export function isValidThreshold(thresholdFtLb) {
 }
 
 /**
- * Find where kinetic energy first drops below the threshold, interpolating linearly.
+ * The finely sampled version of a simulation request. The trajectory itself is
+ * unchanged: only the sample spacing and the stopping range differ.
+ * @param {object} request  the request a result was simulated with
+ * @returns {object}
+ */
+export function fineRequest(request) {
+  return {
+    ...request,
+    stepMeters:     FINE_STEP_M,
+    maxRangeMeters: Math.min(request.maxRangeMeters + OVERRUN_M, ENGINE_MAX_RANGE_M),
+  };
+}
+
+/** A point's range and energy, lowered by the most that rounding can have raised them. */
+function lowerBound(status, point, rounding) {
+  return {
+    status,
+    rangeM:  Math.max(0, point.rangeMeters - rounding.rangeM),
+    energyJ: point.energyJoules - rounding.energyJ,
+  };
+}
+
+/**
+ * Find the last point still at or above the threshold before energy first drops below it.
  * Energy exactly equal to the threshold is not "below".
  *
  * Statuses:
- * - `crossed`: drops below at `rangeM` (never past `maxRangeM`)
+ * - `crossed`: a later point is below; `rangeM` is the last point still at or above
  * - `muzzle`:  already below at range 0
- * - `beyond`:  still not below at `rangeM`, which is max range, or the last point when data stops short
+ * - `beyond`:  still at or above at max range; `rangeM` is max range
+ * - `short`:   the data end, still at or above, before max range (or max range is unknown)
  * - `nodata`:  invalid threshold, or empty / non-finite / out-of-order data before an answer
  *
  * @param {object[]} points          trajectory points with rangeMeters and energyJoules
  * @param {number}   thresholdFtLb   minimum kinetic energy in ft-lbf
- * @param {number}   [maxRangeM]     requested max range; unknown (imported results) when omitted
- * @returns {{ status: 'crossed'|'muzzle'|'beyond', rangeM: number, energyJ: number } | { status: 'nodata' }}
+ * @param {object}   [options]
+ * @param {number}   [options.maxRangeM]  requested max range; points may run past it
+ * @param {{rangeM:number, energyJ:number}} [options.rounding]  `ENGINE_ROUNDING` for engine output
+ * @returns {{ status: 'crossed'|'muzzle'|'beyond'|'short', rangeM: number, energyJ: number } | { status: 'nodata' }}
  */
-export function findEffectiveRange(points, thresholdFtLb, maxRangeM) {
+export function findEffectiveRange(points, thresholdFtLb, { maxRangeM, rounding = NO_ROUNDING } = {}) {
   if (!isValidThreshold(thresholdFtLb) || !Array.isArray(points)) return NO_DATA;
-  const thresholdJ = thresholdFtLb * J_PER_FTLB;
+  const minimumJ = thresholdFtLb * J_PER_FTLB + rounding.energyJ;
   const capM = Number.isFinite(maxRangeM) && maxRangeM > 0 ? maxRangeM : Infinity;
 
-  let prev = null;
+  let last = null;
   for (const point of points) {
     const { rangeMeters: r, energyJoules: e } = point;
-    if (!Number.isFinite(r) || !Number.isFinite(e) || r < 0) return NO_DATA;
-    if (prev ? r <= prev.rangeMeters : r > capM) return NO_DATA;
+    if (!Number.isFinite(r) || !Number.isFinite(e) || r < 0 || (last && r <= last.rangeMeters)) return NO_DATA;
 
-    if (e < thresholdJ) {
-      // Without a point at the muzzle there is nothing to interpolate from.
-      if (!prev) return r === 0 ? { status: 'muzzle', rangeM: 0, energyJ: e } : NO_DATA;
-      const t = (prev.energyJoules - thresholdJ) / (prev.energyJoules - e);
-      const crossM = prev.rangeMeters + t * (r - prev.rangeMeters);
-      if (crossM <= capM) return { status: 'crossed', rangeM: crossM, energyJ: thresholdJ };
+    if (e < minimumJ) {
+      if (last) return lowerBound('crossed', last, rounding);
+      // Without a point at the muzzle, nothing is known to be at or above the threshold.
+      return r === 0 ? lowerBound('muzzle', point, rounding) : NO_DATA;
     }
-    // Engine points can run past max range: stop at the cap.
-    if (r >= capM) {
-      const energyJ = prev
-        ? prev.energyJoules + (capM - prev.rangeMeters) / (r - prev.rangeMeters) * (e - prev.energyJoules)
-        : e;
-      return { status: 'beyond', rangeM: capM, energyJ };
+    if (r - rounding.rangeM >= capM) {
+      return { ...lowerBound('beyond', point, rounding), rangeM: capM };
     }
-    prev = point;
+    last = point;
   }
 
-  if (!prev) return NO_DATA;
-  const reachedCap = prev.rangeMeters >= capM - RANGE_ROUNDING_M;
-  return { status: 'beyond', rangeM: reachedCap ? capM : prev.rangeMeters, energyJ: prev.energyJoules };
+  return last ? lowerBound('short', last, rounding) : NO_DATA;
 }
 
 /**

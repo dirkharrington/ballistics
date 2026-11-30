@@ -4,7 +4,8 @@ import { applyMvSensitivity } from './mv-sens.js';
 import { toClicks, formatElevClicks, formatWindClicks, readClickValue, syncClickCustomVisibility } from './clicks.js';
 import { frhpProbability, frhpCrossoverRangeM, buildFrhpRows, validateFrhpInputs } from './frhp.js';
 import {
-  GAME_PRESETS, J_PER_FTLB, isValidThreshold, findEffectiveRange, floorDisplayRange, floorDisplayEnergy,
+  GAME_PRESETS, J_PER_FTLB, ENGINE_ROUNDING, isValidThreshold, fineRequest, findEffectiveRange,
+  floorDisplayRange, floorDisplayEnergy,
 } from './effective-range.js';
 
 // ── MOA / MRAD ────────────────────────────────────────────────────────────────
@@ -1016,15 +1017,57 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
 
 // ── Effective Range (S25-8) ───────────────────────────────────────────────────
 let _lastEffRangeResults = null;
+let _effSimulate = null;
+/** One finely sampled trajectory per result object, so thresholds and units never re-simulate. */
+const _effFine = new WeakMap();
 
-/** Display strings for one `findEffectiveRange` outcome. */
-function _effRangeText(outcome, sys) {
+/**
+ * The finely sampled trajectory for `result`, starting the simulation on first use.
+ * A late reply is filed under its own result, then the card repaints from current state.
+ * @returns {{ state: 'pending'|'done'|'failed', points?: object[] }}
+ */
+function _fineTrajectory(result) {
+  let entry = _effFine.get(result);
+  if (entry) return entry;
+  entry = { state: 'pending' };
+  _effFine.set(result, entry);
+  new Promise(resolve => resolve(_effSimulate(result.bullet, fineRequest(result.request))))
+    .then(
+      fine => Object.assign(entry, { state: 'done', points: fine.points }),
+      () => { entry.state = 'failed'; },
+    )
+    .then(() => { if (_lastEffRangeResults?.includes(result)) _paintEffectiveRange(); });
+  return entry;
+}
+
+/**
+ * Display strings for one `findEffectiveRange` outcome.
+ * @param {boolean} isStored  true when only stored points were available, so the range is a lower bound
+ */
+function _effRangeText(outcome, sys, isStored) {
   if (outcome.status === 'nodata') return { range: 'No data', energy: '—' };
   const energy = `${floorDisplayEnergy(outcome.energyJ, sys)} ${unitLabel('energy', sys)}`;
   if (outcome.status === 'muzzle') return { range: 'Below threshold at muzzle', energy };
-  const isLimit = outcome.status === 'beyond';
-  const range = `${floorDisplayRange(outcome.rangeM, sys, isLimit)} ${unitLabel('range', sys)}`;
-  return { range: isLimit ? `> ${range}` : range, energy };
+  const range = `${floorDisplayRange(outcome.rangeM, sys, outcome.status === 'beyond')} ${unitLabel('range', sys)}`;
+  let prefix = outcome.status === 'crossed' ? '' : '> ';
+  if (isStored) prefix = '≥ ';
+  return { range: `${prefix}${range}`, energy };
+}
+
+/** Range and energy text for one result. */
+function _effRangeRow(result, ftLb, sys) {
+  // Imported results carry no request, so they cannot be re-simulated.
+  if (!result.request || !_effSimulate) {
+    return _effRangeText(findEffectiveRange(result.points, ftLb), sys, true);
+  }
+  const fine = _fineTrajectory(result);
+  if (fine.state === 'pending') return { range: 'Calculating…', energy: '—' };
+  if (fine.state === 'failed') return { range: 'Could not calculate', energy: '—' };
+  const outcome = findEffectiveRange(fine.points, ftLb, {
+    maxRangeM: result.request.maxRangeMeters,
+    rounding:  ENGINE_ROUNDING,
+  });
+  return _effRangeText(outcome, sys, false);
 }
 
 function _textElement(tag, text, className = '') {
@@ -1064,11 +1107,7 @@ function _paintEffectiveRange() {
     return;
   }
 
-  // Max range comes only from the result's own request: imported results carry none.
-  const rows = _lastEffRangeResults.map(r => ({
-    name: r.bullet.name,
-    ..._effRangeText(findEffectiveRange(r.points, ftLb, r.request?.maxRangeMeters), sys),
-  }));
+  const rows = _lastEffRangeResults.map(r => ({ name: r.bullet.name, ..._effRangeRow(r, ftLb, sys) }));
 
   if (rows.length === 1) {
     output.append(
@@ -1091,8 +1130,10 @@ function _paintEffectiveRange() {
 /**
  * Wire the Effective Range card: a preset fills the threshold; editing the threshold clears the preset.
  * The first paint comes from `setToolsUnitSystem`.
+ * @param {Function|null} [simulate]  `(bullet, request) => result | Promise<result>`; the physics worker
  */
-function initEffectiveRangeTool() {
+function initEffectiveRangeTool(simulate = null) {
+  _effSimulate = simulate;
   const input = document.getElementById('effRangeThreshold');
   if (!input) return;
   const preset = document.getElementById('effRangePreset');
