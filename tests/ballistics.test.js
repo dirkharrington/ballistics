@@ -5502,29 +5502,48 @@ describe('S25-11: atmospheric condition presets dropdown', () => {
     expect(humidity.value).toBe(before);
   });
 
-  test('applying a preset schedules auto-compute when autoCompute is on and a bullet is selected', () => {
+  test('applying a preset schedules auto-compute when autoCompute is on and a bullet is selected', async () => {
     mod.init();
     document.getElementById('autoComputeToggle').checked = true;
     document.getElementById('autoComputeToggle').dispatchEvent(new Event('change'));
     mod._setSelectedIds(new Set(['308-win-168gr']));
 
+    simulateAsync.mockClear();
     const presetSel = document.getElementById('atmoPreset');
     presetSel.value = '0';
-    // Should not throw and should trigger _scheduleAutoCompute path
-    expect(() => {
-      presetSel.dispatchEvent(new Event('change', { bubbles: true }));
-    }).not.toThrow();
+    presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+
+    jest.advanceTimersByTime(250);
+    await flushMicrotasks();
+    expect(simulateAsync).toHaveBeenCalled();
   });
 
-  test('applying a preset does not schedule auto-compute when autoCompute is off', () => {
+  test('applying a preset does not schedule auto-compute when autoCompute is off', async () => {
     mod.init();
     document.getElementById('autoComputeToggle').checked = false;
     mod._setSelectedIds(new Set(['308-win-168gr']));
 
+    simulateAsync.mockClear();
     const presetSel = document.getElementById('atmoPreset');
     presetSel.value = '0';
-    expect(() => {
-      presetSel.dispatchEvent(new Event('change', { bubbles: true }));
-    }).not.toThrow();
+    presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+
+    jest.advanceTimersByTime(250);
+    await flushMicrotasks();
+    expect(simulateAsync).not.toHaveBeenCalled();
+  });
+
+  test('applying a preset in imperial mode preserves canonicalMetric on numeric inputs', async () => {
+    mod.init();
+    await mod.setUnitSystem('imperial');
+
+    const presetSel = document.getElementById('atmoPreset');
+    presetSel.value = '0';
+    presetSel.dispatchEvent(new Event('change', { bubbles: true }));
+
+    const altitudeInput = document.getElementById('altitude');
+    const pressureHpaInput = document.getElementById('pressureHpa');
+    expect(altitudeInput.dataset.canonicalMetric).toBe('0');
+    expect(pressureHpaInput.dataset.canonicalMetric).toBe('1013.25');
   });
 });
