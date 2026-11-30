@@ -749,9 +749,93 @@ describe('S25-4: per-bullet supersonic limit annotations in compare mode', () =>
       sonicResult(0, 1510),                 // crossed between max range and the last sampled point
       sonicResult(1, 914.4, 914.44),        // engine rounds an unreached max range to 0.1 m
       sonicResult(2, 700),
-      noRequest,                            // e.g. imported JSON: max range unknown
+      noRequest,                            // max range unknown
     ], {});
     expect(summary('dropChart')).toEqual([['Trans. 700 m', 700, '#0000ff', 0]]);
+  });
+
+  describe('JSON export then import', () => {
+    const io = require('../app/io.js');
+    const origFileReader = global.FileReader;
+
+    afterEach(() => {
+      global.FileReader = origFileReader;
+      delete global.URL.createObjectURL;
+      delete global.URL.revokeObjectURL;
+      delete HTMLAnchorElement.prototype.click;
+    });
+
+    /** Export through the app's JSON exporter and return the file text. */
+    function exportText(results) {
+      global.URL.createObjectURL = jest.fn(() => 'blob:mock');
+      global.URL.revokeObjectURL = jest.fn();
+      HTMLAnchorElement.prototype.click = jest.fn();
+      const blob = jest.spyOn(global, 'Blob').mockImplementation(() => ({}));
+      io.exportJSON(results);
+      const text = blob.mock.calls[0][0][0];
+      blob.mockRestore();
+      return text;
+    }
+
+    /** Import file text through the app's importer and return the sanitized results. */
+    async function importText(text) {
+      global.FileReader = jest.fn(() => ({
+        readAsText() { this.onload({ target: { result: text } }); },
+      }));
+      const setError = jest.fn();
+      let imported;
+      await io.importResultsFromFile({ size: text.length }, {
+        hexColorRe: HEX_COLOR_RE, setError, onImported: r => { imported = r; },
+      });
+      expect(setError.mock.calls).toEqual([[null]]);
+      return imported;
+    }
+
+    test('keeps per-bullet lines through repeated round trips, with none for a still-supersonic bullet', async () => {
+      const bullet = {
+        muzzleVelocityMps: 800, ballisticCoefficient: 0.4, bulletWeightGrams: 10.9,
+        muzzleEnergyJoules: 3488, bulletDiameterMm: 7.82,
+      };
+      const params = {
+        zeroRangeMeters: 100, maxRangeMeters: 1200, stepMeters: 50, windSpeedKph: 0,
+        altitudeMeters: 0, temperatureC: 15,
+      };
+      const computed = [
+        simulate({ ...bullet, id: 'flat', name: 'Flat', hexColor: '#ff0000', ballisticCoefficient: 1.2 }, params),
+        simulate({ ...bullet, id: 'draggy', name: 'Draggy', hexColor: '#00ff00', ballisticCoefficient: 0.25 }, params),
+      ];
+      const [flat, draggy] = computed.map(r => r.supersonicLimitMeters);
+      expect(flat).toBe(1200);
+      expect(draggy).toBeLessThan(1200);
+      const expected = [[`Trans. ${Math.round(draggy)} m`, draggy, '#00ff00', 0]];
+
+      const once  = await importText(exportText(computed));
+      const twice = await importText(exportText(once));
+
+      for (const results of [computed, once, twice]) {
+        destroyCharts();
+        await renderCharts(results, {});
+        expect(summary('dropChart')).toEqual(expected);
+        expect(summary('velocityChart')).toEqual(expected);
+      }
+      for (const r of [...once, ...twice]) {
+        expect(r.maxRangeMeters).toBe(1200);
+        expect(r).not.toHaveProperty('request');
+      }
+    });
+
+    test('imported results without a usable max range get no line, and a single one is unchanged', async () => {
+      const bare = [sonicResult(0, 700), sonicResult(1, 900)].map(({ request: _request, ...r }) => r);
+      const imported = await importText(exportText(bare));
+
+      await renderCharts(imported, {});
+      expect(sonic('dropChart')).toEqual([]);
+      expect(sonic('velocityChart')).toEqual([]);
+
+      destroyCharts();
+      await renderCharts([imported[0]], {});
+      expect(sonic('dropChart')).toEqual([generic(700)]);
+    });
   });
 
   test('exclusion follows limits reported by the real engine', async () => {

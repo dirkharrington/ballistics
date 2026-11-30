@@ -125,10 +125,12 @@ const SONIC_STAGGER_METERS = 20;
 /**
  * True when the result went subsonic before max range. The engine reports max range
  * (rounded to 0.1 m) as the limit of a bullet that never did, and a value beyond it
- * when the crossing came after. Unverifiable without the request, so false then.
+ * when the crossing came after. Computed results carry max range on `request`, imported
+ * ones on `maxRangeMeters`; unverifiable without either, so false then.
  */
 function _goesSubsonic(r) {
-  return r.supersonicLimitMeters < r.request?.maxRangeMeters - 0.1;
+  const maxRange = r.request?.maxRangeMeters ?? r.maxRangeMeters;
+  return r.supersonicLimitMeters < maxRange - 0.1;
 }
 
 /**
