@@ -667,7 +667,7 @@ describe('S25-4: per-bullet supersonic limit annotations in compare mode', () =>
         ['Trans. 700 m', 700, '#00ff00', 0],
         ['Trans. 900 m', 900, '#ff0000', 0],
       ]);
-      expect(sonic(id).every(a => a.flip === true)).toBe(true);
+      expect(sonic(id).every(a => a.stack === true)).toBe(true);
     }
     expect(anns('dropChart').map(a => a.label)).toEqual(['Trans. 700 m', 'Trans. 900 m', 'MAX ORD', 'PEAK']);
     expect(anns('velocityChart').map(a => a.label)).toEqual(['Trans. 700 m', 'Trans. 900 m', 'Mach 1.2']);
@@ -938,35 +938,178 @@ describe('S25-4: per-bullet supersonic limit annotations in compare mode', () =>
     expect(MockChart).not.toHaveBeenCalled();
   });
 
-  describe('drawVLine label placement', () => {
-    const xScale = { max: 1000, getPixelForValue: v => v };
-    const area = { top: 10, bottom: 200, left: 0, right: 500 };
-    const draw = ann => {
+  test('a limit exactly 0.1 m short of max range counts as unreached', async () => {
+    await renderCharts([sonicResult(0, 1499.9), sonicResult(1, 1499.8)], {});
+    expect(summary('dropChart')).toEqual([['Trans. 1500 m', 1499.8, '#00ff00', 0]]);
+  });
+
+  test('only compare-mode drop and velocity charts get the taller-wrap class', async () => {
+    const withClass = () => TRAJECTORY_CHART_IDS.filter(
+      id => document.getElementById(id).parentElement.classList.contains('chart-wrap-compare'),
+    );
+    const a = sonicResult(0, 700);
+    const b = sonicResult(1, 900);
+
+    await renderCharts([a], {});
+    expect(withClass()).toEqual([]);
+    await renderCharts([a, b], {});                       // incremental add
+    expect(withClass()).toEqual(['dropChart', 'velocityChart']);
+    await renderCharts([a], {});                          // incremental remove
+    expect(withClass()).toEqual([]);
+
+    destroyCharts();
+    document.getElementById('chartContainer').innerHTML = '';
+    await renderCharts([a, b], {});                       // first render
+    expect(withClass()).toEqual(['dropChart', 'velocityChart']);
+  });
+
+  describe('label layout', () => {
+    /** Annotation plugin run against a canvas stub; labels are `width` px unless listed. */
+    function draw(annotations, { area = {}, widths = {} } = {}) {
+      const fonts = [];
       const ctx = {
-        beginPath: jest.fn(), moveTo: jest.fn(), lineTo: jest.fn(), stroke: jest.fn(),
-        setLineDash: jest.fn(), fillText: jest.fn(), measureText: jest.fn(() => ({ width: 60 })),
+        save: jest.fn(), restore: jest.fn(), beginPath: jest.fn(), moveTo: jest.fn(),
+        lineTo: jest.fn(), stroke: jest.fn(), setLineDash: jest.fn(), fillText: jest.fn(),
+        measureText: jest.fn(label => {
+          fonts.push(ctx.font);
+          return { width: widths[label] ?? 60 };
+        }),
       };
-      drawVLine(ctx, xScale, area, { label: 'L', color: '#fff', ...ann });
-      return ctx;
-    };
+      const scales = {
+        x: { max: 1000, getPixelForValue: v => v },
+        y: { getPixelForValue: v => v },
+      };
+      const chartArea = { top: 0, bottom: 100, left: 0, right: 500, ...area };
+      annotationPlugin(annotations).afterDraw({ ctx, scales, chartArea });
+      const at = Object.fromEntries(ctx.fillText.mock.calls.map(([label, x, y]) => [label, [x, y]]));
+      return { ctx, at, fonts };
+    }
+    const line = (label, value, extra = {}) => ({ type: 'vertical', label, value, color: '#fff', ...extra });
+    const trans = (label, value, row = 0) => line(label, value, { stack: true, row });
+    /** Chart height that fits exactly `n` label rows (first baseline 10, pitch 11). */
+    const rows = n => ({ bottom: 12 + 11 * (n - 1) });
 
-    test('flips a flagged label to the left only when it would pass the right edge', () => {
-      const clipped = draw({ value: 438, flip: true });   // 438 + 3 + 60 = 501
-      expect(clipped.textAlign).toBe('right');
-      expect(clipped.fillText).toHaveBeenCalledWith('L', 435, 20);
-
-      const fits = draw({ value: 437, flip: true });      // ends exactly at 500
-      expect(fits.textAlign).toBe('left');
-      expect(fits.fillText).toHaveBeenCalledWith('L', 440, 20);
+    test('moves a colliding label down a row and leaves clear ones on the first', () => {
+      const { at } = draw([trans('A', 100), trans('B', 150), trans('C', 300)]);
+      expect(at).toEqual({ A: [103, 10], B: [153, 21], C: [303, 10] });
     });
 
-    test('leaves unflagged labels to the right and offsets staggered rows', () => {
-      const shared = draw({ value: 490 });
-      expect(shared.measureText).not.toHaveBeenCalled();
-      expect(shared.textAlign).toBe('left');
-      expect(shared.fillText).toHaveBeenCalledWith('L', 493, 20);
+    test('measures labels in the annotation font', () => {
+      const { fonts } = draw([line('P', 400), trans('A', 100)]);
+      expect(fonts.length).toBeGreaterThan(0);
+      expect(new Set(fonts)).toEqual(new Set(['9px "Share Tech Mono", monospace']));
+    });
 
-      expect(draw({ value: 100, row: 2 }).fillText).toHaveBeenCalledWith('L', 103, 42);
+    test('keeps at least 2 px between labels sharing a row, on either side', () => {
+      // A covers 103..163
+      expect(draw([trans('A', 100), trans('B', 162)]).at.B).toEqual([165, 10]);
+      expect(draw([trans('A', 100), trans('B', 161)]).at.B).toEqual([164, 21]);
+      // A covers 203..263 and B is placed to its left
+      expect(draw([trans('A', 200), trans('B', 138)]).at.B).toEqual([141, 10]);
+      expect(draw([trans('A', 200), trans('B', 139)]).at.B).toEqual([142, 21]);
+    });
+
+    test('stacks labels at the same position on consecutive rows', () => {
+      const { at } = draw([trans('A', 100), trans('B', 100), trans('C', 100)]);
+      expect(at).toEqual({ A: [103, 10], B: [103, 21], C: [103, 32] });
+    });
+
+    test('starts at the story stagger row even without a collision', () => {
+      expect(draw([trans('A', 100, 2)]).at.A).toEqual([103, 32]);
+    });
+
+    test('wraps to the rows above when the stagger row is taken or past the bottom', () => {
+      expect(draw([trans('A', 100, 2), trans('B', 100, 2)], { area: rows(3) }).at)
+        .toEqual({ A: [103, 32], B: [103, 10] });
+      expect(draw([trans('A', 100, 4)], { area: rows(3) }).at.A).toEqual([103, 21]);
+    });
+
+    test('flips a label left only when it would pass the right edge', () => {
+      expect(draw([trans('A', 437)]).at.A).toEqual([440, 10]);   // ends exactly at 500
+      expect(draw([trans('A', 438)]).at.A).toEqual([375, 10]);   // 438 - 3 - 60
+    });
+
+    test('a flipped label avoids its neighbour', () => {
+      const { at } = draw([trans('A', 360), trans('B', 440)]);
+      expect(at).toEqual({ A: [363, 10], B: [377, 21] });
+    });
+
+    test('uses the left of the line when no row is free on the right', () => {
+      const { at } = draw([trans('A', 200), trans('B', 180)], { area: rows(1) });
+      expect(at).toEqual({ A: [203, 10], B: [117, 10] });
+    });
+
+    test('never places a label past the left edge', () => {
+      // left of B at 63 starts exactly on the edge
+      expect(draw([trans('A', 100), trans('B', 63)], { area: rows(1) }).at.B).toEqual([0, 10]);
+      const { at, ctx } = draw([trans('A', 100), trans('B', 62), trans('C', 300)], { area: rows(1) });
+      expect(at).toEqual({ A: [103, 10], C: [303, 10] });
+      expect(ctx.stroke).toHaveBeenCalledTimes(3);          // B keeps its line
+    });
+
+    test('keeps rows inside the chart area, measured from its top', () => {
+      const two = [trans('A', 20), trans('B', 20)];          // too close to the left edge to flip
+      expect(draw(two, { area: { top: 50, bottom: 73 } }).at).toEqual({ A: [23, 60], B: [23, 71] });
+      expect(draw(two, { area: { top: 50, bottom: 72 } }).at).toEqual({ A: [23, 60] });
+    });
+
+    test.each([12, 11, 0, -20])('handles a chart area %i px tall', bottom => {
+      const { at, ctx } = draw([trans('A', 100, 1)], { area: { bottom } });
+      expect(at).toEqual(bottom === 12 ? { A: [103, 10] } : {});
+      expect(ctx.stroke).toHaveBeenCalledTimes(1);
+    });
+
+    test('avoids other vertical labels without moving them', () => {
+      const { at } = draw([trans('A', 100), line('PEAK', 100)], { widths: { PEAK: 20 } });
+      expect(at).toEqual({ PEAK: [103, 10], A: [103, 21] });
+    });
+
+    test('avoids horizontal labels by their measured width without moving them', () => {
+      const mach = { type: 'horizontal', label: 'MACH', value: 14, color: '#fff' };
+      const options = { widths: { MACH: 20 } };              // covers x 3..23 on the first row
+      expect(draw([trans('A', 21), mach], options).at).toEqual({ MACH: [3, 10], A: [24, 21] });
+      expect(draw([trans('A', 22), mach], options).at).toEqual({ MACH: [3, 10], A: [25, 10] });
+    });
+
+    test('five clustered labels on a 320 px chart stay apart and inside the plot', () => {
+      const area = { top: 120, bottom: 196, left: 55, right: 235 };
+      const labels = [100, 115, 118, 119, 138].map((value, i) => trans(`Trans. ${i}`, value));
+      const peak = line('PEAK', 60);
+      const { at } = draw([...labels, peak], { area, widths: { PEAK: 20 } });
+      const boxes = labels.map(({ label }) => {
+        const [x, y] = at[label];
+        return { x, y };
+      });
+      for (const [i, a] of boxes.entries()) {
+        expect(a.x).toBeGreaterThanOrEqual(area.left);
+        expect(a.x + 60).toBeLessThanOrEqual(area.right);
+        expect(a.y - 8).toBeGreaterThanOrEqual(area.top);
+        expect(a.y + 2).toBeLessThanOrEqual(area.bottom);
+        for (const b of boxes.slice(i + 1)) {
+          expect(Math.abs(a.x - b.x) >= 62 || Math.abs(a.y - b.y) >= 10).toBe(true);
+        }
+      }
+    });
+
+    test('leaves unstacked labels at their usual position without measuring them', () => {
+      const { at, ctx } = draw([line('SUPERSONIC', 490), line('PEAK', 490)]);
+      expect(ctx.measureText).not.toHaveBeenCalled();
+      expect(at).toEqual({ SUPERSONIC: [493, 10], PEAK: [493, 10] });
+    });
+
+    test('drawVLine draws the label at its default position unless told otherwise', () => {
+      const area = { top: 10, bottom: 200, left: 0, right: 500 };
+      const xScale = { max: 1000, getPixelForValue: v => v };
+      const run = position => {
+        const { ctx } = draw([]);
+        drawVLine(ctx, xScale, area, line('L', 100), position);
+        return ctx;
+      };
+      expect(run(undefined).fillText).toHaveBeenCalledWith('L', 103, 20);
+      expect(run({ x: 7, y: 8 }).fillText).toHaveBeenCalledWith('L', 7, 8);
+      const bare = run(null);
+      expect(bare.stroke).toHaveBeenCalledTimes(1);
+      expect(bare.fillText).not.toHaveBeenCalled();
     });
   });
 });

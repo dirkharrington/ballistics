@@ -62,10 +62,69 @@ export function _warmChart() {
 
 // ── Chart annotation helpers ──────────────────────────────────────────────────
 
-/** Draw a vertical dashed annotation line with a text label. */
-export function drawVLine(ctx, xScale, chartArea, ann) {
-  // Clamp to scale.max so a value beyond the range doesn't escape the chart area
-  const xPx = xScale.getPixelForValue(Math.min(ann.value, xScale.max));
+const ANN_FONT = '9px "Share Tech Mono", monospace';
+// Label layout in pixels: x offset from its line, first baseline below the chart top,
+// row pitch, extent above and below the baseline, and the minimum space between labels.
+const LABEL_OFFSET_X  = 3;
+const LABEL_FIRST_Y   = 10;
+const LABEL_ROW       = 11;
+const LABEL_ASCENT    = 8;
+const LABEL_DESCENT   = 2;
+const LABEL_GAP_X     = 2;
+
+// Clamp to scale.max so a value beyond the range doesn't escape the chart area
+function _vLineX(xScale, ann) {
+  return xScale.getPixelForValue(Math.min(ann.value, xScale.max));
+}
+
+function _labelBox(x, y, width) {
+  return { x, y, right: x + width, top: y - LABEL_ASCENT, bottom: y + LABEL_DESCENT };
+}
+
+function _boxesOverlap(a, b) {
+  return a.x < b.right + LABEL_GAP_X && b.x < a.right + LABEL_GAP_X
+    && a.top < b.bottom && b.top < a.bottom;
+}
+
+/**
+ * Positions for the labels of `stack` annotations so that none overlaps another label or
+ * leaves the chart area. A label sits right of its line, or left of it when no row on the
+ * right is free. Rows are tried starting at `ann.row` (modulo the number that fit),
+ * wrapping around to the top. Labels of other annotations stay where they are always
+ * drawn and are avoided.
+ * @returns {Map<object, {x:number, y:number}|null>} null when no free position exists
+ */
+function _layoutStackedLabels(ctx, { x: xScale, y: yScale }, chartArea, annotations) {
+  const positions = new Map();
+  const stacked = annotations.filter(a => a.stack);
+  if (!stacked.length) return positions;
+  const { left, right, top, bottom } = chartArea;
+  ctx.font = ANN_FONT;
+  const widthOf = ann => ctx.measureText(ann.label).width;
+  const taken = annotations.filter(a => !a.stack).map(a => (a.type === 'vertical'
+    ? _labelBox(_vLineX(xScale, a) + LABEL_OFFSET_X, top + LABEL_FIRST_Y, widthOf(a))
+    : _labelBox(left + LABEL_OFFSET_X, yScale.getPixelForValue(a.value) - 4, widthOf(a))));
+  const rowCount = Math.floor((bottom - top - LABEL_FIRST_Y - LABEL_DESCENT) / LABEL_ROW) + 1;
+  for (const ann of stacked) {
+    const xPx   = _vLineX(xScale, ann);
+    const width = widthOf(ann);
+    const rows  = Array.from({ length: rowCount }, (_, i) => (ann.row + i) % rowCount);
+    const free  = [xPx + LABEL_OFFSET_X, xPx - LABEL_OFFSET_X - width]
+      .filter(x => x >= left && x + width <= right)
+      .flatMap(x => rows.map(row => _labelBox(x, top + LABEL_FIRST_Y + row * LABEL_ROW, width)))
+      .find(box => !taken.some(other => _boxesOverlap(box, other)));
+    if (free) taken.push(free);
+    positions.set(ann, free ?? null);
+  }
+  return positions;
+}
+
+/**
+ * Draw a vertical dashed annotation line with a text label. `position` overrides the
+ * default label position; null draws the line alone.
+ */
+export function drawVLine(ctx, xScale, chartArea, ann, position) {
+  const xPx = _vLineX(xScale, ann);
   ctx.beginPath();
   ctx.moveTo(xPx, chartArea.top);
   ctx.lineTo(xPx, chartArea.bottom);
@@ -73,12 +132,16 @@ export function drawVLine(ctx, xScale, chartArea, ann) {
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 4]);
   ctx.stroke();
+  // No free position: the line, in its bullet's color, is drawn without a label
+  if (position === null) return;
   ctx.fillStyle = ann.color;
-  ctx.font = '9px "Share Tech Mono", monospace';
-  // `flip` labels move left of the line when they would be clipped at the right edge
-  const flipped = ann.flip && xPx + 3 + ctx.measureText(ann.label).width > chartArea.right;
-  ctx.textAlign = flipped ? 'right' : 'left';
-  ctx.fillText(ann.label, flipped ? xPx - 3 : xPx + 3, chartArea.top + 10 + (ann.row ?? 0) * 11);
+  ctx.font = ANN_FONT;
+  ctx.textAlign = 'left';
+  ctx.fillText(
+    ann.label,
+    position?.x ?? xPx + LABEL_OFFSET_X,
+    position?.y ?? chartArea.top + LABEL_FIRST_Y,
+  );
 }
 
 /** Draw a horizontal dashed annotation line with a text label. */
@@ -92,15 +155,15 @@ export function drawHLine(ctx, yScale, chartArea, ann) {
   ctx.setLineDash([4, 4]);
   ctx.stroke();
   ctx.fillStyle = ann.color;
-  ctx.font = '9px "Share Tech Mono", monospace';
+  ctx.font = ANN_FONT;
   ctx.textAlign = 'left';
-  ctx.fillText(ann.label, chartArea.left + 3, yPx - 4);
+  ctx.fillText(ann.label, chartArea.left + LABEL_OFFSET_X, yPx - 4);
 }
 
 /**
  * Build a Chart.js plugin that draws dashed annotation lines after each render.
  *
- * @param {Array<{type:'vertical'|'horizontal', value:number, label:string, color:string, row?:number, flip?:boolean}>} annotations
+ * @param {Array<{type:'vertical'|'horizontal', value:number, label:string, color:string, row?:number, stack?:boolean}>} annotations
  * @returns {object} Chart.js plugin object
  */
 export function annotationPlugin(annotations) {
@@ -110,8 +173,9 @@ export function annotationPlugin(annotations) {
       if (!annotations.length) return;
       const { ctx, scales: { x, y }, chartArea } = chart;
       ctx.save();
+      const positions = _layoutStackedLabels(ctx, chart.scales, chartArea, annotations);
       for (const ann of annotations) {
-        if (ann.type === 'vertical') drawVLine(ctx, x, chartArea, ann);
+        if (ann.type === 'vertical') drawVLine(ctx, x, chartArea, ann, positions.get(ann));
         else                         drawHLine(ctx, y, chartArea, ann);
       }
       ctx.restore();
@@ -153,7 +217,7 @@ function _compareSonicAnns(results, sys, sharedAnns) {
     anchor = limit;
     const value = toDisplay('range', limit, sys);
     lines.push({
-      type: 'vertical', value, row, flip: true, color: colorFor(r.bullet),
+      type: 'vertical', value, row, stack: true, color: colorFor(r.bullet),
       label: `Trans. ${Math.round(value)} ${unitLabel('range', sys)}`,
     });
   }
@@ -1005,6 +1069,11 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
       _attachTouchForwarder(adjCanvas);
 
       _observeChartCanvases(TRAJECTORY_CHART_IDS);
+    }
+
+    // Compare-mode legends wrap on small screens; extra height leaves room for "Trans." labels
+    for (const id of ['dropChart', 'velocityChart']) {
+      document.getElementById(id).parentElement.classList.toggle('chart-wrap-compare', results.length > 1);
     }
   }
 

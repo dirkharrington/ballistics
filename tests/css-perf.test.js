@@ -66,6 +66,10 @@ describe('CSS compositor & paint hygiene (PERF-25)', () => {
     expect(css).toMatch(/@media\s*\(max-width:\s*500px\)[\s\S]*?\.chart-panel\s*\{\s*contain-intrinsic-block-size:\s*auto\s+\d+px;/);
   });
 
+  test('compare-mode charts are taller on small phones (S25-4)', () => {
+    expect(css).toMatch(/@media\s*\(max-width:\s*500px\)\s*\{[^@]*?\.chart-wrap\.chart-wrap-compare\s*\{\s*height:\s*var\(--chart-h\);/);
+  });
+
   test('#dataTable uses table-layout: fixed', () => {
     const block = blockFor('#dataTable');
     expect(block).toMatch(/table-layout\s*:\s*fixed/);
