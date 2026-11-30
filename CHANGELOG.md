@@ -6,6 +6,11 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ### Added
 
+- First-round hit probability card (Tools tab): enter target diameter and 1σ dispersion (MOA) to see hit probability by range and the 95% and 50% crossover ranges, with a 95% crossover comparison when several bullets are selected. Assumes circular Gaussian dispersion and excludes wind and ranging error. (S25-14, PR #233)
+- Multi-bullet sweep comparison: a sweep now covers every selected bullet, with each bullet drawn in its own color, a line style per sweep step, and charts that update as results arrive. (S25-7, PR #234)
+- Custom bullets in share URLs: up to 3 selected custom bullets are encoded as `cb=` parameters (512 characters each, 2048 for the whole URL; bullets with a custom drag table are excluded). Recipients see them marked "Shared" and nothing is stored until they click Save. (S25-10, PR #232)
+- Profile backup and restore: Export downloads all saved profiles as `ballistics-profiles-YYYY-MM-DD.json`; Import merges a file of up to 256 KB, skips invalid entries, asks before replacing a profile with the same name, and respects the 20-profile limit. (S25-9, PR #228)
+- Atmospheric presets dropdown (ISA Sea Level, Denver, Cold Morning, Hot Desert, Mile High + Hot) that fills altitude, temperature, and pressure. Humidity is unchanged, and the selection is not saved in profiles or share URLs. (S25-11, PR #227)
 - G5 ballistic coefficients for all 37 catalog rounds derived from G7 × 1.27 (mean Cd_G5/Cd_G7 over Mach 1.5–3.0 from physics-tables.yaml); selecting G5 drag for any catalog round now uses the G5 Cd table with no G1 fallback. (S25-3, PR #231)
 - MV temperature sensitivity input (`#mvSens`, fps/°F · m/s/°C) on the main form; effective MV shown in stat card when it differs from nominal. Persisted and included in profiles and share URL. (S23-1, PR #211)
 - Transonic (Mach 1.2) and subsonic (Mach 1.0) range markers in bullet stat cards; Mach column in data table and exports; dashed Mach 1.2 annotation line on velocity chart. (S23-2, PR #212)
@@ -35,6 +40,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ### Fixed
 
+- BC truing now solves for the active drag model's coefficient (G1, G5, or G7) instead of always adjusting G1, which failed with "Cannot converge" in G5 and G7 mode; the trued value is saved to the matching field. (S25-2, PR #226)
 - Fixed undefined CSS custom property references in `app/ballistics.css` (`--hover`, `--input-bg`, `--bg-secondary`, `--color-error`, `--color-error-bg`, `--color-error-border`) and `app/tools.js` (`--warn`, `--surface`) across dark and light themes (`CLN-4`).
 - Removed unreachable fallback loops and redundant post-render DOM syncs in `app/ballistics.js`, dead `nameOk` local and unused fallback branches in `app/custom-bullets.js`, and stale `WA-13` JSDoc reference in `app/physics/engine.ts` (`CLN-6`, `CLN-7`).
 

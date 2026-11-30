@@ -3125,7 +3125,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-5 — CHANGELOG update for Sprints 23–24 · DX · Size XS [Must Have] (`.md`-only — no devsecops)
+### S25-5 — CHANGELOG update for Sprints 23–24 · DX · Size XS [Must Have] (`.md`-only — no devsecops) ✓ Done (PR #225)
 
 **As a** developer or deployer checking what physics version is running in production, **I want** the `[Unreleased]` section of `CHANGELOG.md` to document every engine change since v3.0.0, **so that** I know all trajectory values changed when the standard drag formula was introduced.
 
@@ -3195,7 +3195,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-10 — Share URL custom bullet embedding · FE · Size L [Should Have] ✅ Done
+### S25-10 — Share URL custom bullet embedding · FE · Size L [Should Have] ✅ Done (PR #232)
 
 **As a** shooter who creates a custom load, **I want** to share a link that opens the exact configuration on a recipient's device, **so that** the recipient does not need to have the same custom bullet saved locally.
 
@@ -3210,7 +3210,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-11 — Atmospheric condition presets · FE · Size S [Must Have]
+### S25-11 — Atmospheric condition presets · FE · Size S [Must Have] ✓ Done (PR #227)
 
 **As a** shooter adjusting for a known location or weather condition, **I want** to populate altitude, temperature, and pressure in one click, **so that** I do not have to look up and enter three numbers manually.
 
@@ -3253,7 +3253,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-14 — First-round hit probability (FRHP) card · Full · Size L [Could Have] ✅ Done
+### S25-14 — First-round hit probability (FRHP) card · Full · Size L [Could Have] ✅ Done (PR #233)
 
 **As a** precision shooter, **I want** to enter my system's expected dispersion and a target size to see at what range my first-round hit probability drops below 95%, **so that** I can derive a true effective-range verdict from real physics rather than a rule-of-thumb chart.
 
