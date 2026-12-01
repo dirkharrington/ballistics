@@ -3111,7 +3111,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-4 — Per-bullet supersonic limit annotations in multi-bullet compare mode · FE · Size XS [Should Have]
+### S25-4 — Per-bullet supersonic limit annotations in multi-bullet compare mode · FE · Size XS [Should Have] ✓ Done (PR #243)
 
 **As a** shooter comparing two bullets with different transonic thresholds, **I want** each bullet's supersonic limit annotated on the drop and velocity charts, **so that** I can see at a glance which comparison round is still supersonic at my intended engagement distance.
 
@@ -3137,16 +3137,17 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have]
+### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have] ✅ Done (PR #244)
 
 **As a** long-range shooter whose field wind speed differs from my modeled wind speed, **I want** the DOPE card to show a "hold per 10 mph" (or per 10 kph) column, **so that** I can quickly scale my windage correction to any observed wind speed without mental arithmetic.
 
 **Acceptance criteria:**
-- DOPE table shows "Hold/10 MPH" (metric: "Hold/10 KPH") column immediately after the Wind MRAD column: `windDriftMOA ÷ (windSpeedInChosenUnits / 10)`, one decimal place.
-- When simulated wind speed is zero the entire column (including header) is omitted from the table, COPY TEXT output, and printed card.
+- DOPE table shows "Hold MOA/10 MPH" (metric: "Hold MOA/10 KPH") column immediately after the Wind MRAD column: `windDriftMOA ÷ (windSpeedInChosenUnits / 10)`, one decimal place. The header names the unit (user-accepted change from "Hold/10 MPH").
+- The cell shows the correction, opposite to drift, as an unsigned value with a direction letter, matching Wind Clicks: right drift "2.9 L", left drift "2.9 R". A value that rounds to zero shows "0.0" with no letter.
+- When the simulated wind speed, judged in the displayed unit, is below 5 km/h (metric) or 3 mph (imperial), the entire column (including header) is omitted from the table, COPY TEXT output, and printed card. A small tolerance keeps exactly 3 mph visible after unit conversion. The column is also omitted for imported results with no simulated speed and in a pure head or tail wind.
 - Column is included in COPY TEXT and `@media print` layout.
 - Column respects Metric / Imperial unit toggle.
-- `npm test` passes at 100/100/100/100 including tests for the column value at a known wind speed and for absence when wind speed is zero.
+- `npm test` passes at 100/100/100/100 including tests for the column value at a known wind speed, for absence when wind speed is zero, and for both sides of both light-wind limits.
 
 ---
 
@@ -3165,18 +3166,18 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-8 — Terminal / effective range calculator · Full · Size M [Should Have]
+### S25-8 — Terminal / effective range calculator · Full · Size M [Should Have] ✅ Done (PR #246)
 
 **As a** hunter, **I want** to see the exact range at which my load drops below the minimum ethical kinetic energy for my target game, **so that** I can make an ethical shot-distance decision from real physics rather than a rule-of-thumb chart.
 
 **Acceptance criteria:**
 - Tools tab gains an "Effective Range" card with an energy-threshold input (100–5000 ft-lbf, default 1500) and a game preset selector: Small Game (500), Deer (1500), Elk (2500), Large Bear (3000 ft-lbf). Selecting a preset populates the input; editing the input deselects the preset.
-- Card shows the range (yards or meters per unit toggle) at which KE crosses the threshold, linearly interpolated; if KE never drops below the threshold within `maxRange`, displays "> maxRange".
+- Card shows the range (yards or meters per unit toggle) at which KE crosses the threshold, computed by re-simulating the trajectory at a fine step so it is accurate to one display unit whatever step is selected and never rounded up past the true crossing; if KE never drops below the threshold within `maxRange`, displays "> maxRange". No straight-line estimate is shown, including while the calculation is pending or if it fails. Results that cannot be re-simulated (imports) show "≥" the last stored point still at or above the threshold.
 - When multiple bullets are selected, each bullet's effective range is shown in a compact per-row table (bullet name | range | energy at that range).
 - Result updates live on every simulation rerun; no separate "Calculate" button.
 - `npm test` passes at 100/100/100/100.
 
-**Notes:** `energyJoules` is already in the packed `Float64Array` (POINT_STRIDE slot [3]). No new physics needed.
+**Notes:** `energyJoules` is already in the packed `Float64Array` (POINT_STRIDE slot [3]). No new physics needed: the fine calculation reuses the existing physics worker.
 
 ---
 
@@ -3238,7 +3239,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-13 — Drag curve (Cd vs Mach) preview for custom bullets · FE · Size M [Could Have]
+### S25-13 — Drag curve (Cd vs Mach) preview for custom bullets · FE · Size M [Could Have] ✅ Done (PR #248)
 
 **As an** advanced user importing a custom drag CSV, **I want** to see a preview of my Cd values before saving, **so that** I can catch data entry errors that would otherwise silently produce wrong trajectories.
 
@@ -3265,6 +3266,12 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 - Card updates live on every simulation rerun and whenever either input changes.
 
 **Notes for architect:** Key decisions before builder starts: (1) UX treatment of the per-range table vs. sparkline on mobile viewports; (2) whether the circular Gaussian assumption is called out explicitly in a tooltip; (3) whether to use a native JS Horner-series `erf` approximation (error < 1.5×10⁻⁷) — the codebase currently has no `erf` implementation. Architect must provide the formula constant derivation and the `erf` approximation in a contract so both the builder and test author use the same reference.
+
+---
+
+### ~~BUG-WIND-DIR · Wind drift and DOPE wind clicks reversed · FE / Physics · Size XS [Must Have, safety]~~ ✅ Done (PR #247)
+
+Wind direction is where the wind comes from, but wind from the right produced rightward drift and "dial L". The engine sign is flipped (positive drift = right), the E/W menu labels and tooltip are corrected, and direction is pinned by `tests/wind-direction.test.js`.
 
 ---
 

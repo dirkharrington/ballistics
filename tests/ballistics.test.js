@@ -52,6 +52,15 @@ function buildDOM() {
         <input type="file" id="cbDragCsv" accept=".csv,text/csv" />
         <div id="cbDragCsvStatus" hidden><span id="cbDragCsvName"></span><button type="button" id="cbDragCsvClearBtn">Clear</button></div>
         <small id="cbDragCsv-error" class="field-error"></small>
+        <div id="cbDragPreview" class="cb-drag-preview" hidden>
+          <input type="radio" name="cbDragRef" id="cbDragRefG1" value="G1" checked>
+          <input type="radio" name="cbDragRef" id="cbDragRefG5" value="G5">
+          <input type="radio" name="cbDragRef" id="cbDragRefG7" value="G7">
+          <canvas id="cbDragPreviewChart" role="img" aria-label="Drag coefficient versus Mach chart."></canvas>
+          <p id="cbDragPreviewSummary"></p>
+          <ul id="cbDragPreviewWarnings" hidden></ul>
+          <small class="field-error" id="cbDragPreviewError" role="alert"></small>
+        </div>
         <div id="customBulletFormError" role="alert"></div>
         <button type="submit" id="customBulletSaveBtn">SAVE</button>
         <button type="button" id="customBulletCancelBtn">CANCEL</button>
@@ -72,11 +81,11 @@ function buildDOM() {
     <select id="windDir">
       <option value="0">N (headwind)</option>
       <option value="45">NE</option>
-      <option value="90" selected>E (→ right)</option>
+      <option value="90" selected>E (from right)</option>
       <option value="135">SE</option>
       <option value="180">S (tailwind)</option>
       <option value="225">SW</option>
-      <option value="270">W (← left)</option>
+      <option value="270">W (from left)</option>
       <option value="315">NW</option>
     </select>
     <div class="atmo-presets-row">
@@ -232,10 +241,12 @@ function buildDOM() {
 jest.mock('../app/physics/engine-async.ts', () => ({
   simulateAsync: jest.fn(),
   solveBCAsync: jest.fn(),
+  energyProfileAsync: jest.fn(),
   prewarmPhysicsWorker: jest.fn(),
 }));
 const { simulate } = require('../app/physics/engine.ts');
-const { simulateAsync } = require('../app/physics/engine-async.ts');
+const { simulateAsync, energyProfileAsync } = require('../app/physics/engine-async.ts');
+const { packEnergySamples } = require('../app/physics/packed-points.ts');
 const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY } = require('../app/prefs.js');
 const { _setCharts } = require('../app/charts.js');
 const { onSortHeaderClick, _getSortState } = require('../app/table.js');
@@ -3148,6 +3159,163 @@ describe('MH-3: renderResults calls renderDopeCard', () => {
     await mod.renderResults([result], { zeroRangeMeters: 100, windSpeedKph: 0 });
     const html = document.getElementById('dopeTable').innerHTML;
     expect(html).toContain('-1');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-8: Effective Range card wiring
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-8: Effective Range wiring', () => {
+  const J = ftLb => ftLb * 1.35582;
+  const toPoints = pairs => pairs.map(([rangeMeters, ftLb]) => (
+    { rangeMeters, dropCm: 0, velocityMps: 700, energyJoules: J(ftLb), windDriftCm: 0, timeOfFlightSec: 0 }
+  ));
+  /** A result whose fine trajectory crosses 1500 ft-lbf at `crossM`; each test uses its own distance. */
+  const crossingAt = (crossM, extra = {}) => ({
+    bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
+              muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89,
+              fine: packEnergySamples(toPoints([[0, 2000], [crossM + 0.05, 1600], [crossM + 0.3, 1400]])) },
+    request: { maxRangeMeters: 2 * crossM },
+    points: toPoints([[0, 2000], [2 * crossM, 1000]]),
+    maxOrdinateCm: 0, maxOrdinateRangeMeters: 0, supersonicLimitMeters: 820,
+    ...extra,
+  });
+  const output = () => document.getElementById('effRangeResults').textContent;
+  const EMPTY = 'Run a simulation to see effective range.';
+  const openTools = () => mod.switchTab('tools', document.getElementById('tab-tools'));
+  const openCharts = () => mod.switchTab('charts', document.getElementById('tab-tools'));
+  /** Run a simulation the way runSimulation does: render, then keep the results. */
+  const show = async results => {
+    await mod.renderResults(results, {});
+    mod._setLastResults(results);
+    await flushMicrotasks();
+  };
+  const select = () => mod._setSelectedIds(new Set(['308-win-168gr']));
+
+  beforeEach(() => {
+    const shell = new DOMParser().parseFromString(
+      require('fs').readFileSync(require('path').resolve(__dirname, '../app/index.html'), 'utf-8'),
+      'text/html',
+    );
+    document.body.append(document.importNode(shell.getElementById('effRangeCard'), true));
+    // Capped so a card that re-simulates in a loop stalls and fails instead of hanging the run.
+    energyProfileAsync.mockReset();
+    energyProfileAsync.mockImplementation(bullet => (energyProfileAsync.mock.calls.length > 20
+      ? new Promise(() => {})
+      : Promise.resolve(bullet.fine)));
+    select();
+  });
+
+  test('renderResults updates the card on every run while the Tools tab is active', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await show([crossingAt(150)]);
+    expect(output()).toContain('150 m');
+    await show([crossingAt(175)]);
+    expect(output()).toContain('175 m');
+    expect(output()).not.toContain('150 m');
+  });
+
+  test('the card samples energy through the physics worker, bypassing the cached simulation', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    const result = crossingAt(200);
+    await show([result]);
+    expect(energyProfileAsync.mock.calls).toEqual([
+      [result.bullet, { maxRangeMeters: 402, stepMeters: 0.25 }, { signal: expect.any(AbortSignal) }],
+    ]);
+    expect(simulateAsync).not.toHaveBeenCalled();
+  });
+
+  test('a render made while the tab is hidden appears when Tools is activated', async () => {
+    await show([crossingAt(250)]);
+    expect(output()).toBe('');
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toContain('250 m');
+  });
+
+  test.each([
+    ['clearing the selection', () => mod.clearSelection()],
+    ['deselecting the last bullet', () => mod.toggleBullet('308-win-168gr')],
+  ])('%s empties the card', async (_label, deselect) => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await show([crossingAt(325)]);
+    expect(output()).toContain('325 m');
+    deselect();
+    await flushMicrotasks();
+    expect(output()).toBe(EMPTY);
+  });
+
+  test('a render still waiting for the Tools tab is dropped when everything is deselected', async () => {
+    await show([crossingAt(350)]);
+    mod.clearSelection();
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toBe(EMPTY);
+  });
+
+  test('the same holds once the tools are loaded and the tab is hidden again', async () => {
+    await openTools();
+    await openCharts();
+    await show([crossingAt(375)]);
+    mod.clearSelection();
+    await flushMicrotasks();
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toBe(EMPTY);
+  });
+
+  test('deselecting before the tools are loaded leaves them unloaded', async () => {
+    await show([crossingAt(400)]);
+    mod.clearSelection();
+    await flushMicrotasks();
+    expect(output()).toBe('');
+  });
+
+  test('the next simulation fills the card again', async () => {
+    await show([crossingAt(425)]);
+    mod.clearSelection();
+    select();
+    await show([crossingAt(450)]);
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toContain('450 m');
+  });
+
+  test('with auto-compute off the card stays, like the results it describes', async () => {
+    document.getElementById('autoComputeToggle').checked = false;
+    document.getElementById('toolsPanel').classList.add('active');
+    await show([crossingAt(475)]);
+    mod.clearSelection();
+    await flushMicrotasks();
+    expect(output()).toContain('475 m');
+  });
+
+  test('a preset picked before the tools chunk loads is applied once it does', async () => {
+    await show([crossingAt(500)]);
+    document.getElementById('effRangePreset').value = 'elk';
+    await openTools();
+    await flushMicrotasks();
+    expect(document.getElementById('effRangeThreshold').value).toBe('2500');
+    // The fine samples never reach 2500 ft-lbf, so the load starts below it.
+    expect(output()).toContain('Below threshold at muzzle');
+  });
+
+  test('the preset selector is wired when the tools chunk loads', async () => {
+    await mod.switchTab('tools', document.getElementById('tab-tools'));
+    const preset = document.getElementById('effRangePreset');
+    preset.value = 'bear';
+    preset.dispatchEvent(new Event('change'));
+    expect(document.getElementById('effRangeThreshold').value).toBe('3000');
+  });
+
+  test('results without a request ignore the max range of a stale simulation request', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    const imported = crossingAt(300, { request: undefined });
+    imported.points[1].energyJoules = J(1600);
+    await mod.renderResults([imported], { maxRangeMeters: 2000 });
+    await flushMicrotasks();
+    expect(output()).toContain('≥ 600 m');
+    expect(energyProfileAsync).not.toHaveBeenCalled();
   });
 });
 
@@ -6551,5 +6719,288 @@ describe('S25-12: range card wiring', () => {
     await isoMod.setUnitSystem('imperial');
     expect(renderRangeCard).toHaveBeenCalledTimes(1);
     expect(renderRangeCard).toHaveBeenCalledWith(results, {}, 'imperial');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-13: drag curve preview wiring (contract s25-13-drag-preview.md §8.3)
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-13: drag curve preview wiring', () => {
+  const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
+  const el = id => document.getElementById(id);
+  const CSV   = 'Mach,CD\n0.0,0.25\n0.9,0.05\n2.5,0.30\n';
+  const TABLE = [{ mach: 0, cd: 0.25 }, { mach: 0.9, cd: 0.05 }, { mach: 2.5, cd: 0.30 }];
+  const CSV_B = 'Mach,CD\n0.0,0.31\n1.0,0.42\n3.0,0.28\n';
+  const TABLE_B = [{ mach: 0, cd: 0.31 }, { mach: 1, cd: 0.42 }, { mach: 3, cd: 0.28 }];
+  const LOAD_ERROR = "Couldn't load the drag curve preview. Check your connection and try again.";
+  const RECORD = {
+    id: 'custom-preview-1', name: 'Preview Load', shortName: 'PRV', bulletWeightGrains: 168,
+    ballisticCoefficientG1: 0.475, ballisticCoefficientG7: null, ballisticCoefficientG5: null,
+    bulletDiameterInches: 0.308, muzzleVelocityFps: 2650,
+  };
+
+  let isoMod;
+  let preview;       // jest.fn doubles standing in for drag-preview.js
+  let factoryRuns;   // how many times the preview chunk was requested from the registry
+  let failImport;
+  let gate;          // set to defer the chunk import
+  let onload;
+
+  function deferImport() {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    promise.catch(() => {});   // a never-requested chunk must fail an assertion, not crash the worker
+    gate = { promise, resolve, reject };
+  }
+
+  /** Load a fresh ballistics.js; `mockPreview: false` uses the real preview module. */
+  function boot({ mockPreview = true } = {}) {
+    document.body.innerHTML = '';
+    jest.resetModules();
+    jest.isolateModules(() => {
+      jest.doMock('../app/physics/engine-async.ts', () => ({
+        simulateAsync: jest.fn(),
+        solveBCAsync: jest.fn(),
+        prewarmPhysicsWorker: jest.fn(),
+      }));
+      if (mockPreview) {
+        jest.doMock('../app/drag-preview.js', () => {
+          factoryRuns++;
+          if (failImport) throw new Error('drag-preview chunk offline');
+          if (!gate) return { __esModule: true, ...preview };
+          // A thenable module namespace keeps the dynamic import() pending until the gate settles.
+          const { promise } = gate;
+          return {
+            __esModule: true,
+            then: (res, rej) => promise.then(() => res({ __esModule: true, ...preview }), rej),
+          };
+        });
+      } else {
+        jest.dontMock('../app/drag-preview.js');
+      }
+      isoMod = require('../app/ballistics.js');
+    });
+    buildDOM();
+    isoMod._resetState();
+    isoMod.init();
+  }
+
+  async function upload(text = CSV) {
+    const input = el('cbDragCsv');
+    Object.defineProperty(input, 'files', {
+      configurable: true,
+      get: () => [{ name: 'upload.csv', size: text.length }],
+    });
+    onload = null;
+    input.dispatchEvent(new Event('change'));
+    await flush();
+    onload({ target: { result: text } });
+    await flush();
+  }
+
+  beforeEach(() => {
+    preview = { showDragPreview: jest.fn(), hideDragPreview: jest.fn() };
+    factoryRuns = 0;
+    failImport = false;
+    gate = null;
+    jest.spyOn(global, 'FileReader').mockImplementation(() => ({
+      set onload(fn) { onload = fn; },
+      set onerror(_fn) {},
+      readAsText: jest.fn(),
+    }));
+  });
+
+  afterEach(() => {
+    isoMod._resetState();
+    jest.dontMock('../app/drag-preview.js');
+    jest.restoreAllMocks();
+  });
+
+  test('B-DP1 a parsed CSV shows the preview', async () => {
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    expect(preview.showDragPreview).toHaveBeenCalledTimes(1);
+    expect(preview.showDragPreview).toHaveBeenCalledWith(TABLE);
+    expect(preview.hideDragPreview).not.toHaveBeenCalled();
+  });
+
+  test('B-DP2 editing a bullet with a saved table shows a copy of it', async () => {
+    boot();
+    const record = { ...RECORD, customDragTable: TABLE };
+    isoMod._setCustomRecords([record]);
+    isoMod.openCustomBulletEdit(record.id);
+    await flush();
+    expect(preview.showDragPreview).toHaveBeenCalledTimes(1);
+    expect(preview.showDragPreview.mock.calls[0][0]).toEqual(TABLE);
+    expect(preview.showDragPreview.mock.calls[0][0]).not.toBe(TABLE);
+  });
+
+  test('B-DP3 Add, Edit without a table, and Close never load the preview chunk', async () => {
+    boot();
+    isoMod._setCustomRecords([RECORD]);
+    for (const open of [
+      () => isoMod.openCustomBulletAdd(),
+      () => isoMod.openCustomBulletEdit(RECORD.id),
+      () => isoMod.closeCustomBulletForm(),
+    ]) {
+      el('cbDragPreview').hidden = false;
+      open();
+      expect(el('cbDragPreview').hidden).toBe(true);
+      await flush();
+    }
+    expect(factoryRuns).toBe(0);
+    expect(preview.showDragPreview).not.toHaveBeenCalled();
+    expect(preview.hideDragPreview).not.toHaveBeenCalled();
+  });
+
+  test('B-DP4 Clear hides the preview, synchronously and through the module', async () => {
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    el('cbDragPreview').hidden = false;
+    el('cbDragCsvClearBtn').click();
+    expect(el('cbDragPreview').hidden).toBe(true);
+    await flush();
+    expect(preview.hideDragPreview).toHaveBeenCalledTimes(1);
+    expect(preview.showDragPreview).toHaveBeenCalledTimes(1);
+  });
+
+  test('B-DP5 a parse error hides the preview and shows the parser message', async () => {
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    await upload('Mach,CD\n0.0,abc\n1.0,0.4\n2.5,0.3\n');
+    expect(preview.hideDragPreview).toHaveBeenCalledTimes(1);
+    expect(preview.showDragPreview).toHaveBeenCalledTimes(1);
+    const { parseDragCsv } = require('../app/drag-csv.js');
+    let message;
+    try { parseDragCsv('Mach,CD\n0.0,abc\n1.0,0.4\n2.5,0.3\n'); } catch (err) { message = err.message; }
+    expect(message).toBeTruthy();
+    expect(el('cbDragCsv-error').textContent).toBe(message);
+  });
+
+  test('B-DP6 Cancel and a successful Save both hide the preview', async () => {
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    el('customBulletCancelBtn').click();
+    await flush();
+    expect(preview.hideDragPreview).toHaveBeenCalledTimes(1);
+
+    isoMod.openCustomBulletAdd();
+    await flush();
+    await upload();
+    preview.hideDragPreview.mockClear();
+    el('cbName').value = 'Preview Save';
+    el('cbShortName').value = 'PSV';
+    el('cbBulletWeightGrains').value = '168';
+    el('cbBcG1').value = '0.475';
+    el('cbBulletDiameterInches').value = '0.308';
+    el('cbMuzzleVelocityFps').value = '2650';
+    el('customBulletForm').dispatchEvent(new Event('submit', { cancelable: true }));
+    await flush();
+    expect(isoMod._getState().customRecords.map(r => r.name)).toEqual(['Preview Save']);
+    expect(preview.hideDragPreview).toHaveBeenCalledTimes(1);
+  });
+
+  test('B-DP7 Clear before the chunk resolves: only hide runs', async () => {
+    deferImport();
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    el('cbDragCsvClearBtn').click();
+    await flush();
+    expect(preview.hideDragPreview).not.toHaveBeenCalled();   // still pending
+    gate.resolve();
+    await flush();
+    expect(preview.hideDragPreview).toHaveBeenCalled();
+    expect(preview.showDragPreview).not.toHaveBeenCalled();
+  });
+
+  test('B-DP7 a re-upload before the chunk resolves shows only the latest table', async () => {
+    deferImport();
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload(CSV);
+    await upload(CSV_B);
+    expect(preview.showDragPreview).not.toHaveBeenCalled();
+    gate.resolve();
+    await flush();
+    expect(preview.showDragPreview).toHaveBeenCalled();
+    for (const [table] of preview.showDragPreview.mock.calls) expect(table).toEqual(TABLE_B);
+  });
+
+  test('B-DP8 a failed chunk load reports in the preview box and a later sync retries', async () => {
+    failImport = true;
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    expect(el('cbDragPreview').hidden).toBe(false);
+    expect(el('cbDragPreviewError').textContent).toBe(LOAD_ERROR);
+    expect(factoryRuns).toBe(1);
+
+    failImport = false;
+    await upload();
+    expect(factoryRuns).toBe(2);
+    expect(preview.showDragPreview).toHaveBeenCalledWith(TABLE);
+  });
+
+  test('B-DP8 Clear after a failed load hides the box at once without reloading', async () => {
+    failImport = true;
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    expect(el('cbDragPreview').hidden).toBe(false);
+    el('cbDragCsvClearBtn').click();
+    expect(el('cbDragPreview').hidden).toBe(true);
+    await flush();
+    expect(factoryRuns).toBe(1);
+  });
+
+  test('B-DP8b a load that fails after Clear leaves the box hidden and empty', async () => {
+    deferImport();
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    el('cbDragCsvClearBtn').click();
+    expect(factoryRuns).toBe(1);                              // the import is in flight
+    gate.reject(new Error('drag-preview chunk offline'));
+    await flush();
+    expect(el('cbDragPreview').hidden).toBe(true);
+    expect(el('cbDragPreviewError').textContent).toBe('');
+  });
+
+  test('B-DP9 _resetState forgets the loaded preview chunk', async () => {
+    boot();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    expect(factoryRuns).toBe(1);
+    isoMod._resetState();
+    isoMod.openCustomBulletAdd();
+    await flush();
+    expect(preview.hideDragPreview).not.toHaveBeenCalled();
+  });
+
+  test('real preview module: upload draws the chart and Cancel destroys it', async () => {
+    boot({ mockPreview: false });
+    const chartJs = require('chart.js');
+    chartJs.Chart.mockClear();
+    chartJs._mockDestroy.mockClear();
+    isoMod.openCustomBulletAdd();
+    await upload();
+    expect(el('cbDragPreview').hidden).toBe(false);
+    expect(el('cbDragPreviewSummary').textContent)
+      .toBe('3 points · Mach 0.00–2.50 · Cd 0.050–0.300');
+    expect(el('cbDragPreviewWarnings').querySelectorAll('li')).toHaveLength(1);
+    const previewCalls = chartJs.Chart.mock.calls.filter(([canvas]) => canvas === el('cbDragPreviewChart'));
+    expect(previewCalls).toHaveLength(1);
+
+    el('customBulletCancelBtn').click();
+    await flush();
+    expect(el('cbDragPreview').hidden).toBe(true);
+    expect(el('cbDragPreviewSummary').textContent).toBe('');
+    expect(chartJs._mockDestroy).toHaveBeenCalledTimes(1);
   });
 });

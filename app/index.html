@@ -108,15 +108,15 @@
           <input type="number" id="windSpeed" value="16" min="0" max="80" step="1">
         </div>
         <div class="param-group">
-          <label>Wind Dir <span title="Direction wind is coming FROM. 90°=E=right crosswind (full value).">ℹ</span></label>
+          <label>Wind Dir <span title="Direction wind is coming FROM, relative to your line of fire (N = headwind). 90° = E = full crosswind from your right, which pushes the bullet left.">ℹ</span></label>
           <select id="windDir">
             <option value="0">N (headwind)</option>
             <option value="45">NE</option>
-            <option value="90" selected>E (→ right)</option>
+            <option value="90" selected>E (from right)</option>
             <option value="135">SE</option>
             <option value="180">S (tailwind)</option>
             <option value="225">SW</option>
-            <option value="270">W (← left)</option>
+            <option value="270">W (from left)</option>
             <option value="315">NW</option>
           </select>
         </div>
@@ -290,6 +290,23 @@
               <button type="button" id="cbDragCsvClearBtn">Clear</button>
             </div>
             <small class="field-error" id="cbDragCsv-error"></small>
+            <div id="cbDragPreview" class="cb-drag-preview" hidden>
+              <div class="cb-drag-preview-title" id="cbDragPreviewTitle">Cd curve preview</div>
+              <fieldset class="cb-drag-ref">
+                <legend>Reference curve</legend>
+                <label><input type="radio" name="cbDragRef" id="cbDragRefG1" value="G1" checked> G1</label>
+                <label><input type="radio" name="cbDragRef" id="cbDragRefG5" value="G5"> G5</label>
+                <label><input type="radio" name="cbDragRef" id="cbDragRefG7" value="G7"> G7</label>
+              </fieldset>
+              <div class="cb-drag-preview-wrap">
+                <canvas id="cbDragPreviewChart" role="img"
+                        aria-label="Drag coefficient versus Mach chart."></canvas>
+              </div>
+              <p class="tool-note" id="cbDragPreviewSummary" aria-live="polite"></p>
+              <ul id="cbDragPreviewWarnings" class="cb-drag-preview-warnings"
+                  aria-label="Unusual drag values" hidden></ul>
+              <small class="field-error" id="cbDragPreviewError" role="alert"></small>
+            </div>
           </div>
           <!-- Form-level error -->
           <div id="customBulletFormError" class="form-error" role="alert"></div>
@@ -575,6 +592,30 @@
               <table id="frhpTable" class="frhp-table"></table>
             </div>
           </details>
+        </section>
+
+        <!-- Effective range (S25-8) -->
+        <section class="tool-card" id="effRangeCard" aria-labelledby="effRangeTitle">
+          <h3 class="tool-title" id="effRangeTitle">EFFECTIVE RANGE</h3>
+          <div class="tool-row">
+            <label for="effRangePreset">Game preset</label>
+            <select id="effRangePreset">
+              <option value="">Custom</option>
+              <option value="small">Small Game (500 ft-lbf)</option>
+              <option value="deer" selected>Deer (1500 ft-lbf)</option>
+              <option value="elk">Elk (2500 ft-lbf)</option>
+              <option value="bear">Large Bear (3000 ft-lbf)</option>
+            </select>
+          </div>
+          <div class="tool-row">
+            <label for="effRangeThreshold">Min. energy (ft-lbf)</label>
+            <input type="number" id="effRangeThreshold" value="1500" min="100" max="5000" step="1"
+                   inputmode="decimal" aria-describedby="effRangeThresholdJ effRangeError">
+          </div>
+          <p class="tool-note" id="effRangeThresholdJ"></p>
+          <small class="field-error" id="effRangeError" role="alert"></small>
+          <div class="tool-results" id="effRangeResults" aria-live="polite"></div>
+          <p class="tool-note" id="effRangeSafety">Energy only. Check drop, wind and your own accuracy before taking a shot.</p>
         </section>
 
         <!-- MOA / MRAD calculator -->

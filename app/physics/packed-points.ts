@@ -52,6 +52,19 @@ export function packPoints(points: readonly TrajectoryPoint[]): {
 }
 
 /**
+ * Compact `[rangeMeters, energyJoules]` pairs: all that the Effective Range card
+ * keeps from a finely sampled trajectory (S25-8).
+ */
+export function packEnergySamples(points: readonly TrajectoryPoint[]): Float64Array<ArrayBuffer> {
+  const samples = new Float64Array(points.length * 2);
+  for (let i = 0; i < points.length; i++) {
+    samples[2 * i]     = points[i]!.rangeMeters;
+    samples[2 * i + 1] = points[i]!.energyJoules;
+  }
+  return samples;
+}
+
+/**
  * Unpacks a flat Float64Array produced by packPoints() back into TrajectoryPoint objects.
  * Omits the `coriolisDeflectionCm` key entirely when `!hasCoriolis` or `Number.isNaN(cor)`.
  * Omits the `coriolisVerticalCm` key entirely when `!hasEotvos` or `Number.isNaN(eot)`.

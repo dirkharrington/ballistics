@@ -76,7 +76,11 @@ Wind drift uses the Pejsa time-of-flight method. Lateral drift is proportional t
 drift = windSpeed_fps × (TOF_actual − rangeYd × 3 / (mv × cos θ)) × 12
 ```
 
-When barrel twist rate is supplied, gyroscopic spin drift is computed via the Litz simplified formula using the Miller stability factor. When latitude and shooting azimuth are supplied, first-order Coriolis lateral deflection and Eötvös vertical deflection are applied.
+`windSpeed_fps` is the crosswind component, positive toward the right: `−windSpeed × sin(windDirection)`. Wind direction is where the wind comes **from**, relative to the line of fire (N / 0° = headwind, E / 90° = from the right).
+
+All lateral values (wind drift, spin drift, Coriolis) use **positive = bullet moves right**. Wind from the right therefore gives negative wind drift, and the DOPE card wind clicks say to dial `R`. DOPE wind clicks correct for wind drift only, not spin drift or Coriolis.
+
+When barrel twist rate is supplied, gyroscopic spin drift (right-hand twist) is computed via the Litz simplified formula using the Miller stability factor. When latitude and shooting azimuth are supplied, first-order Coriolis lateral deflection is computed; Eötvös vertical deflection is opt-in. Spin drift, Coriolis and Eötvös are reported separately and are not added into the drop or wind drift values.
 
 ---
 
