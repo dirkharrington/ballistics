@@ -3275,6 +3275,14 @@ Wind direction is where the wind comes from, but wind from the right produced ri
 
 ---
 
+### ~~ELEV-2 · Line-of-sight elevation: versioned result files and interface · FE · Size M [Must Have, safety]~~ ✅ Done
+
+UI and file half of the line-of-sight fix (contract `contracts/elevation-line-of-sight.md` §6–§10, ADR 012); ships together with ELEV-1 (engine). JSON exports carry `exportVersion: 2`; older files are corrected only under the contract's rules and are otherwise hidden; a one-time notice tells returning users to discard old DOPE cards; truing and the BC back-calculator require a range beyond the zero; the muzzle row shows no angles.
+
+**Follow-ups:** a legacy export made with a step near 100 m fails the 200 m node-span rule (§6.3 E5) and is hidden, although §6.3 says every UI default passes (architect to confirm the rule); set `lastReq` only after a successful run (§10.3).
+
+---
+
 ## Sprint 26 — App Experience Optimization
 
 **Sprint Goal:** Eliminate mobile, layout, light-theme, keyboard-accessibility, and daily workflow friction across the SPA so desktop and field-mobile shooters get scrollable panels at every viewport, legible charts in both themes, actionable hover/tap holdovers, organized parameters, frictionless DOPE/truing tools, and clear visual feedback — while preserving 100/100/100/100 Jest coverage, `knip` cleanliness, and strict CSP compliance.

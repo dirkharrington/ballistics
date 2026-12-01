@@ -1423,6 +1423,27 @@ tr:hover td { background: var(--bg3); }
   padding: 8px 12px;
   background: rgba(248, 113, 113, 0.08);
   margin-bottom: 8px;
+  overflow-wrap: anywhere; /* long bullet names must wrap at 320 px */
+}
+
+.notice p,
+.notice ul {
+  margin-bottom: 6px;
+}
+
+.notice ul {
+  padding-left: 20px;
+}
+
+.notice button {
+  font: inherit;
+  min-height: 24px;
+  padding: 2px 14px;
+  color: var(--text);
+  background: transparent;
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  cursor: pointer;
 }
 
 /* Card action row on custom bullet cards */
