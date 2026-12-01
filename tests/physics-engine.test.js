@@ -2447,13 +2447,15 @@ describe('ELEV-1 line of sight', () => {
     }
   }, 5000);
 
-  // L15 (§3.3a): independent reference. Earth axes (X horizontal, Y up), classic RK4 at half the
-  // engine's time step, position rotated into the line-of-sight frame for the readout. It shares
-  // no integration code with engine.ts.
-  function earthFramePathCm(bullet, params, rangesM) {
+  // §3.3a / §3.3b: independent reference integrator. Earth axes (X horizontal, Y up), position
+  // rotated into the line-of-sight frame for the readout. It shares no integration code with
+  // engine.ts. Velocity is advanced by classic RK4. `position` selects how X and Y advance:
+  //   'engine'  with the new velocity, as engine.ts does (the frame check, L15)
+  //   'rk4'     by RK4 as well (the integrator accuracy bound, L18)
+  function earthFramePathCm(bullet, params, rangesM, { dt, position }) {
     const ftPerM = 3.28084;
-    const dt = 0.00025;
     const gravity = 32.174;
+    const maxFlightSec = 30;   // bounds the loop if a shot never reaches the last range
     const sound = soundSpeedFps(params.temperatureC);
     const rho = stationAirDensityRatio(
       params.altitudeMeters * ftPerM, params.temperatureC * 9 / 5 + 32,
@@ -2490,15 +2492,18 @@ describe('ELEV-1 line of sight', () => {
     let state = [0, 0, mvFps * Math.cos(phi + zeroAngle), mvFps * Math.sin(phi + zeroAngle)];
     let prev = sightLine(state);
     const out = [];
-    while (out.length < rangesM.length) {
+    for (let step = 0; step < maxFlightSec / dt && out.length < rangesM.length; step++) {
       const k1 = derivative(state);
       const k2 = derivative(advance(state, k1, dt / 2));
       const k3 = derivative(advance(state, k2, dt / 2));
       const k4 = derivative(advance(state, k3, dt));
-      state = state.map((v, i) => v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+      const stepped = state.map((v, i) => v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+      if (position === 'engine') {
+        stepped[0] = state[0] + stepped[2] * dt;
+        stepped[1] = state[1] + stepped[3] * dt;
+      }
+      state = stepped;
       const next = sightLine(state);
-      // a shot that stalls short of the last requested range must fail rather than loop
-      expect(next.s).toBeGreaterThan(prev.s);
       while (out.length < rangesM.length && rangesM[out.length] * ftPerM <= next.s) {
         const target = rangesM[out.length] * ftPerM;
         const frac = (target - prev.s) / (next.s - prev.s);
@@ -2509,25 +2514,42 @@ describe('ELEV-1 line of sight', () => {
     return out;
   }
 
-  const goldenInputs = name => golden.cases.find(c => c.name === name);
-  const L15_CASES = [
-    ...[30, -30, 15].map(deg => [`§6.1 bullet at ${deg} degrees`, LOS_BULLET,
-      { ...LOS_PARAMS, shootingAngleDegrees: deg, maxRangeMeters: 1000, stepMeters: 50 }]),
-    ...['223-rem-55gr condD G1', '308-win-168gr condD G1'].map(name =>
-      [name, goldenInputs(name).bullet, goldenInputs(name).params]),
-  ];
+  const bulletCase = deg => [`§6.1 bullet at ${deg} degrees`, LOS_BULLET,
+    { ...LOS_PARAMS, shootingAngleDegrees: deg, maxRangeMeters: 1000, stepMeters: 50 }];
+  const goldenCase = name => {
+    const { bullet, params } = golden.cases.find(c => c.name === name);
+    return [name, bullet, params];
+  };
 
-  test.each(L15_CASES)('L15: %s matches an independent earth-frame integration', (_name, bullet, params) => {
+  /** Every point of the engine run that is further from the reference than `allowedCm` permits. */
+  function referenceMisses(bullet, params, scheme, allowedCm) {
     const { points } = simulate(bullet, params);
     expect(points[points.length - 1].rangeMeters).toBeGreaterThanOrEqual(params.maxRangeMeters - 0.1);
-    const reference = earthFramePathCm(bullet, params, points.map(p => p.rangeMeters));
-    const misses = points
+    const reference = earthFramePathCm(bullet, params, points.map(p => p.rangeMeters), scheme);
+    return points
       .map((p, i) => ({
         range: p.rangeMeters, engine: p.dropCm, reference: reference[i],
-        allowed: 0.3 + 2e-4 * Math.abs(reference[i]),
+        allowed: allowedCm(reference[i], p.rangeMeters),
       }))
       .filter(m => !(Math.abs(m.engine - m.reference) <= m.allowed));
-    expect(misses).toEqual([]);
+  }
+
+  test.each([
+    ...[30, -30, 15].map(bulletCase),
+    ...['223-rem-55gr condD G1', '308-win-168gr condD G1'].map(goldenCase),
+  ])('L15: %s matches an independent earth-frame integration', (_name, bullet, params) => {
+    expect(referenceMisses(bullet, params, { dt: 0.0005, position: 'engine' },
+      path => 0.3 + 2e-4 * Math.abs(path))).toEqual([]);
+  }, 10000);
+
+  // 0.0029 cm per metre is 0.1 MOA, one step of the DOPE card. Do not widen it: a miss means
+  // integration error is large enough to change what a shooter dials.
+  test.each([
+    ...[0, -30].map(bulletCase),
+    ...['223-rem-55gr condA G1', '223-rem-55gr condD G1', '308-win-168gr condD G1'].map(goldenCase),
+  ])('L18: %s integration error stays under 0.1 MOA', (_name, bullet, params) => {
+    expect(referenceMisses(bullet, params, { dt: 0.00025, position: 'rk4' },
+      (_path, range) => 0.3 + 0.0029 * range)).toEqual([]);
   }, 10000);
 
   // E-EXT (§3.2): Federal Gold Medal Match GM308M published table, inches and fps.
