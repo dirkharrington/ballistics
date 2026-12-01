@@ -3301,7 +3301,7 @@ An imported file whose results have different max ranges (hand-edited or merged;
 
 ---
 
-### BUG-SWEEP-MULTI · Sweep draws nothing when two or more bullets are selected · FE · Size XS [Must Have]
+### ~~BUG-SWEEP-MULTI · Sweep draws nothing when two or more bullets are selected · FE · Size XS [Must Have]~~ ✅ Done (PR #256)
 
 Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bullet legend's `generateLabels` reads `_getChartMeta(def.id).sweepHidden`, but the metadata is stored by `_setChartEntry` only after `new ChartCtor(...)` returns. Chart.js calls `generateLabels` inside the constructor, so it throws `TypeError: Cannot read properties of undefined (reading 'sweepHidden')` (reproduced with chart.js 4.6.1). Fix: have the legend callbacks use the local `sweepHidden` object, or store the metadata first. Tests missed it because the mock chart never calls `generateLabels` during construction and the E2E sweep selects one bullet; add both a unit test that does and a two-bullet E2E sweep.
 
@@ -3316,6 +3316,8 @@ Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bu
 ### BUG-STALE-TOOLS · Tool cards and sweeps keep old content · FE · Size S [Should Have]
 
 With auto-compute on, deselecting every bullet empties only the Effective Range card; the DOPE, MPBR, hit probability and range cards keep showing, and can print, the old bullets. A unit toggle during a sweep updates the range card but leaves the DOPE, MPBR and hit probability cards in the old units. `clearSweep` also does not abort a sweep that is still running, so it can re-enter sweep mode after being cleared.
+
+`clearSweep` part done in PR #256: clearing now cancels the running sweep. The tool card items above remain open.
 
 ---
 
