@@ -3,6 +3,21 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-11-30: ELEV-1/ELEV-2 line-of-sight elevation and result file v2 (safety fix)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `elevation-line-of-sight.md` | 1.0.0 | New. **Bug:** `dropCm` was bore-line-relative and no UI converted it, so DOPE, table, charts, MPBR, exports and truing were off by `x·tan θ₀ − h` (about 2–4 MOA too much elevation for typical rounds).<br>**ELEV-1 (engine):** `dropCm` becomes the path relative to the line of sight (−sight height at the muzzle, ≈ 0 at the zero). Zero on level ground; inclined shots integrated in the line-of-sight frame with gravity split along/across the path; `rangeMeters` = slant range. `maxOrdinateCm` = line-of-sight peak, every RK4 step. `integrateTrajectoryFps` 9th parameter becomes `losAngleRad`, plus a trailing `sightHtFt`. `solveBC` is line-of-sight-relative and returns `null` for `rangeM ≤ 100`. Level-fire x/y/t/v stay bit-identical (golden gate GG1–GG4).<br>**ELEV-2 (UI/files):** JSON export adds `exportVersion: 2` per result. Import classifies legacy files: elevation corrected by an exact quadratic-zero rule when the request has zero, sight height and angle 0; wind sign corrected when every non-zero drift has the pre-#247 sign; anything else withheld (`–`, or `±` for wind). `exportVersion > 2` is rejected. New `#importNotice`; one-time `#physicsNotice` (`bv_physicsNotice = 'los1'`) for returning users and trued bullets; truing needs a range beyond the zero; labels for the angle and the BC back-calculator; muzzle row angles `–`.<br>Coriolis/Eötvös magnitude left as is pending Q1. | Internal: **yes** (meaning of `dropCm`, `maxOrdinateCm`, `rangeMeters` on inclines; zero model; `solveBC` domain; `@internal` signature). File format: **yes, versioned** (new files carry `exportVersion: 2`; old files are migrated on import; old app versions can still open new files). Wire: **none** |
+| `docs/adr/012-line-of-sight-drop-and-result-file-v2.md` | ADR 012 (Proposed) | New. Engine emits line-of-sight values; per-result file version; correct-or-withhold import policy. | n/a |
+| `spa1-ts-engine.md` | 1.2.0 | §4.2 `windDirectionDeg` row and §4.5 `windDriftCm` row corrected to the PR #247 sign (wind from 90° gives negative drift). §4.2 shooting-angle row and §4.5 `dropCm`/`maxOrdinateCm` rows marked superseded by ELEV-1 on merge. | No (documentation catches up with merged code) |
+| `engine-drag-calibration.md` | 1.1.2 | §6.3 `windDriftCm` column negated (PR #247 sign); path column labelled as `dropCm` since ELEV-1 (two values re-rounded); §6.2 items 7–8, §6.4 bands and the §7.3 spot check (`windDriftCm < −90`) amended. | No (documentation) |
+| `s25-12-range-card.md` | 1.1.0 | Wind vectors fixed (P500 −30.0, RC3/RC4). Conditions now prefer `results[0].request`, falling back to `req` (devsecops Medium: failed run + unit toggle printed wrong conditions); RC17 rewritten, RC26 added. Q3 corrected: two bullets at 1000 m / 25 m print on two pages. Conditions line adds `Sight` and `Angle`; `buildRangeCardRows` takes optional `provenance` (RC25). Must not merge before ELEV-1. | Internal: **yes** for PR #249 (unmerged): changed precedence, conditions string and test vectors. Wire: **none** |
+| `s25-13-drag-preview.md` | 1.0.1 | §1 reason 2 corrected (reference tables are in the preloaded `physics` chunk). §3.4 adds the three `.cb-drag-ref` label/input rules already in `ballistics.css`. | No (documentation matches merged code) |
+
+User-visible (once ELEV-1 and ELEV-2 ship): every elevation number changes and is now measured from the line of sight. The muzzle row shows minus the sight height. Inclined shots keep the level zero and read slant ranges. Old exported JSON files are corrected on import where that is safe, and anything that can't be checked is hidden or shown without a wind direction. Returning users see a one-time warning to discard old DOPE cards and to re-true bullets.
+
+---
+
 ## 2026-11-30: S25-12 range card and S25-13 drag curve preview
 
 | Contract | Version | Change | Breaking |

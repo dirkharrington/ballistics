@@ -1,6 +1,13 @@
 # Contract: Printable step-interval range card (S25-12)
 
-**Version:** 1.0.0 · **Date:** 2026-11-30 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking.
+**Version:** 1.1.0 · **Date:** 2026-11-30 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking; Q3 is resolved.
+
+**1.1.0 amendments (rework PR #249 against these):**
+- **A1 Wind sign in the test vectors.** Since PR #247, wind from 90° gives *negative* drift. Fixture P500 now has `windDriftCm: -30.0`; RC3 and RC4 change to match (§8.1).
+- **A2 Conditions source (devsecops Medium finding).** `lastReq` is assigned before a run succeeds (`ballistics.js` line 767), so a failed run followed by a unit toggle printed the failed run's conditions above the previous results. §4.2 step 3 now prefers `results[0].request` (the exact object the results were computed from) and falls back to `req` only when the result has none (imports). RC17 is rewritten.
+- **A3 Q3 corrected.** At 1000 m / 25 m, two bullets print on **two** pages, not one (§0, §10).
+- **A4 Elevation (ELEV-1, `elevation-line-of-sight.md`).** `dropCm` is the path relative to the line of sight. The conditions line adds the sight height and angle, because elevation now depends on them (§3.3). Imported results whose elevation or wind could not be verified are withheld (§3.2, RC25).
+- **A5 Merge order.** This card prints elevation, so it must not reach `main` before ELEV-1 (`elevation-line-of-sight.md` §10.3).
 **Owner:** architect · **Builder:** ux-frontend (there is no backend; the SPA is pure-browser)
 **Wire impact:** none. All work is local, synchronous DOM rendering on the main thread. No storage, URL or network change.
 
@@ -22,7 +29,7 @@
 - **Rows are not exact multiples of the step.** The engine steps in yards (`stepYd = stepMeters / 0.9144`) and rounds `rangeMeters` to 0.1 m, so a 25 m step yields 925, 950.1, 975.1, 1000 (see `tests/fixtures/spa1-golden.json`). Display values are rounded to whole units (§3).
 - **The engine can emit one point past `maxRange`.** The loop condition is `x/3 <= maxRangeYd + stepYd`, so a point at `maxRange + step` is possible, though rare. Rows are filtered to `rangeMeters <= maxRangeMeters + 0.5` (§3.2).
 - **The trajectory can end early.** The loop stops when the horizontal speed drops below 100 ft/s (`MIN_VEL_FPS`). §4.2 adds a note row for that case.
-- **"Single page" is not always possible.** At the default 1000 m / 25 m, one bullet is 41 rows and fits a page. At 2000 m / 10 m with 5 bullets it is 1005 rows. Print CSS repeats the header on each page and avoids splitting rows (§5). See §10 Q3.
+- **"Single page" is not always possible.** At the default 1000 m / 25 m, one bullet is 41 step rows plus its heading and fits a page. Two bullets print on **two pages**: each section is kept together (`break-inside: avoid-page`), and two sections don't fit one sheet (corrected in 1.1.0; 1.0.0 said two fit). At 2000 m / 10 m with 5 bullets it is 1005 rows. Print CSS repeats the header on each page and avoids splitting rows (§5). See §10 Q3.
 
 **Files**
 
@@ -72,9 +79,10 @@ export function rangeCardHeaders(unitSystem);
  * @param {object[]} points           TrajectoryPoint objects (not a packed buffer)
  * @param {number}   [maxRangeMeters] rows with rangeMeters > maxRangeMeters + 0.5 are dropped; non-finite or ≤ 0 means no cap
  * @param {'metric'|'imperial'} [unitSystem='metric']
+ * @param {{ elevation?: string, wind?: string }} [provenance]  result.provenance of an imported result (1.1.0); absent = trusted
  * @returns {RangeCardRow[]}
  */
-export function buildRangeCardRows(points, maxRangeMeters, unitSystem = 'metric');
+export function buildRangeCardRows(points, maxRangeMeters, unitSystem = 'metric', provenance = undefined);
 
 /** @returns {string} the conditions line (§3.3), or '' when the request lacks required fields. */
 export function formatRangeCardConditions(req, unitSystem = 'metric');
@@ -85,7 +93,7 @@ export function initRangeCard();
 /**
  * Render (or re-render) #rangeCardTable from the latest results.
  * @param {object[]|null} results
- * @param {object|null}   req        last simulation request (lastReq); may be {} after a JSON import
+ * @param {object|null}   req        fallback request (lastReq), used only when results[0] has no usable request (§4.2 step 3); may be {} after a JSON import
  * @param {'metric'|'imperial'} [unitSystem='metric']
  */
 export function renderRangeCard(results, req, unitSystem = 'metric');
@@ -96,10 +104,10 @@ export function renderRangeCard(results, req, unitSystem = 'metric');
 type RangeCardRow = {
   rangeM:   number;   // canonical metres, used for the "ends early" check
   range:    string;   // e.g. '500'
-  drop:     string;   // e.g. '-150.0'
-  elevMoa:  string;   // e.g. '+10.3', or '–' at range 0
-  wind:     string;   // e.g. '+30.0'
-  windMoa:  string;   // e.g. '+2.1', or '–' at range 0
+  drop:     string;   // e.g. '-150.0', or '–' when elevation is unverified (1.1.0)
+  elevMoa:  string;   // e.g. '+10.3', or '–' at range 0 or when elevation is unverified
+  wind:     string;   // e.g. '-30.0', or '±30.0' when wind direction is unverified (1.1.0)
+  windMoa:  string;   // e.g. '-2.1', '±2.1', or '–' at range 0
   velocity: string;   // e.g. '600'
   energy:   string;   // e.g. '2000'
 };
@@ -126,9 +134,10 @@ Only these exports. Anything else (formatters, state) stays module-private so kn
 Build the unit parts with `unitLabel(kind, sys)` for kinds `range`, `drop`, `drift`, `velocity` and `energy`. Do not hard-code them. The imperial energy label is the app's existing `ft·lb`, not the story's "ft-lbf".
 
 **Sign conventions.** These are the app's existing vocabulary, so the printed card agrees with the screen:
-- `Drop` is signed as in the Data table: negative means below the line of sight.
+- `Drop` is signed as in the Data table: negative means below the line of sight. Since ELEV-1 the engine's `dropCm` *is* the line-of-sight path, so the muzzle row reads minus the sight height and the zero row reads about 0 (1.1.0; before ELEV-1 it was the bore-line drop and this card would have printed the wrong elevation).
 - `MOA↑` is the **elevation correction**: positive means dial up. It is the same number as the Data table's `MOA` column and the DOPE card's `MOA↑` column. This is how the card reads the story's "drop (MOA)" requirement.
-- `Wind` and `Wind MOA` are signed as drift (positive means the bullet drifts right), as in the DOPE card's `Wind MOA` column.
+- `Wind` and `Wind MOA` are signed as drift (positive means the bullet drifts right), as in the DOPE card's `Wind MOA` column. Wind from 0°–180° (from the right) gives negative values (PR #247).
+- `Range` is the distance along the line of sight (slant range on an incline, ELEV-1).
 
 ### 3.2 Row values (`buildRangeCardRows`)
 
@@ -155,6 +164,10 @@ rows = points
   }))
 ```
 
+- **Provenance (1.1.0).** `buildRangeCardRows` receives `result.provenance` (only imported results have one; see `elevation-line-of-sight.md` §6). Read it with optional chaining; don't import `provenance.js`.
+  - `provenance?.elevation === 'unverified'` → `drop` and `elevMoa` are `'–'` on every row.
+  - `provenance?.wind === 'unverified'` → `wind` and `windMoa` are `fmtAbs(v)`: `'–'` if not finite; otherwise `r = Math.round(Math.abs(v) * 10) / 10`, and the text is `r.toFixed(1)` when `r === 0`, else `'±' + r.toFixed(1)` (U+00B1). `v` is the same display value the signed path uses.
+  - Any other value, or no provenance: the signed values above.
 - Keep the input order. Engine points are already ascending.
 - `toDisplay` returns non-numbers unchanged, so `fmt1` and `fmtInt` must check `Number.isFinite` on their argument. A missing or `NaN` field renders `–` (U+2013).
 - Do **not** use `formatNumber` (Intl thousands separators). Plain integers keep the tests locale-independent and the print columns narrow.
@@ -164,23 +177,26 @@ rows = points
 A printed card with no conditions is easy to misuse in the field, so the card states the inputs it was computed for.
 
 ```
-Zero {zero} {rUnit} · Wind {ws} {wsUnit} from {dir}° · {temp} {tUnit} · Alt {alt} {aUnit}
+Zero {zero} {rUnit} · Sight {sh} {shUnit} · Angle {ang}° · Wind {ws} {wsUnit} from {dir}° · {temp} {tUnit} · Alt {alt} {aUnit}
 ```
 
 | Token | Value |
 |---|---|
 | `zero` | `Math.round(toDisplay('range', req.zeroRangeMeters, sys))` |
+| `sh` (1.1.0) | `String(toDisplay('sightHeight', req.sightHeightMm ?? 38.1, sys))` (the engine default when absent; `toDisplay` already rounds to 0.01 in) |
+| `ang` (1.1.0) | `Math.round(req.shootingAngleDegrees ?? 0) + 0` (`+ 0` avoids `-0°`) |
 | `ws` | `Math.round(toDisplay('windSpeed', req.windSpeedKph, sys))` |
 | `dir` | `Math.round(req.windDirectionDeg ?? 90)` (the engine default; the sidebar label says this is the direction the wind blows FROM) |
 | `temp` | `Math.round(toDisplay('temp', req.temperatureC, sys))` |
 | `alt` | `Math.round(toDisplay('altitude', req.altitudeMeters, sys))` |
-| units | `unitLabel('range' / 'windSpeed' / 'temp' / 'altitude', sys)` |
+| units | `unitLabel('range' / 'sightHeight' / 'windSpeed' / 'temp' / 'altitude', sys)` |
 
 - The separator is ` · ` (space, U+00B7, space).
-- Return `''` when `req` is null or not an object, or when any of `zeroRangeMeters`, `windSpeedKph`, `temperatureC`, `altitudeMeters` is not finite.
-- Examples (exact):
-  - Metric, `{ zeroRangeMeters: 100, windSpeedKph: 16, windDirectionDeg: 90, temperatureC: 15, altitudeMeters: 0 }` → `Zero 100 m · Wind 16 km/h from 90° · 15 °C · Alt 0 m`
-  - Same request, imperial → `Zero 109 yd · Wind 10 mph from 90° · 59 °F · Alt 0 ft`
+- Return `''` when `req` is null or not an object, or when any of `zeroRangeMeters`, `windSpeedKph`, `temperatureC`, `altitudeMeters` is not finite, or when `sightHeightMm` or `shootingAngleDegrees` is present (not `null`/`undefined`) but not finite.
+- Examples (exact, 1.1.0):
+  - Metric, `{ zeroRangeMeters: 200, sightHeightMm: 38.1, shootingAngleDegrees: 0, windSpeedKph: 16, windDirectionDeg: 90, temperatureC: 15, altitudeMeters: 0 }` → `Zero 200 m · Sight 38.1 mm · Angle 0° · Wind 16 km/h from 90° · 15 °C · Alt 0 m`
+  - Same request, imperial → `Zero 219 yd · Sight 1.5 in · Angle 0° · Wind 10 mph from 90° · 59 °F · Alt 0 ft`
+  - Metric with `sightHeightMm` and `shootingAngleDegrees` absent → same metric string (defaults 38.1 and 0). With `shootingAngleDegrees: -30` → `… · Angle -30° · …`
 
 ### 3.4 Other exact strings
 
@@ -234,13 +250,15 @@ Zero {zero} {rUnit} · Wind {ws} {wsUnit} from {dir}° · {temp} {tUnit} · Alt 
    - hide `#rangeCardConditions` and empty its text
    - set `#rangeCardPrintBtn.disabled = true`
    - return.
-3. `effReq = (req && Number.isFinite(req.zeroRangeMeters)) ? req : (results[0].request ?? null)`. `maxM = effReq?.maxRangeMeters` (non-finite means no cap).
+3. **(Changed in 1.1.0.)** `hasZero = o => o != null && typeof o === 'object' && Number.isFinite(o.zeroRangeMeters) && o.zeroRangeMeters > 0`. `effReq = hasZero(results[0].request) ? results[0].request : (hasZero(req) ? req : null)`. `maxM = effReq?.maxRangeMeters` (non-finite means no cap).
+   - Why: `results[0].request` is the exact object the displayed rows were computed from (`engine-async.ts` returns the caller's `params`). `lastReq` is assigned before a run succeeds (`ballistics.js` line 767), so after a failed run it describes inputs that produced no results. JSON imports have no `request`, so they still fall back to `req` (`{}` today, so no conditions line and no cap).
+   - 1.0.0 had the opposite order (`req` first).
 4. Build into a `DocumentFragment`, then `table.replaceChildren(fragment)` **once**. This makes re-renders idempotent, with no duplicate `thead`/`tbody` on a unit toggle or rerun.
    - `<thead><tr>`: 7 × `<th scope="col">` from `rangeCardHeaders(sys)`.
    - For each `r` at index `i`, in `results` order (that is `selectedIds` insertion order; see S25-14 §4.1):
      - `<tbody class="range-card-section" data-bullet-index="{i}">`
      - Heading row: `<tr class="range-card-bullet-row"><th scope="rowgroup" colspan="7">` with `textContent` = name + suffix (§3.4).
-     - One `<tr>` per `buildRangeCardRows(r.points ?? [], maxM, sys)` row. The first cell is `<th scope="row">` (range), and the other six are `<td>`, in header order.
+     - One `<tr>` per `buildRangeCardRows(r.points ?? [], maxM, sys, r.provenance)` row. The first cell is `<th scope="row">` (range), and the other six are `<td>`, in header order.
      - If the row list is empty: one `<tr class="range-card-note-row"><td colspan="7">No trajectory data.</td></tr>`.
      - Otherwise, if `maxM` is finite and > 0 and the last row's `rangeM < maxM − 0.5`: append `<tr class="range-card-note-row"><td colspan="7">Trajectory ends at {range} {rUnit}.</td></tr>`.
 5. Hide `#rangeCardEmpty`. Set `#rangeCardConditions.textContent = formatRangeCardConditions(effReq, sys)`, and `hidden = (text === '')`. Set `#rangeCardPrintBtn.disabled = false`.
@@ -349,7 +367,11 @@ window 'afterprint' →
 | Case | Behaviour |
 |---|---|
 | No results, `[]`, `null`, or every result has `points: []` | Empty state (§4.2 step 2); Print is disabled |
-| JSON import (`req = {}`) | `effReq` falls back to `results[0].request`. If that is missing, there is no conditions line and no row cap. |
+| JSON import (`req = {}`) | Imported results have no `request`, and `req` has no zero, so there is no conditions line and no row cap (1.1.0). |
+| Failed run, then a unit toggle (1.1.0) | The card re-renders the previous results with **their own** request's conditions, not the failed inputs |
+| Imported result with `provenance.elevation === 'unverified'` (1.1.0) | `Drop` and `MOA↑` show `–` |
+| Imported result with `provenance.wind === 'unverified'` (1.1.0) | `Wind` and `Wind MOA` show `±` and the size, e.g. `±30.0` |
+| Shooting angle set (1.1.0) | Ranges are slant ranges; the conditions line shows `Angle {n}°` |
 | Point past `maxRange` (`rangeMeters > max + 0.5`) | Dropped |
 | `rangeMeters` like 950.1 | Shown as `950` (metric). Imperial rounds the converted value to a whole yard. |
 | Imperial with a metric-born step (25 m → 27 yd) | Rows show 27, 55, 82 yd…, as in the Data table. The rows follow the step the user entered in the active unit system. |
@@ -375,7 +397,7 @@ window 'afterprint' →
 | **T**ampering / XSS via a bullet name in the section heading | High impact. A shared link or crafted JSON reaches the DOM. | Build every node with `createElement` and `textContent`. No `innerHTML`, `insertAdjacentHTML` or template-string HTML anywhere in `range-card.js`. Test RC15 plus the source guard RC23. |
 | **T**ampering via `hexColor` or another style input | None | The card does not render colour swatches or inline styles |
 | **D**oS through a huge table | Low | Rows are bounded by the engine (`maxRange` ≤ 5000 m, step > 0; UI ≤ 2000 m / ≥ 10 m), by import sanitisation, and by `MAX_SELECTED_BULLETS = 5`. Rendering runs only while Tools is visible. |
-| Misleading printed output (safety-adjacent) | Medium | The conditions line (§3.3) puts zero, wind, temperature and altitude on the paper, and the drag model is in each heading. The sign conventions match the on-screen DOPE and Data tables (§3.1). |
+| Misleading printed output (safety-adjacent) | **High** (raised in 1.1.0: the card prints elevation) | The conditions line (§3.3) puts zero, sight height, angle, wind, temperature and altitude on the paper, and the drag model is in each heading. The conditions come from the results' own request (§4.2 step 3). The sign conventions match the on-screen DOPE and Data tables (§3.1). Unverified imported values are withheld (§3.2). The card must not ship before ELEV-1 (bore-line elevation). |
 | **I**nfo disclosure | None | No storage, URL, network or logging. The print output is user-initiated. |
 | Clickjacking / print abuse | None | `window.print()` runs only from a trusted user click; no programmatic trigger is exported |
 
@@ -389,29 +411,32 @@ Fixtures (canonical metric; synthetic, so they don't depend on the engine):
 ```
 P0   = { rangeMeters:   0, dropCm:   -3.8, velocityMps: 800, energyJoules: 3500, windDriftCm:  0    }
 P100 = { rangeMeters: 100, dropCm:    2.0, velocityMps: 760, energyJoules: 3150, windDriftCm: -1.2  }
-P500 = { rangeMeters: 500, dropCm: -150.0, velocityMps: 600, energyJoules: 2000, windDriftCm: 30.0  }
-REQ  = { zeroRangeMeters: 100, maxRangeMeters: 500, windSpeedKph: 16, windDirectionDeg: 90, temperatureC: 15, altitudeMeters: 0 }
+P500 = { rangeMeters: 500, dropCm: -150.0, velocityMps: 600, energyJoules: 2000, windDriftCm: -30.0 }
+REQ  = { zeroRangeMeters: 200, maxRangeMeters: 500, sightHeightMm: 38.1, shootingAngleDegrees: 0,
+         windSpeedKph: 16, windDirectionDeg: 90, temperatureC: 15, altitudeMeters: 0 }
+OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's lastReq
 ```
+1.1.0: P500's drift is negative because wind from 90° comes from the right (PR #247). REQ's zero moves to 200 m so that P100 (above the line of sight, before the zero) and P500 are physically consistent with it.
 
 | Name | Assertion |
 |---|---|
 | RC1 headers metric | `rangeCardHeaders('metric')` equals `['Range (m)','Drop (cm)','MOA↑','Wind (cm)','Wind MOA','Vel (m/s)','Energy (J)']` |
 | RC2 headers imperial | `['Range (yd)','Drop (in)','MOA↑','Wind (in)','Wind MOA','Vel (fps)','Energy (ft·lb)']`. An unknown system falls back to metric. |
-| RC3 metric vector | Row for P500: `range '500'`, `drop '-150.0'`, `elevMoa '+10.3'`, `wind '+30.0'`, `windMoa '+2.1'`, `velocity '600'`, `energy '2000'` |
-| RC4 imperial vector | Row for P500: `'547'`, `'-59.1'`, `'+10.3'`, `'+11.8'`, `'+2.1'`, `'1969'`, `'1475'` |
+| RC3 metric vector | Row for P500: `range '500'`, `drop '-150.0'`, `elevMoa '+10.3'`, `wind '-30.0'`, `windMoa '-2.1'`, `velocity '600'`, `energy '2000'` |
+| RC4 imperial vector | Row for P500: `'547'`, `'-59.1'`, `'+10.3'`, `'-11.8'`, `'-2.1'`, `'1969'`, `'1475'` |
 | RC5 muzzle row | P0 metric: `'0'`, `'-3.8'`, `'–'`, `'0.0'`, `'–'`, `'800'`, `'3500'` |
 | RC6 above LoS | P100 metric: `drop '+2.0'`, `elevMoa '-0.7'`, `wind '-1.2'`, `windMoa '-0.4'` |
 | RC7 max-range cap | Points at 0, 500, 1000.4, 1025 with max 1000 give 3 rows. Max `undefined`, `NaN` or `0` gives 4 rows. |
 | RC8 non-finite | `energyJoules: NaN` → `energy '–'`. `dropCm: undefined` → `drop '–'` and `elevMoa '–'`. A point with `rangeMeters: NaN` is skipped. |
 | RC9 negative zero | `windDriftCm: -0` and `-0.04` → `wind '0.0'` (no sign) |
-| RC10 conditions | Metric REQ gives the exact §3.3 metric string. Imperial gives the exact imperial string. With `windDirectionDeg` absent, the text contains `from 90°`. `{}`, `null` and `{...REQ, temperatureC: NaN}` give `''`. |
+| RC10 conditions | Metric REQ gives the exact §3.3 metric string. Imperial gives the exact imperial string. With `windDirectionDeg` absent, the text contains `from 90°`. With `sightHeightMm` and `shootingAngleDegrees` absent, the metric string is unchanged. `shootingAngleDegrees: -30` gives `Angle -30°`; `-0.2` gives `Angle 0°`. `{}`, `null`, `{...REQ, temperatureC: NaN}`, `{...REQ, sightHeightMm: NaN}` and `{...REQ, shootingAngleDegrees: '5'}` give `''`. |
 | RC11 empty state | For `null`, `[]` and `[{ points: [] }]`: `#rangeCardTable` has no children, `#rangeCardEmpty` is visible with the exact text, `#rangeCardConditions` is hidden, and Print is `disabled` |
 | RC12 single bullet DOM | `renderRangeCard([{ bullet:{name:'A'}, dragModel:'G7', points:[P0,P100,P500] }], REQ, 'metric')` gives 7 `thead th[scope="col"]` and one `tbody.range-card-section[data-bullet-index="0"]`. The heading `th[scope="rowgroup"][colspan="7"]` reads `A · G7`. There are 3 data rows, each starting with `th[scope="row"]`. Conditions are shown, and Print is enabled. |
 | RC13 multi-bullet | Two results give two sections in order, with indexes 0 and 1, and exactly one `#rangeCardPrintBtn` |
 | RC14 heading suffix | `dragModel` of `'custom'` gives `· CUSTOM`. A missing `dragModel` gives the name only. `'G1'` gives `· G1`. |
 | RC15 XSS | Bullet name `<img src=x onerror=alert(1)>` appears as literal heading text, and `document.querySelector('#rangeCard img')` is `null` |
 | RC16 trajectory ends early | Points up to 300 with REQ max 500 → the last row is `.range-card-note-row` with text `Trajectory ends at 300 m.`. A result with `points: []` next to a normal one shows `No trajectory data.` |
-| RC17 req fallback | `renderRangeCard(results, {}, 'metric')`, where `results[0].request = REQ`, shows the conditions line and applies the max cap |
+| RC17 request precedence (rewritten in 1.1.0) | (a) `results[0].request = REQ`, `req = {}` → conditions from REQ (`Zero 200 m`), cap 500. (b) `results[0].request = REQ`, `req = OTHER` → still REQ (`Zero 200 m`), never `Zero 300 m`. (c) `results[0]` has no `request`, `req = REQ` → REQ. (d) neither has a zero → conditions hidden, no cap. (e) `results[0].request = { zeroRangeMeters: 0 }`, `req = REQ` → REQ |
 | RC18 idempotent re-render | Rendering twice (metric, then imperial) leaves exactly one `thead`, and the first header is `Range (yd)` |
 | RC19 print sets the class | After `initRangeCard()` and a render, `window.print` is mocked to record `documentElement.classList.contains('print-range-card')`. Clicking `#rangeCardPrintBtn` records `true`. Dispatching `beforeprint` keeps it; dispatching `afterprint` removes it. |
 | RC20 stale-class self-heal | Add the class manually, then dispatch `beforeprint` with no click: the class is removed |
@@ -419,6 +444,8 @@ REQ  = { zeroRangeMeters: 100, maxRangeMeters: 500, windSpeedKph: 16, windDirect
 | RC22 disabled before results | After `initRangeCard()` and before any render, `#rangeCardPrintBtn.disabled === true`, and `btn.click()` does not call `window.print` (native disabled semantics) |
 | RC23 no HTML sinks (source guard) | Reading `app/range-card.js` as text: it does not match `/innerHTML\|insertAdjacentHTML\|outerHTML/` |
 | RC24 missing DOM | `initRangeCard()` without the button does not throw and adds no window listeners. `renderRangeCard(...)` with `#rangeCardTable` removed returns without throwing. |
+| RC25 provenance (1.1.0) | `buildRangeCardRows([P0, P500], 500, 'metric', { elevation: 'unverified', wind: 'verified' })`: P500 `drop '–'`, `elevMoa '–'`, `wind '-30.0'`. With `{ elevation: 'verified', wind: 'unverified' }`: P500 `drop '-150.0'`, `wind '±30.0'`, `windMoa '±2.1'`; P0 `wind '0.0'`, `windMoa '–'`. Imperial wind unverified: `'±11.8'`. `{ elevation: 'corrected' }` and `undefined` behave as trusted. `renderRangeCard` passes `r.provenance` through |
+| RC26 failed-run scenario (1.1.0) | Render with `results[0].request = REQ` and `req = REQ`, then re-render the same `results` with `req = OTHER` in imperial: conditions read `Zero 219 yd`, not `Zero 328 yd` |
 
 ### 8.2 `tests/ballistics.test.js` additions
 
@@ -454,7 +481,7 @@ REQ  = { zeroRangeMeters: 100, maxRangeMeters: 500, windSpeedKph: 16, windDirect
 
 1. **Q1. Angular unit.** The story asks for MOA only. Should the card also show MRAD (or follow the DOPE click-value unit)? Default: MOA only. Adding MRAD later is additive: two more columns.
 2. **Q2. Zero wind.** The DOPE card hides its wind columns when there is no wind, and S25-6 hides its column the same way. This card keeps them (showing `0.0`) so every printed card has the same layout. Should it hide them instead, for consistency with the DOPE card?
-3. **Q3. "Single page."** With 1000 m / 25 m and up to 2 bullets the card fits one page. Larger tables print on several pages with the header repeated. Is that acceptable, or should Print be limited (for example, to bullets × rows ≤ 90) with a hint to increase the step?
+3. **Q3. "Single page." Resolved in 1.1.0 (no behaviour change).** 1.0.0 said up to 2 bullets fit one page at 1000 m / 25 m; that was wrong. One bullet (42 rows) fits one page; two bullets print on two pages because each section is kept together. Larger tables print on several pages with the header repeated. The story's "single page" holds for one bullet at the default step. If the user wants a hard limit, add a hint to increase the step; that is a separate change.
 
 ---
 
@@ -468,5 +495,7 @@ REQ  = { zeroRangeMeters: 100, maxRangeMeters: 500, windSpeedKph: 16, windDirect
 | F4 | Print isolation (§5) | RC19–RC22 and CSS-RC1/CSS-RC2 pass; a manual check in Chrome, Safari and Firefox shows that Print Range Card prints only the range card, while Print DOPE and Ctrl/Cmd+P print only the DOPE card |
 | F5 | Wiring: the `tools.js` re-export line, the 3 `ballistics.js` call sites, and the `package.json` coverage entry | B-RC1–B-RC4 pass; `npm test` at 100/100/100/100; `npm run knip` clean |
 | F6 | BACKLOG: S25-12 marked done | Included in the same PR |
+| F7 (1.1.0) | Rework PR #249 for A1–A4: fixtures and RC3/RC4/RC10/RC17, `effReq` precedence, conditions tokens, provenance parameter | RC1–RC26 pass at 100 % coverage |
+| F8 (1.1.0) | Merge only after ELEV-1, through `chore/elev-integration` (`elevation-line-of-sight.md` §10.3) | Not on `main` before ELEV-1 |
 
 **Backend tasks:** none.
