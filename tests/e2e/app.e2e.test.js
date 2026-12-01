@@ -974,3 +974,26 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
     expect(noticeKey).toBe('adr011');
   });
 });
+
+describe('S25-13 drag curve preview', () => {
+  it('E-DP1: shows the preview for an uploaded drag CSV and hides it on Cancel', async () => {
+    const path = require('path');
+
+    await loadApp(true);
+    await openCustomBulletForm();
+    const input = await page.$('#cbDragCsv');
+    await input.uploadFile(path.resolve(__dirname, '../fixtures/drag-unusual.csv'));
+
+    await page.waitForSelector('#cbDragPreview:not([hidden])', { timeout: 5000 });
+    await page.waitForFunction(
+      () => document.getElementById('cbDragPreviewChart').clientWidth > 0,
+      { timeout: 5000 },
+    );
+    expect(await page.$$eval('#cbDragPreviewWarnings li', items => items.length)).toBe(1);
+
+    await page.$eval('#customBulletCancelBtn', el => el.scrollIntoView({ block: 'center' }));
+    await page.click('#customBulletCancelBtn');
+    await page.waitForSelector('#cbDragPreview[hidden]', { timeout: 3000 });
+    expect(await page.$eval('#cbDragPreview', el => el.hidden)).toBe(true);
+  });
+});

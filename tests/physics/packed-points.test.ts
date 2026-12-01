@@ -1,7 +1,23 @@
-import { POINT_STRIDE, packPoints, unpackPoints } from '../../app/physics/packed-points.ts';
+import { POINT_STRIDE, packPoints, unpackPoints, packEnergySamples } from '../../app/physics/packed-points.ts';
 import { simulate } from '../../app/physics/engine.ts';
 import type { TrajectoryPoint } from '../../app/physics/types.ts';
 import golden from '../fixtures/spa1-golden.json';
+
+describe('S25-8: packEnergySamples', () => {
+  test('packs only [range, energy] pairs, at full precision', () => {
+    const points = [
+      { rangeMeters: 0, energyJoules: 3546.1, dropCm: -3.8 },
+      { rangeMeters: 0.3, energyJoules: 3544.9, dropCm: -3.7 },
+    ] as unknown as TrajectoryPoint[];
+    const samples = packEnergySamples(points);
+    expect(samples).toBeInstanceOf(Float64Array);
+    expect(Array.from(samples)).toEqual([0, 3546.1, 0.3, 3544.9]);
+  });
+
+  test('packs no points as an empty array', () => {
+    expect(packEnergySamples([])).toHaveLength(0);
+  });
+});
 
 describe('PERF-29: packed-points (Float64Array Transferable packing)', () => {
   test('POINT_STRIDE equals 9', () => {

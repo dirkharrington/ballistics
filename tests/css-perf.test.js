@@ -66,6 +66,10 @@ describe('CSS compositor & paint hygiene (PERF-25)', () => {
     expect(css).toMatch(/@media\s*\(max-width:\s*500px\)[\s\S]*?\.chart-panel\s*\{\s*contain-intrinsic-block-size:\s*auto\s+\d+px;/);
   });
 
+  test('compare-mode charts are taller on small phones (S25-4)', () => {
+    expect(css).toMatch(/@media\s*\(max-width:\s*500px\)\s*\{[^@]*?\.chart-wrap\.chart-wrap-compare\s*\{\s*height:\s*var\(--chart-h\);/);
+  });
+
   test('#dataTable uses table-layout: fixed', () => {
     const block = blockFor('#dataTable');
     expect(block).toMatch(/table-layout\s*:\s*fixed/);
@@ -160,5 +164,14 @@ describe('CSS token & rule hygiene (CLN-4)', () => {
     expect(blockFor('.status-pill')).not.toBe('');
     expect(blockFor('.dope-dist-input')).not.toBe('');
     expect(html).not.toMatch(/\bform-(?:control|label|text)\b/);
+  });
+});
+
+describe('printed DOPE card headers (S25-6)', () => {
+  const printCss = css.slice(css.indexOf('@media print'));
+
+  test('drops header letter-spacing in print so the hold column fits an A5 page', () => {
+    expect(css.indexOf('@media print')).toBeGreaterThan(-1);
+    expect(printCss).toMatch(/#dopeTable td\s*\{[^}]*letter-spacing\s*:\s*0\s*;/);
   });
 });

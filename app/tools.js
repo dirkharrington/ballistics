@@ -3,6 +3,10 @@ import { escapeHtml, computeAdjustments } from './prefs.js';
 import { applyMvSensitivity } from './mv-sens.js';
 import { toClicks, formatElevClicks, formatWindClicks, readClickValue, syncClickCustomVisibility } from './clicks.js';
 import { frhpProbability, frhpCrossoverRangeM, buildFrhpRows, validateFrhpInputs } from './frhp.js';
+import {
+  GAME_PRESETS, J_PER_FTLB, ENGINE_ROUNDING, isValidThreshold, fineRequest, findEffectiveRange,
+  floorDisplayRange, floorDisplayEnergy,
+} from './effective-range.js';
 
 // ── MOA / MRAD ────────────────────────────────────────────────────────────────
 
@@ -84,9 +88,14 @@ function interpolateAt(points, distMeters, field) {
 let _dopeDistances    = [100, 200, 300, 400, 500, 600, 700, 800, 1000];
 let _lastDopeResults  = null;
 let _toolsUnitSystem  = 'metric';
+// S25-6: slowest wind, in displayed units, that gets a hold column. The tolerance absorbs
+// unit-conversion error, so that 3 mph stored as km/h still counts as 3 mph.
+const HOLD_MIN_SPEED       = Object.freeze({ metric: 5, imperial: 3 });
+const HOLD_SPEED_TOLERANCE = 0.001;
 
 function setToolsUnitSystem(unitSystem = 'metric') {
   _toolsUnitSystem = normalizeUnitSystem(unitSystem);
+  _paintEffectiveRange();
 }
 
 function _saveDopeDistances() {
@@ -109,12 +118,22 @@ function _buildDopeTable(results, unitSystem) {
   const hasWind = results.some(r => r.points.some(p => p.windDriftCm != null && p.windDriftCm !== 0));
   const hasCoriolis = results.some(r => r.points.some(p => p.coriolisDeflectionCm !== undefined && p.coriolisDeflectionCm !== 0));
   const hasEotvos = results.some(r => r.points.some(p => p.coriolisVerticalCm !== undefined));
+  // S25-6: the simulated wind speed (not the live input) in displayed units. JSON imports carry
+  // no request. Not toDisplay(): it rounds mph to an integer, which would skew the hold.
+  const holdSpeed = r => {
+    const kph = r.request?.windSpeedKph;
+    return sys === 'imperial' ? CONVERSIONS.kph.mph(kph) : kph;
+  };
+  // Omitted in light wind, where dividing by a small speed magnifies drift rounding.
+  const hasHold = results.every(r => holdSpeed(r) >= HOLD_MIN_SPEED[sys] - HOLD_SPEED_TOLERANCE);
+  const holdTh = hasHold ? `<th>Hold MOA/10 ${sys === 'imperial' ? 'MPH' : 'KPH'}</th>` : '';
   const click = readClickValue();
-  const colSpan = 3 + (hasWind ? 3 : 0) + (hasCoriolis ? 1 : 0) + (hasEotvos ? 1 : 0);
+  const windSpan = hasWind ? (hasHold ? 4 : 3) : 0;
+  const colSpan = 3 + windSpan + (hasCoriolis ? 1 : 0) + (hasEotvos ? 1 : 0);
 
   const thCols = results.map(r => `<th colspan="${colSpan}">${escapeHtml(r.bullet.name)}</th>`).join('');
   const thSub  = results.map(() =>
-    `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? '<th>Wind MOA</th><th>Wind MRAD</th><th>Wind Clicks</th>' : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`
+    `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? `<th>Wind MOA</th><th>Wind MRAD</th>${holdTh}<th>Wind Clicks</th>` : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`
   ).join('');
 
   const bodyRows = dists.map(dist => {
@@ -129,14 +148,19 @@ function _buildDopeTable(results, unitSystem) {
       if (hasWind) {
         const wind = interpolateAt(r.points, distMeters, 'windDriftCm');
         if (wind == null) {
-          windCells = '<td>–</td><td>–</td><td>–</td>';
+          windCells = '<td>–</td>'.repeat(windSpan);
         } else {
           const wRad    = Math.atan2(wind / 100, distMeters);
           const rawWMoa = wRad * (180 / Math.PI) * 60;
           const wMoa    = Math.round(rawWMoa * 10) / 10 + 0;
           const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
-          // Wind clicks are the dial correction: drift right (+) is corrected by dialling left.
-          windCells = `<td>${wMoa > 0 ? '+' : ''}${wMoa}</td><td>${wMrad > 0 ? '+' : ''}${wMrad}</td><td>${formatWindClicks(-toClicks(rawWMoa, click.moa))}</td>`;
+          let holdCell = '';
+          if (hasHold) {
+            const hold = Math.round(rawWMoa / (holdSpeed(r) / 10) * 10) / 10;
+            holdCell = `<td>${formatWindClicks(-hold, 1)}</td>`;
+          }
+          // Hold and wind clicks are corrections: drift right (+) is corrected to the left.
+          windCells = `<td>${wMoa > 0 ? '+' : ''}${wMoa}</td><td>${wMrad > 0 ? '+' : ''}${wMrad}</td>${holdCell}<td>${formatWindClicks(-toClicks(rawWMoa, click.moa))}</td>`;
         }
       }
       let corCell = '';
@@ -1010,7 +1034,199 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
   }
 }
 
+// ── Effective Range (S25-8) ───────────────────────────────────────────────────
+let _lastEffRangeResults = null;
+let _effSampleEnergy = null;
+/**
+ * Fine energy samples for the results on the card, one entry per result object, so
+ * thresholds and units never re-simulate. An entry is dropped when its result leaves.
+ */
+const _effFine = new Map();
+
+/** Cancel and release every entry whose result is no longer on the card. */
+function _releaseSupersededSamples(results) {
+  for (const [result, entry] of _effFine) {
+    if (results?.includes(result)) continue;
+    _effFine.delete(result);
+    entry.controller.abort();
+  }
+}
+
+/** The samples currently held (undefined while pending or failed). For tests. */
+function _retainedEffectiveRangeSamples() {
+  return [..._effFine.values()].map(entry => entry.samples);
+}
+
+/**
+ * The fine energy samples for `result`, starting the calculation on first use.
+ * The card repaints from current state when a reply for a still-wanted entry arrives.
+ * @returns {{ state: 'pending'|'done'|'failed', samples?: Float64Array }}
+ */
+function _fineSamples(result) {
+  let entry = _effFine.get(result);
+  if (entry) return entry;
+  const controller = new AbortController();
+  entry = { state: 'pending', controller };
+  _effFine.set(result, entry);
+  new Promise(resolve => resolve(
+    _effSampleEnergy(result.bullet, fineRequest(result.request), { signal: controller.signal }),
+  )).then(
+    samples => { Object.assign(entry, { state: 'done', samples }); },
+    err => {
+      if (err?.name !== 'AbortError') {
+        entry.state = 'failed';
+        console.warn('Effective range calculation failed:', err);
+      } else if (_effFine.get(result) === entry) {
+        // Cancelled while still wanted (worker torn down on page hide): the next paint retries.
+        _effFine.delete(result);
+      }
+    },
+  ).then(() => { if (_effFine.get(result) === entry) _paintEffectiveRange(); });
+  return entry;
+}
+
+/**
+ * Display strings for one `findEffectiveRange` outcome.
+ * @param {boolean} isStored  true when only stored points were available, so the range is a lower bound
+ */
+function _effRangeText(outcome, sys, isStored) {
+  if (outcome.status === 'nodata') return { range: 'No data', energy: '—' };
+  const energy = `${floorDisplayEnergy(outcome.energyJ, sys)} ${unitLabel('energy', sys)}`;
+  if (outcome.status === 'muzzle') return { range: 'Below threshold at muzzle', energy };
+  const range = `${floorDisplayRange(outcome.rangeM, sys, outcome.status === 'beyond')} ${unitLabel('range', sys)}`;
+  let prefix = outcome.status === 'crossed' ? '' : '> ';
+  if (isStored) prefix = '≥ ';
+  return { range: `${prefix}${range}`, energy };
+}
+
+/** Range and energy text for one result. */
+function _effRangeRow(result, ftLb, sys) {
+  // Imported results carry no request, so they cannot be re-simulated.
+  if (!result.request || !_effSampleEnergy) {
+    return _effRangeText(findEffectiveRange(result.points, ftLb), sys, true);
+  }
+  const fine = _fineSamples(result);
+  if (fine.state === 'pending') return { range: 'Calculating…', energy: '—' };
+  if (fine.state === 'failed') return { range: 'Could not calculate', energy: '—' };
+  const outcome = findEffectiveRange(fine.samples, ftLb, {
+    maxRangeM: result.request.maxRangeMeters,
+    rounding:  ENGINE_ROUNDING,
+  });
+  return _effRangeText(outcome, sys, false);
+}
+
+function _textElement(tag, text, className = '') {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+/** One table row; every cell is set through textContent (bullet names are user-controlled). */
+function _tableRow(cellTag, texts) {
+  const tr = document.createElement('tr');
+  tr.append(...texts.map(text => _textElement(cellTag, text)));
+  return tr;
+}
+
+/** Draw the card from the cached results, the threshold input and the active unit system. */
+function _paintEffectiveRange() {
+  const output = document.getElementById('effRangeResults');
+  if (!output) return;
+  const sys     = _toolsUnitSystem;
+  const input   = document.getElementById('effRangeThreshold');
+  const ftLb    = Number(input.value);
+  const isValid = isValidThreshold(ftLb);
+
+  input.setAttribute('aria-invalid', String(!isValid));
+  document.getElementById('effRangeError').textContent =
+    isValid ? '' : 'Energy threshold must be between 100 and 5000 ft-lbf.';
+  document.getElementById('effRangeThresholdJ').textContent = isValid && sys === 'metric'
+    ? `Threshold: ${floorDisplayEnergy(ftLb * J_PER_FTLB, sys)} J`
+    : '';
+
+  output.replaceChildren();
+  if (!isValid) return;
+  if (!_lastEffRangeResults?.length) {
+    output.textContent = 'Run a simulation to see effective range.';
+    return;
+  }
+
+  const rows = _lastEffRangeResults.map(r => ({ name: r.bullet.name, ..._effRangeRow(r, ftLb, sys) }));
+
+  if (rows.length === 1) {
+    output.append(
+      _textElement('span', 'Effective range', 'tool-label'),
+      _textElement('span', rows[0].range, 'tool-value'),
+      _textElement('span', 'Energy there', 'tool-label'),
+      _textElement('span', rows[0].energy, 'tool-value'),
+    );
+    return;
+  }
+
+  const table = document.createElement('table');
+  table.className = 'effrange-table';
+  const thead = table.createTHead();
+  thead.append(_tableRow('th', ['Bullet', 'Range', 'Energy']));
+  table.createTBody().append(...rows.map(row => _tableRow('td', [row.name, row.range, row.energy])));
+  output.append(table);
+}
+
+/**
+ * The card is usable before this lazy chunk wires it, so its two controls may disagree.
+ * Make them agree without discarding what the user did. Between a picked preset and a
+ * typed threshold the higher one wins, so the range is never overstated for either.
+ */
+function _reconcileEffectiveRangeControls(input, preset) {
+  const isTyped  = input.value !== input.defaultValue;
+  const isPicked = !preset.selectedOptions[0].defaultSelected;
+  if (isPicked && Object.hasOwn(GAME_PRESETS, preset.value)
+      && (!isTyped || Number(input.value) < GAME_PRESETS[preset.value])) {
+    input.value = String(GAME_PRESETS[preset.value]);
+  } else if (isTyped) {
+    preset.value = Object.keys(GAME_PRESETS).find(key => GAME_PRESETS[key] === Number(input.value)) ?? '';
+  }
+}
+
+/**
+ * Wire the Effective Range card: a preset fills the threshold; editing the threshold clears the preset.
+ * The first paint comes from `setToolsUnitSystem`.
+ * @param {Function|null} [sampleEnergy]  the physics worker:
+ *   `(bullet, request, { signal }) => Promise<Float64Array>` of [rangeMeters, energyJoules] pairs
+ */
+function initEffectiveRangeTool(sampleEnergy = null) {
+  _effSampleEnergy = sampleEnergy;
+  const input = document.getElementById('effRangeThreshold');
+  if (!input) return;
+  const preset = document.getElementById('effRangePreset');
+  preset.addEventListener('change', () => {
+    if (!Object.hasOwn(GAME_PRESETS, preset.value)) return;
+    input.value = String(GAME_PRESETS[preset.value]);
+    _paintEffectiveRange();
+  });
+  input.addEventListener('input', () => {
+    preset.value = '';
+    _paintEffectiveRange();
+  });
+  _reconcileEffectiveRangeControls(input, preset);
+}
+
+/**
+ * Render the Effective Range card for the latest simulation (or imported) results.
+ * @param {object[]|null} results
+ * @param {'metric'|'imperial'} [unitSystem='metric']
+ */
+function renderEffectiveRangeTool(results, unitSystem = 'metric') {
+  _lastEffRangeResults = results;
+  _releaseSupersededSamples(results);
+  setToolsUnitSystem(unitSystem);
+}
+
+// A page restored from the back/forward cache repaints, retrying anything its teardown cancelled.
+window.addEventListener('pageshow', () => _paintEffectiveRange());
+
 export {
+  initEffectiveRangeTool, renderEffectiveRangeTool, _retainedEffectiveRangeSamples,
   solveMV, validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
   solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
   initFrhpTool, renderFrhpTool,
