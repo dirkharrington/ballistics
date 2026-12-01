@@ -3275,7 +3275,7 @@ Wind direction is where the wind comes from, but wind from the right produced ri
 
 ---
 
-### ~~ELEV-1 · Drop measured from the line of sight (engine) · Physics · Size M [Must Have, safety]~~ ✅ Done
+### ~~ELEV-1 · Drop measured from the line of sight (engine) · Physics · Size M [Must Have, safety]~~ ✅ Done (PR #253)
 
 The engine reported bore-line drop as line-of-sight drop, so elevation corrections made shots land about 2–4 MOA high. `dropCm` and the maximum ordinate are now measured from the line of sight, the rifle is zeroed on level ground with inclined shots integrated in the line-of-sight frame, `solveBC` uses the same frame (range beyond 100 m), and position is integrated by full RK4. Contract: `contracts/elevation-line-of-sight.md`. Ships to `main` together with the ELEV-2 files and UI work.
 
