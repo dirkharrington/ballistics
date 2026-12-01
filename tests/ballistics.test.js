@@ -232,10 +232,12 @@ function buildDOM() {
 jest.mock('../app/physics/engine-async.ts', () => ({
   simulateAsync: jest.fn(),
   solveBCAsync: jest.fn(),
+  energyProfileAsync: jest.fn(),
   prewarmPhysicsWorker: jest.fn(),
 }));
 const { simulate } = require('../app/physics/engine.ts');
-const { simulateAsync } = require('../app/physics/engine-async.ts');
+const { simulateAsync, energyProfileAsync } = require('../app/physics/engine-async.ts');
+const { packEnergySamples } = require('../app/physics/packed-points.ts');
 const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY } = require('../app/prefs.js');
 const { _setCharts } = require('../app/charts.js');
 const { onSortHeaderClick, _getSortState } = require('../app/table.js');
@@ -3148,6 +3150,163 @@ describe('MH-3: renderResults calls renderDopeCard', () => {
     await mod.renderResults([result], { zeroRangeMeters: 100, windSpeedKph: 0 });
     const html = document.getElementById('dopeTable').innerHTML;
     expect(html).toContain('-1');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S25-8: Effective Range card wiring
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-8: Effective Range wiring', () => {
+  const J = ftLb => ftLb * 1.35582;
+  const toPoints = pairs => pairs.map(([rangeMeters, ftLb]) => (
+    { rangeMeters, dropCm: 0, velocityMps: 700, energyJoules: J(ftLb), windDriftCm: 0, timeOfFlightSec: 0 }
+  ));
+  /** A result whose fine trajectory crosses 1500 ft-lbf at `crossM`; each test uses its own distance. */
+  const crossingAt = (crossM, extra = {}) => ({
+    bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
+              muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89,
+              fine: packEnergySamples(toPoints([[0, 2000], [crossM + 0.05, 1600], [crossM + 0.3, 1400]])) },
+    request: { maxRangeMeters: 2 * crossM },
+    points: toPoints([[0, 2000], [2 * crossM, 1000]]),
+    maxOrdinateCm: 0, maxOrdinateRangeMeters: 0, supersonicLimitMeters: 820,
+    ...extra,
+  });
+  const output = () => document.getElementById('effRangeResults').textContent;
+  const EMPTY = 'Run a simulation to see effective range.';
+  const openTools = () => mod.switchTab('tools', document.getElementById('tab-tools'));
+  const openCharts = () => mod.switchTab('charts', document.getElementById('tab-tools'));
+  /** Run a simulation the way runSimulation does: render, then keep the results. */
+  const show = async results => {
+    await mod.renderResults(results, {});
+    mod._setLastResults(results);
+    await flushMicrotasks();
+  };
+  const select = () => mod._setSelectedIds(new Set(['308-win-168gr']));
+
+  beforeEach(() => {
+    const shell = new DOMParser().parseFromString(
+      require('fs').readFileSync(require('path').resolve(__dirname, '../app/index.html'), 'utf-8'),
+      'text/html',
+    );
+    document.body.append(document.importNode(shell.getElementById('effRangeCard'), true));
+    // Capped so a card that re-simulates in a loop stalls and fails instead of hanging the run.
+    energyProfileAsync.mockReset();
+    energyProfileAsync.mockImplementation(bullet => (energyProfileAsync.mock.calls.length > 20
+      ? new Promise(() => {})
+      : Promise.resolve(bullet.fine)));
+    select();
+  });
+
+  test('renderResults updates the card on every run while the Tools tab is active', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await show([crossingAt(150)]);
+    expect(output()).toContain('150 m');
+    await show([crossingAt(175)]);
+    expect(output()).toContain('175 m');
+    expect(output()).not.toContain('150 m');
+  });
+
+  test('the card samples energy through the physics worker, bypassing the cached simulation', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    const result = crossingAt(200);
+    await show([result]);
+    expect(energyProfileAsync.mock.calls).toEqual([
+      [result.bullet, { maxRangeMeters: 402, stepMeters: 0.25 }, { signal: expect.any(AbortSignal) }],
+    ]);
+    expect(simulateAsync).not.toHaveBeenCalled();
+  });
+
+  test('a render made while the tab is hidden appears when Tools is activated', async () => {
+    await show([crossingAt(250)]);
+    expect(output()).toBe('');
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toContain('250 m');
+  });
+
+  test.each([
+    ['clearing the selection', () => mod.clearSelection()],
+    ['deselecting the last bullet', () => mod.toggleBullet('308-win-168gr')],
+  ])('%s empties the card', async (_label, deselect) => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await show([crossingAt(325)]);
+    expect(output()).toContain('325 m');
+    deselect();
+    await flushMicrotasks();
+    expect(output()).toBe(EMPTY);
+  });
+
+  test('a render still waiting for the Tools tab is dropped when everything is deselected', async () => {
+    await show([crossingAt(350)]);
+    mod.clearSelection();
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toBe(EMPTY);
+  });
+
+  test('the same holds once the tools are loaded and the tab is hidden again', async () => {
+    await openTools();
+    await openCharts();
+    await show([crossingAt(375)]);
+    mod.clearSelection();
+    await flushMicrotasks();
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toBe(EMPTY);
+  });
+
+  test('deselecting before the tools are loaded leaves them unloaded', async () => {
+    await show([crossingAt(400)]);
+    mod.clearSelection();
+    await flushMicrotasks();
+    expect(output()).toBe('');
+  });
+
+  test('the next simulation fills the card again', async () => {
+    await show([crossingAt(425)]);
+    mod.clearSelection();
+    select();
+    await show([crossingAt(450)]);
+    await openTools();
+    await flushMicrotasks();
+    expect(output()).toContain('450 m');
+  });
+
+  test('with auto-compute off the card stays, like the results it describes', async () => {
+    document.getElementById('autoComputeToggle').checked = false;
+    document.getElementById('toolsPanel').classList.add('active');
+    await show([crossingAt(475)]);
+    mod.clearSelection();
+    await flushMicrotasks();
+    expect(output()).toContain('475 m');
+  });
+
+  test('a preset picked before the tools chunk loads is applied once it does', async () => {
+    await show([crossingAt(500)]);
+    document.getElementById('effRangePreset').value = 'elk';
+    await openTools();
+    await flushMicrotasks();
+    expect(document.getElementById('effRangeThreshold').value).toBe('2500');
+    // The fine samples never reach 2500 ft-lbf, so the load starts below it.
+    expect(output()).toContain('Below threshold at muzzle');
+  });
+
+  test('the preset selector is wired when the tools chunk loads', async () => {
+    await mod.switchTab('tools', document.getElementById('tab-tools'));
+    const preset = document.getElementById('effRangePreset');
+    preset.value = 'bear';
+    preset.dispatchEvent(new Event('change'));
+    expect(document.getElementById('effRangeThreshold').value).toBe('3000');
+  });
+
+  test('results without a request ignore the max range of a stale simulation request', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    const imported = crossingAt(300, { request: undefined });
+    imported.points[1].energyJoules = J(1600);
+    await mod.renderResults([imported], { maxRangeMeters: 2000 });
+    await flushMicrotasks();
+    expect(output()).toContain('≥ 600 m');
+    expect(energyProfileAsync).not.toHaveBeenCalled();
   });
 });
 

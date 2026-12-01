@@ -1,7 +1,7 @@
 import BULLET_CATALOG from 'virtual:bullet-catalog';
 import { decodeState, mergeIntoSearch, URL_CB_KEY, MAX_URL_CB, encodeCb, decodeCbRaw, buildShareQuery } from './url-state.js';
 import { TrajectoryInputError } from './physics/errors.ts';
-import { simulateAsync, solveBCAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
+import { simulateAsync, solveBCAsync, energyProfileAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
 import {
   loadCustomBullets, saveCustomBullets, migrateLegacyCustomRounds,
   MAX_CUSTOM_BULLETS,
@@ -115,6 +115,7 @@ function _rebuildBullets() {
 let lastResults = [];
 let _dopeDirty = false;
 let _pendingDopeReq = null;
+let _effRangeCleared = false; // every bullet deselected since the last render (S25-8)
 
 // Sweep state (MH-4 — implementation lazy-loaded via app/sweep.js)
 let sweepMode    = false;
@@ -322,6 +323,7 @@ async function _ensureToolsLoaded() {
     toolsMod.initBcSolver(solveBCAsync);
     toolsMod.initMpbrTool();
     toolsMod.initFrhpTool();
+    toolsMod.initEffectiveRangeTool(energyProfileAsync);
     toolsMod.initMvTruing({
       getContext: _getTruingContext,
       loadSimulate: () => import('./physics/engine.ts').then(m => m.simulate),
@@ -606,8 +608,15 @@ function _syncAutoComputeAfterSelectionChange() {
       if (emptyEl) emptyEl.style.display = '';
       const rc = document.getElementById('resultsContainer');
       if (rc) rc.style.display = 'none';
+      _clearEffectiveRange();
     }
   }
+}
+
+/** Empty the Effective Range card, including any render still deferred until the Tools tab opens. */
+function _clearEffectiveRange() {
+  _effRangeCleared = true;
+  if (_toolsInitialized) _loadTools().then(m => m.renderEffectiveRangeTool(null, unitSystem));
 }
 
 function _syncSingleBulletCard(id) {
@@ -860,6 +869,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
   setTablePendingResults(results, sys);
   _pendingDopeReq = req;
   _dopeDirty = true;
+  _effRangeCleared = false;
 
   if (document.getElementById('dataPanel')?.classList.contains('active')) {
     clearTableDirty();
@@ -872,6 +882,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
       toolsMod.renderDopeCard(results, req, sys);
       toolsMod.renderMpbrTool(results, sys);
       toolsMod.renderFrhpTool(results, req, sys);
+      toolsMod.renderEffectiveRangeTool(results, sys);
       toolsMod.refreshBcTruing();
     } catch (_) {
       _setSimulationError(TOOLS_LOAD_ERROR_MSG);
@@ -896,6 +907,7 @@ async function switchTab(name, el) {
         toolsMod.renderDopeCard(pendingResults, _pendingDopeReq, unitSystem);
         toolsMod.renderMpbrTool(pendingResults, unitSystem);
         toolsMod.renderFrhpTool(pendingResults, _pendingDopeReq, unitSystem);
+        toolsMod.renderEffectiveRangeTool(_effRangeCleared ? null : pendingResults, unitSystem);
       }
       toolsMod.refreshBcTruing();
     } catch (_) {
@@ -2026,7 +2038,7 @@ function _resetState() {
   _focusedBulletIdx = 0;
   _teardownBulletListDelegation();
   bullets = []; _syncBulletIndex(bullets); selectedIds = new Set(); lastResults = [];
-  _dopeDirty = false; _pendingDopeReq = null;
+  _dopeDirty = false; _pendingDopeReq = null; _effRangeCleared = false;
   sweepMode = false; sweepResults = null; lastReq = null;
   unitSystem = UNIT_SYSTEMS.METRIC;
   setUnitSystemState(UNIT_SYSTEMS.METRIC);
