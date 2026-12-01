@@ -3,6 +3,14 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-01: ELEV-1 stage-2 rulings (GG1′ trailing row, test edits, TOF table)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `elevation-line-of-sight.md` | 1.3.1 | **R13:** GG1′ compares point counts over in-range rows only (`rangeMeters ≤ maxRange + 0.5`). It allows at most one trailing row per stage, at `maxRange + step` ± 0.5 m, and GG-R still checks that row. Cause (verified at 6bfab30): the loop runs to `maxRange + step` but samples at `nextYd − 0.01`, so the trailing row depends on step phase (a ≈ 9 mm window). This predates ELEV-1 and is now a known limitation in §3.5. The two affected golden cases (`223`/`308 condB G7`) now pass; all 30 in-range counts match. Options (b) per-case exceptions and (c) an engine change were rejected. The fix is new **Q7** (default: separate story).<br>**R14:** four stage-2 test edits approved: ENH-2 compares at 2000 m (apply the same to the sibling pressure test); N16b zero 30.87 m; PERF-16 mirror uses the §2.2a update at 1e-9; direct integrator calls pass `losRad = 0`.<br>**R15:** the TOF change prediction `(Δt/2)(v₀/v − 1)` now states its resolution: ± Δt raw, or ± 0.1 m/v range-corrected. The reported examples of up to ≈ 1.9× (the largest excess quoted is +0.00035 s) are inside it, and the builder confirms the rest in the PR table. The table stays informational. | Internal: **no** (verification and test specifications only; engine unchanged). Wire: **none** |
+
+---
+
 ## 2026-12-01: ELEV-1 full-RK4 position update (user decision), notice widening, range card 1.3.0
 
 | Contract | Version | Change | Breaking |

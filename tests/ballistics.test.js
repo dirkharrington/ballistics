@@ -1601,11 +1601,22 @@ describe('sight height parameter', () => {
     expect(r1.points[1].dropCm).toBeCloseTo(r2.points[1].dropCm, 1);
   });
 
-  test('higher sight height requires steeper launch angle — max ordinate increases', () => {
+  test('higher sight height: path is lower before the zero, higher beyond it', () => {
     const low  = simulate(baseBullet, { ...baseReq, sightHeightMm: 10 });
     const high = simulate(baseBullet, { ...baseReq, sightHeightMm: 100 });
-    // 90 mm extra sight height → ~0.9 mrad steeper launch angle → bullet peaks ~4 cm higher
-    expect(high.maxOrdinateCm).toBeGreaterThan(low.maxOrdinateCm + 1);
+    expect(low.points[0].dropCm).toBe(-1);
+    expect(high.points[0].dropCm).toBe(-10);
+    // path(x) changes by (x / zero − 1) · Δh with Δh = 9 cm
+    for (let i = 1; i < low.points.length; i++) {
+      const expected = (low.points[i].rangeMeters / 100 - 1) * 9;
+      expect(Math.abs((high.points[i].dropCm - low.points[i].dropCm) - expected)).toBeLessThanOrEqual(0.3);
+    }
+    // the peak moves from before the zero to beyond it
+    expect(low.maxOrdinateRangeMeters).toBeLessThan(100);
+    expect(high.maxOrdinateRangeMeters).toBeGreaterThan(100);
+    for (const result of [low, high]) {
+      for (const p of result.points) expect(result.maxOrdinateCm).toBeGreaterThanOrEqual(p.dropCm);
+    }
   });
 
   test('runSimulation includes sightHeightMm from the DOM input', async () => {
@@ -1673,11 +1684,15 @@ describe('shooting angle correction', () => {
     expect(Math.abs(down.points[i].dropCm)).toBeLessThan(Math.abs(flat.points[i].dropCm));
   });
 
-  test('uphill and downhill produce same drop magnitude (cos is symmetric)', () => {
-    const up   = simulate(baseBullet, { ...baseReq, shootingAngleDegrees:  30 });
-    const down = simulate(baseBullet, { ...baseReq, shootingAngleDegrees: -30 });
-    const i = up.points.length - 1;
-    expect(Math.abs(up.points[i].dropCm)).toBeCloseTo(Math.abs(down.points[i].dropCm), 1);
+  test('uphill drops slightly more than downhill (along-path gravity)', () => {
+    const [flat, up, down] = [0, 30, -30].map(shootingAngleDegrees => {
+      const { points } = simulate(baseBullet, { ...baseReq, shootingAngleDegrees });
+      return points[points.length - 1].dropCm;
+    });
+    expect(flat).toBeLessThan(up);
+    expect(up).toBeLessThan(down);
+    expect(down).toBeLessThan(0);
+    expect(down - up).toBeLessThanOrEqual(0.03 * Math.abs(flat));
   });
 
   test('runSimulation includes shootingAngleDegrees from the DOM input', async () => {
