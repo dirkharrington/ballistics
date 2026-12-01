@@ -3275,7 +3275,7 @@ Wind direction is where the wind comes from, but wind from the right produced ri
 
 ---
 
-### ~~ELEV-2 · Line-of-sight elevation: versioned result files and interface · FE · Size M [Must Have, safety]~~ ✅ Done
+### ~~ELEV-2 · Line-of-sight elevation: versioned result files and interface · FE · Size M [Must Have, safety]~~ ✅ Done (PR #252)
 
 UI and file half of the line-of-sight fix (contract `contracts/elevation-line-of-sight.md` §6–§10, ADR 012); ships together with ELEV-1 (engine). JSON exports carry `exportVersion: 2`; older files are corrected only under the contract's rules and are otherwise hidden; a one-time notice tells returning users to discard old DOPE cards; truing and the BC back-calculator require a range beyond the zero; the muzzle row shows no angles.
 
