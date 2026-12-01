@@ -3,6 +3,26 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-01: ELEV-1 full-RK4 position update (user decision), notice widening, range card 1.3.0
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `elevation-line-of-sight.md` | 1.3.0 | **R7 (user chose B):** all three integration loops (zero finder, trajectory, `solveBC` objective) advance position by classic RK4 from the stage velocities. Before, position used the updated velocity, which is first order (§2.2a). Performance budget: ≤ 5 %, benchmarked.<br>**Verification:** GG1 bit-identity can't hold, so ELEV-1 is verified in **two committed stages**. Stage 1 (frame change, old integrator) keeps its passed GG1/GG2. Stage 2 (integrator) adds GG1′ (structure, plus "never further from the reference than before") and GG-R (every golden point within rounding-derived tolerances of an independent full-RK4 reference). L18 is tightened to rounding level on path, velocity, TOF and wind. L15 becomes a discrimination test (three wrong reference variants must fail). New L19a–c vacuum tests catch a first-order regression at each site (exports `evalDropCmAtRange` as `@internal`), and L20 bounds the non-interpolated zero placement. §3.5 lists what can no longer be verified. The legacy-import text now states that old files keep the old integrator's error (≤ ≈ 0.11 MOA at 2000 m); I5 is unchanged, and its cross-check and acceptance 4 add that error.<br>**R8:** L16 becomes a 4-dp bracket test; every `solveBC` pin is re-evaluated at stage 2 (the PERF-30 −5000 cm case is asserted as interior or clamp, whichever it is); L17b's input becomes a criteria-based candidate.<br>**R9:** notice "returning user" = any `bv_*`/`ballistics*` key in a snapshot taken before init writes (N1a–N1c).<br>**R11:** E5 neighbour rule (≤ 101 m) replaces the 200 m span; the obsolete N9 stop sentence is removed; B5(c) corrected (the peak can lie beyond the zero; max-ordinate height isn't monotonic in sight height).<br>**R12:** fail-closed trust rule made exact (D7). New Q6 (interpolated zero). | Internal: **yes**. All engine outputs change slightly (≤ about 2 cm at 1000 m in the inclined cases); one new `@internal` export. Wire: **none** |
+| `s25-12-range-card.md` | 1.3.0 | **A9:** conditions come only from `results[0].request`; `req` is ignored; imported top-level `maxRangeMeters` is the cap (fixes the compute → import → toggle Medium; RC17 rewritten, RC29 added; fixtures carry `request`). **A10:** fail-closed withholding via `provenance.js` (RC25 extended). | Internal: **yes** for PR #249 (behaviour of the `req` argument). Wire: **none** |
+| `docs/adr/012-…` | — | Consequences: level-fire bit-identity replaced by the two-stage verification. | n/a |
+
+User-visible: elevation, velocity and time-of-flight values shift slightly (sub-0.1 MOA at typical ranges) because position is now integrated to the same order as velocity. The one-time notice also reaches users who only changed saved settings.
+
+---
+
+## 2026-11-30: ELEV-1 second verification rulings (integrator reference, L17b)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `elevation-line-of-sight.md` | 1.2.0 | **R5:** the engine integrates velocity with RK4 but advances position with the new velocity: first order, error ≈ (Δt/2)·Δv. This predates ELEV-1 and GG1 locks it. The 1.1.0 full-RK4 reference therefore measured the engine's truncation error (up to 2.83× the frame tolerance) instead of the frame. The §3.3a frame reference now uses the engine's scheme at 0.0005 s with the same tolerance (0 misses, worst 0.47; dropping along-path gravity still misses by 1.1–2.5 cm at 600 m against 0.35). The section now states what this gate can and cannot catch. New committed **L18** (§3.3b) bounds the engine against a full-RK4 reference at `0.3 cm + 0.1 MOA·R`; measured worst 1.640 cm at 1000 m, 59 % of the bound. The limitation is recorded in §3.5 with a recommended low-priority "engine accuracy" follow-up, bundled with zero interpolation and Q1 for one golden re-baseline.<br>**R6:** L17b covering input is now `mvMps 1300, weightG 10.89, measuredDropCm −60, rangeM 500` → 0.5522 (the N9 round trips end on the bracket stop). `SOLVE_BC_PATH_TOL_CM` stays 1e-4. | Internal: **no** (test specifications only). Wire: **none** |
+
+---
+
 ## 2026-11-30: ELEV-1 verification rulings after the first engine run; range card 1.2.0
 
 | Contract | Version | Change | Breaking |

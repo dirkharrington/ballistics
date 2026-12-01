@@ -1,6 +1,18 @@
 # Contract: Line-of-sight elevation and versioned result files (ELEV-1, ELEV-2)
 
-**Version:** 1.1.0 · **Date:** 2026-11-30 · **Status:** Proposed. Q1–Q5 (§12) need the user. The defaults in §12 are what this contract specifies.
+**Version:** 1.3.0 · **Date:** 2026-12-01 · **Status:** Proposed. Q1–Q4 and Q6 (§12) need the user; Q5 is answered (see 1.3.0 R11). The defaults in §12 are what this contract specifies.
+
+**1.3.0 (user decisions of 2026-12-01; ELEV-1 checkpoint e790bd7, PR #249 head 90e3419):**
+- **R7 Position update fixed now (user choice B).** All three integration loops become full classic RK4 (§2.2a). GG1 bit-identity can no longer hold. It is replaced by an independent full-RK4 agreement gate at every point and every output field (L18, tightened), an old-vs-new consistency gate (GG1′), E-EXT, and the hand-integration bands (§3.4). §3.5 lists what can no longer be verified.
+- **R8 `solveBC` pins.** The L16 frame check becomes a 4-dp **bracket** test, because a 4-dp BC can't reproduce a measurement more finely than one rounding step. Every pin is re-evaluated under the fixed integrator; the PERF-30 −5000 cm case is asserted as whatever it is then, interior root or clamp (§9.1 L16).
+- **R9 Notice detection** widened to any stored app key, including parameter prefs, read from a snapshot taken before init writes anything (§7.1).
+- **R10 Range card.** Conditions come only from `results[0].request` (no `lastReq` fallback), and withholding is fail-closed. See `s25-12-range-card.md` 1.3.0.
+- **R11 Text fixes.** §6.3 E5 (neighbour distance, not span), §2.2 (the obsolete "stop if N9 …" sentence), B5 (the max-ordinate peak can lie beyond the zero).
+- **R12 Q5 settled:** fail-closed withholding is confirmed and defined exactly (§6.6).
+
+**1.2.0 (checkpoint 9912768):** two rulings; in both, the contract was wrong again.
+- **R5 Reference integrator.** The §3.3a reference now uses the engine's own time-stepping scheme (RK4 velocity, position advanced with the new velocity, Δt 0.0005 s). The frame gate keeps its tolerance. The engine's first-order position error is bounded separately against a full-RK4 reference by new committed test L18, at 0.1 MOA (§3.3b). The limitation is recorded with its measured size, and a follow-up story is recommended (§3.5).
+- **R6 L17b input.** The N9 round trips never reach the break; the builder's swept input does. The tolerance is unchanged.
 
 **1.1.0 (after the ELEV-1 builder ran the engine at checkpoint 771de17):** four rulings, each saying which side was wrong. The engine was right in all four; the contract was wrong.
 - **R1 GG4.** The §3.3 estimate is not valid at long range, so the incline gate becomes an independent earth-frame integration with a stated tolerance (L15, §3.3a). The §3.3 band now applies only up to 600 m.
@@ -50,8 +62,9 @@ The error is `x·tan θ₀ − h` (θ₀ the bore angle, h the sight height): th
 | D6 | **Previously trued bullets** are not changed (the observation was never stored). A one-time notice lists them and tells all returning users to discard old DOPE cards (§7.1). | Auto-adjust (impossible without the observation). |
 | D7 | **Result files carry a per-result `exportVersion: 2`.** Imported results carry a `provenance` object. | A top-level envelope `{ version, results }` breaks the current importer (it requires an array), so a file from the new app could not be opened by a cached old app. A per-result field is ignored by old importers, and the values it carries are already right for them. |
 | D8 | **Old files are corrected automatically** where the correction is exact enough (§6.3, §6.4). Anything that cannot be corrected safely is **withheld**, not guessed (§6.6). | Reject old files (user chose automatic correction). Show uncorrected values with a warning (a printed card loses the warning). |
-| D9 | **Range card conditions** come from `results[0].request` first, then the `req` argument (reviewer's proposal). See `s25-12-range-card.md` 1.1.0. | Keep `req` first: `lastReq` is assigned before a run succeeds (`ballistics.js` line 767), so a failed run followed by a unit toggle prints the failed run's conditions. |
+| D9 | **Range card conditions** come **only** from `results[0].request` when it has a usable zero; otherwise there are none (1.3.0). See `s25-12-range-card.md` 1.3.0. | Fall back to `req`/`lastReq`: after compute → import → unit toggle, that is a stale request and prints the wrong zero, wind and cap over imported rows (PR #249 Medium). Resetting `lastReq` on import would also change sweep and truing. |
 | D10 | **Coriolis and Eötvös magnitudes are not changed here.** See Q1. | — |
+| D11 | **Full classic RK4 for position as well as velocity** in every integration loop (1.3.0, user decision). | Keep the first-order position update and record it as an exception (1.2.0). The user chose to fix it now. |
 
 ---
 
@@ -70,7 +83,7 @@ RK4 stage i: ax_i = −vx_i·k_i − gAlong ;  ay_i = −vy_i·k_i − gPerp
 path(x) = y(x) − h                           ft; reported ×12×2.54 as dropCm
 ```
 
-At φ = 0: `Math.sin(0) === 0` and `Math.cos(0) === 1`, so `gAlong = 0`, `gPerp = 32.174` exactly, and `−vx·k − 0 === −vx·k` in IEEE arithmetic. **Level-fire trajectories (x, y, t, v) are bit-identical to today.** Only `dropCm`, `maxOrdinateCm` and `maxOrdinateRangeMeters` change for φ = 0.
+At φ = 0: `Math.sin(0) === 0` and `Math.cos(0) === 1`, so `gAlong = 0`, `gPerp = 32.174` exactly, and `−vx·k − 0 === −vx·k` in IEEE arithmetic. The gravity split therefore changes nothing in level fire. **Since 1.3.0, level-fire trajectories are no longer bit-identical to the pre-ELEV-1 engine:** the position update (§2.2a) changes every field slightly. §3.4 says how that is verified instead.
 
 ### 2.2 Code changes (`app/physics/engine.ts`)
 
@@ -82,8 +95,30 @@ At φ = 0: `Math.sin(0) === 0` and `Math.cos(0) === 1`, so `gAlong = 0`, `gPerp 
 | Max ordinate | Before the RK4 step, on **every** iteration with `x / 3 <= maxRangeYd`: `if (y - sightHtFt > maxPathFt) { maxPathFt = y - sightHtFt; maxPathX = x; }`, initialised to `maxPathFt = -sightHtFt, maxPathX = 0`. Return `maxOrdIn = maxPathFt * 12`, `maxOrdRangeYd = maxPathX / 3`. `simulate()` rounds as today and adds `+ 0`. |
 | `evalDropCmAtRange` line 802 | `dropCm: (yAtTarget - sightHtFt) * 12 * CM_PER_INCH`. Remove `tanAngle`. Still level fire. |
 | `solveBC` | New first guard after the finiteness checks: `if (!(rangeM > SOLVE_BC_ZERO_M)) return null;` with `const SOLVE_BC_ZERO_M = 100;` also used for `zeroFt`. `measuredDropCm` is the LOS path (negative = below). |
-| `solveBC` convergence break (1.1.0) | Replace the literal in `if (Math.abs(fMid) <= 1e-7) break;` with `const SOLVE_BC_PATH_TOL_CM = 1e-4;`. **Why the engine needs this:** the bore-line objective barely depended on the zero angle, but the LOS path does (`∂path/∂θ ≈ x`). `findZeroAngleFps` exits at a height error of 1e-9 ft, which is an angle error of about 3e-12 rad and a path error of about 1.5e-7 cm at 500 m. So a 1e-7 cm test sits at the noise floor and fires only by coincidence. 1e-4 cm is about 1000× above that floor and corresponds to under 1e-6 in BC, far below the 4-dp rounding of the result, so accuracy is unchanged. Confirm in the PR by logging the smallest `|fMid|` reached for the N9 cases. If it is not below 1e-4, stop and report; don't raise the tolerance further. |
-| Unchanged | Validation, `findZeroAngleFps`, `evalHeightAtZero`, wind lag formula (`mvHorizFps` is the initial along-LOS speed), spin drift, Coriolis/Eötvös (Q1), supersonic limit, density altitude, `resolveDrag`, V4 guard, the worker protocol and `packed-points.ts` layout (slot 1 keeps the name `dropCm`). |
+| `solveBC` convergence break (1.1.0) | Replace the literal in `if (Math.abs(fMid) <= 1e-7) break;` with `const SOLVE_BC_PATH_TOL_CM = 1e-4;`. **Why the engine needs this:** the bore-line objective barely depended on the zero angle, but the LOS path does (`∂path/∂θ ≈ x`). `findZeroAngleFps` exits at a height error of 1e-9 ft, which is an angle error of about 3e-12 rad and a path error of about 1.5e-7 cm at 500 m. So a 1e-7 cm test sits at the noise floor and fires only by coincidence. 1e-4 cm is about 1000× above that floor and corresponds to under 1e-6 in BC, far below the 4-dp rounding of the result, so accuracy is unchanged. The covering input is L17b. The 1.1.0–1.2.0 sentence "stop if the N9 cases don't reach 1e-4" is withdrawn: they end on the bracket stop, which is correct behaviour (R6). |
+| Position update, all three loops (1.3.0) | §2.2a |
+| Unchanged | Validation, `findZeroAngleFps` (its bracketing and secant logic; its height evaluation changes through §2.2a), wind lag formula (`mvHorizFps` is the initial along-LOS speed), spin drift, Coriolis/Eötvös (Q1), supersonic limit, density altitude, `resolveDrag`, V4 guard, the worker protocol and `packed-points.ts` layout (slot 1 keeps the name `dropCm`). |
+
+### 2.2a Position update: full classic RK4 (1.3.0, D11)
+
+**Today** (verified at checkpoint 9912768/e790bd7): `evalHeightAtZero` (zero finder, ≈ lines 419–422), `integrateTrajectoryFps` (trajectory, ≈ 625–627) and `evalDropCmAtRange` (`solveBC` objective, ≈ 808–811) each advance velocity with the four RK4 stages and then position with the **updated** velocity: `x += vx * DT_S; y += vy * DT_S`. That is first order in position, with an error of about `(Δt/2)·Δv`.
+
+**Change, identical in all three loops.** The stage velocities `(vx, vy)`, `(vx2, vy2)`, `(vx3, vy3)`, `(vx4, vy4)` already exist. Replace the four update lines with:
+```ts
+const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
+const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
+vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
+vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
+x  += dx;
+y  += dy;
+// integrateTrajectoryFps only: t += DT_S; then the existing vx < MIN_VEL_FPS stop
+```
+- `dx`/`dy` must be computed **before** `vx`/`vy` are updated.
+- Nothing else in the loops changes: `prevX`/`prevY` bookkeeping in `evalDropCmAtRange`, the stop conditions, sampling, max-ordinate tracking, `DT_S = 0.0005`.
+- All three sites must use the same scheme, because the zero angle, the trajectory and the `solveBC` objective must describe the same path. A mismatch between the zero finder and the trajectory would put the zero in the wrong place. L19 tests each site.
+- **The interpolated zero is not part of this change** (scope = position update). `evalHeightAtZero` still returns the height at the first step at or past the zero range. Including it is Q6; see §3.5 for what is verified without it.
+
+**Performance.** Per step this adds four multiply-adds and two temporaries, beside four drag look-ups and four square roots, so under 2 % is expected. It applies equally to `solveBC` (about 10–20 trajectories per solve), sweeps (5 × N runs) and the effective-range fine runs (sampling every 0.25 m: cost scales with RK4 steps, not samples, and the step count doesn't change). The builder benchmarks before and after: the §6.1 bullet to 2000 m at 0.25 m step, the N9 `solveBC` cases, and a 5-bullet sweep. Report the numbers in the PR. **Stop and report if any is more than 5 % slower.**
 
 **Termination** is unchanged in kind: the loop still stops at `vx < MIN_VEL_FPS` or `x/3 > maxRangeYd + stepYd`. Downhill, `gAlong < 0` accelerates `vx`, which only shortens the run.
 
@@ -95,7 +130,7 @@ At φ = 0: `Math.sin(0) === 0` and `Math.cos(0) === 1`, so `gAlong = 0`, `gPerp 
 | `dropCm` | Path relative to the LOS, perpendicular to it. Negative = below. `−sightHeight` at range 0; ≈ 0 at the zero on level fire | `Math.round(v*10)/10 + 0` |
 | `maxOrdinateCm` | Highest path above the LOS within `[0, maxRange]`, every RK4 step. Negative only if the bullet never rises above the LOS before `maxRange` | `Math.round(v*10)/10 + 0` |
 | `maxOrdinateRangeMeters` | Slant range of that peak | as today |
-| `windDriftCm`, `spinDriftCm`, `coriolis*`, `velocityMps`, `energyJoules`, `timeOfFlightSec` | Unchanged definitions. For φ ≠ 0 the numbers change slightly because gravity now acts along the path | as today |
+| `windDriftCm`, `spinDriftCm`, `coriolis*`, `velocityMps`, `energyJoules`, `timeOfFlightSec` | Unchanged definitions. For φ ≠ 0 the numbers change slightly because gravity now acts along the path. Since 1.3.0 every value changes slightly at any angle (position update, §2.2a) | as today |
 
 ### 2.4 `app/physics/types.ts` comments
 
@@ -137,7 +172,7 @@ Federal's published table (168 gr SMK, G1 0.462, 2650 fps, 24 in barrel, 1.5 in 
 
 **Independent hand check.** Converting the §6.3 hand-integrated bore drops (BC 0.475, 2647.6 fps), interpolated to yards, with the §3.1 formula gives: 100 yd zero −4.27 / −15.24 in; 200 yd zero +2.13 / −8.84 / −25.52 / −51.46 in. That agrees with Federal to within 0.1 in, which confirms the conversion and the sign convention. The BCs differ by 2.8 %; at BC 0.462 the engine should show about 1–1.5 % more drop at 400–500 yd, still inside the bands below.
 
-**Result (1.1.0, checkpoint 771de17):** E-EXT passes. Engine vs Federal: 100 yd zero, 300 yd −15.293 vs −15.3 in; 200 yd zero, 500 yd −51.940 vs −51.5 in (0.85 %); velocities within 0.7 %.
+**Result (1.1.0, checkpoint 771de17, old integrator; re-run on stage 2 in 1.3.0 with the same bands):** E-EXT passes. Engine vs Federal: 100 yd zero, 300 yd −15.293 vs −15.3 in; 200 yd zero, 500 yd −51.940 vs −51.5 in (0.85 %); velocities within 0.7 %.
 
 **Test E-EXT** (`tests/physics-engine.test.js`): bullet `{ bulletWeightGrams: 10.886, muzzleVelocityMps: 807.72, ballisticCoefficient: 0.462, bulletDiameterMm: 7.82 }`, params `{ zeroRangeMeters: 182.88 | 91.44, maxRangeMeters: 457.2, stepMeters: 91.44, windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15, sightHeightMm: 38.1, shootingAngleDegrees: 0, dragModel: 'G1' }`. Interpolate `dropCm` linearly at exactly k × 91.44 m and divide by 2.54. Each published path must hold within **±max(0.3 in, 3 %)**, and each published velocity within ±1.5 %. Record the engine's numbers in the PR description. If a band fails, stop and report; don't widen it.
 
@@ -154,37 +189,77 @@ For the §6.1 bullet with φ ≠ 0, the "improved rifleman's rule" estimate is `
 | φ = ±30°, 600 m | `P̂` ≈ −272.1 cm, band ≈ ±7.3 cm |
 | Uphill vs downhill, 600 m | path(+30°) < path(−30°) and velocity(+30°) < velocity(−30°) |
 
-### 3.3a Incline gate at every range: independent earth-frame reference (1.1.0)
+### 3.3a Independent full-RK4 reference: frame and accuracy gate (rewritten in 1.3.0)
 
-The reference is a separate integrator written in the test file. It must not import or call `integrateTrajectoryFps`, `evalHeightAtZero` or `evalDropCmAtRange`.
+The reference is a separate integrator written in the test file (`tests/physics/los-reference.js`, a test helper, not shipped). It must not import or call `integrateTrajectoryFps`, `evalHeightAtZero` or `evalDropCmAtRange`.
 - **Frame.** Earth axes: X horizontal, Y up, gravity `(0, −32.174)` ft/s². Launch speed `v₀` at elevation `φ + θz`.
-- **Zero angle.** `θz = findZeroAngleFps(...)` with the **level** inputs (`zeroRangeMeters·FT_PER_M`). This reuse is allowed: the zero solver is unchanged code, and GG1/GG2 lock it.
+- **Zero angle.** `θz = findZeroAngleFps(...)` with the **level** inputs (`zeroRangeMeters·FT_PER_M`). Shared with the engine, because the engine's zero is not interpolated (Q6), so an independent exact zero would differ by up to one step's overshoot. L20 bounds that separately, and L19b checks the zero finder's integrator. If Q6 adds zero interpolation, the reference solves its own zero (bisection to 1e-12 rad, height interpolated at exactly the zero range) and stops sharing.
 - **Drag.** Acceleration `−kDrag·Cd(|v|)·|v|·v`, with `kDrag = CD_TO_RETARD·rho/divisor`, `rho = stationAirDensityRatio(...)` and `Cd` from `referenceDragTable(model, soundSpeedFps(T))` by the test's **own** linear interpolation (clamped at the ends).
-- **Integration.** Classic RK4 with **Δt = 0.00025 s** (half the engine's step, so truncation error is not shared). Stop once the slant distance passes the last engine point.
-- **Readout.** Slant `s = X·cos φ + Y·sin φ`; path `p = −X·sin φ + Y·cos φ − h`. Interpolate `p` linearly at `s = rangeMeters·FT_PER_M` for each engine point, then convert to cm.
-- **Tolerance:** `|engine.dropCm − p_ref| ≤ 0.3 cm + 2e-4·|p_ref|`. That covers rounding (0.05 cm), the 0.05 m rounding of `rangeMeters` times the path slope (up to about 1 cm at 2000 m), and step-size differences.
-- **It discriminates.** Dropping or sign-flipping the along-path term misses by about 3 cm at 600 m and by metres at 2000 m, against tolerances of about 0.35 cm and 2–3.4 cm. The builder's own independent check agreed with the engine to 0.6 cm at 300–2000 m.
+- **Integration (1.3.0).** **Classic RK4 for position and velocity**, **Δt = 0.00025 s** (half the engine's step). Stop once the slant distance passes the last engine point.
+- **Readout.** Slant `s = X·cos φ + Y·sin φ`; path `p = −X·sin φ + Y·cos φ − h`; speed `|v|`; time `t`; wind drift `windFps·(t − s/(v₀ cos θz))·12` in → cm, the engine's lag formula. Interpolate each linearly at `s = rangeMeters·FT_PER_M` for each engine point. Also compute the slopes `dp/ds`, `d|v|/ds`, `d(wind)/ds` there.
+- **Tolerances (L18, every point, 1.3.0).** These are derived from rounding alone. `rangeMeters` is within 0.05 m (5 cm) of the true sample position, and each output field is rounded:
+  - `dropCm`: `≤ 0.06 + 5·|dp/ds| + 1e-5·|p|` cm
+  - `velocityMps`: `≤ 0.06 + 0.05·|d|v|/ds|` m/s
+  - `timeOfFlightSec`: `≤ 0.00006 + 0.05/|v|` s
+  - `windDriftCm`: `≤ 0.06 + 5·|d(wind)/ds|` cm
+
+  The engine is RK4 at 0.0005 s and the reference RK4 at 0.00025 s, so their truncation difference is far below these. Halving the reference step already moved it by under 1e-5 cm. Any miss means a real disagreement: **stop and report, don't widen.**
+- **Cases (L18, committed, Jest timeout 20,000 ms):** the §6.1 bullet at φ ∈ {0, +30, −30, +15} to 1000 m, step 50 m; golden `223-rem-55gr condA G1` (level, to 1000 m); `223-rem-55gr condD G1`, `223-rem-55gr condD G7` and `308-win-168gr condD G1` (−30°, to 2000 m); `308-win-168gr condB G1` (+20°). The one-time gate GG-R (§3.4) runs the same check on every point of every golden case.
+- **Discrimination (L15, committed, 1.3.0).** Three deliberately wrong variants of the reference must each **fail** the `dropCm` tolerance against the engine:
+  - along-path gravity dropped: at the ≈ 600 m point of every inclined L18 case;
+  - along-path gravity sign-flipped: same points;
+  - the old first-order position update (`X += vX_new·Δt` at 0.0005 s): at some point ≥ 1000 m in each `condD` case.
+
+  This proves the gate can see both a frame error and a return of the integrator defect.
+- **What this gate catches:** gravity decomposition errors; readout errors (sight-height offset, rotation, slant vs horizontal range); drag not acting along the velocity; truncation-order or step-size regressions in the trajectory loop; bookkeeping errors in velocity, time and wind drift.
+- **What it cannot catch:**
+  - Inputs it shares with the engine: drag tables, `CD_TO_RETARD`, density and sound speed. N5–N8, the §6.4 hand-integration bands (N1) and the external E-EXT anchor those.
+  - The zero angle (shared; L19b and L20 instead).
+  - Model assumptions common to both: point mass, flat earth, constant g, no yaw.
+  - Common-mode misunderstanding, since the same builder writes both. The formulas are fixed by this contract to limit that.
+- **History.** 1.1.0 asked for exactly this full-RK4 reference, but the engine was then first order in position, so the gate measured the engine's integrator instead of the frame. 1.2.0 worked around that by giving the reference the engine's scheme. 1.3.0 fixes the engine (§2.2a), so the reference no longer needs to share its scheme.
+- **Why 1.2.0 used the engine's scheme (historical).** Verified in `engine.ts` (lines 419–422, 625–627 and 808–811 at checkpoint 9912768): each step updates velocity by RK4 and then position with the **new** velocity (`x += vx * DT_S`). The position is therefore only first order in Δt. Its error is about `(Δt/2)·Δv` (a quarter-millisecond time skew), which a full-RK4 reference does not share. With the 1.1.0 full-RK4 reference, every inclined case and the level cases missed the tolerance, by up to 2.83× (223 condD G1, 1000 m: 1.640 cm against 0.592 allowed). Halving the reference step changed it by under 1e-5 cm, so the misses are the **engine's** truncation error, not the reference's. The scheme predates ELEV-1, and GG1 locks it. The builder's earlier "within 0.6 cm" check had in fact used the engine's scheme. Options measured: (A) engine scheme at 0.0005 s: 0 misses, worst 0.47 of the allowance; (B) engine scheme at 0.00025 s: up to 1.63× over; (C) full RK4 with a tolerance widened up to 2.83×. **Decision: A.** Its purpose is to check the frame, and its tolerance is unchanged. C would widen the frame gate to absorb an unrelated error. Integrator accuracy is bounded separately and explicitly in §3.3b.
+### 3.3b Integrator checks per site, and zero placement (1.3.0)
+
+The 1.2.0 accuracy bound (0.3 cm + 0.1 MOA·R against full RK4) is **superseded**. L18 now holds the engine to rounding-level agreement with full RK4, which is far tighter. Under the old scheme it failed only at golden 223 condD G1/G7 beyond 1850 m (6.50 cm against 6.10 at 2000 m). The new checks:
+- **L19a, trajectory loop (vacuum).** `integrateTrajectoryFps(3000 fps, 0.01 rad, bc 1e9, …, sightHtFt 0)` with 1000 yd max range and a 100 yd step. Drag is about 1e-13 of gravity, and RK4 is exact for constant acceleration. Every point's `dropCm` equals the parabola `x·tanθ − g·x²/(2v₀²cos²θ)` (→ cm) at `rangeMeters`, within `0.05 + 5·|slope|` cm. The old scheme is off by `g·t·Δt/2` (0.245 cm at 1 s) and fails.
+- **L19b, zero finder (vacuum).** `findZeroAngleFps(3000 fps, 1e9, 1, 300 ft, 0.125 ft, G1 table)` returns θ. Let `vx = 3000·cos θ`, `n = ceil(300/(vx·Δt))` and `xₙ = n·vx·Δt`. Then `|xₙ·tanθ − g·xₙ²/(2·3000²·cos²θ) − 0.125| ≤ 2e-9` ft (the solver's own exit is 1e-9 ft). The old scheme is off by about 8e-4 ft and fails.
+- **L19c, `solveBC` objective (vacuum).** Export `evalDropCmAtRange` as `@internal`. Call it with bc 1e9 and rho 1 for 3000 fps, a 300 ft zero and a 3000 ft target. Its `dropCm` equals the vacuum parabola at the target, using the returned angle, within 1e-4 cm. The old scheme fails by about 0.24 cm.
+- **L20, zero placement bound (no interpolation; Q6).** For every level L18 case, the reference path at **exactly** the zero range satisfies `|p_ref(zero)| ≤ |dp/ds(zero)|·vx(zero)·Δt + 1e-4` cm, i.e. at most one engine step's overshoot. Record the worst value in the PR. If Q6 adds interpolation, the bound becomes 1e-4 cm.
 
 ### 3.4 Golden re-baseline gate (`tests/fixtures/spa1-golden.json`)
 
-Generate the new expected values with a throwaway script (don't commit it), then check against the **old** fixture before replacing it:
-- **GG1** For every case with `shootingAngleDegrees` 0 or absent: `rangeMeters`, `velocityMps`, `energyJoules`, `windDriftCm`, `timeOfFlightSec`, `spinDriftCm`, `coriolisDeflectionCm`, `coriolisVerticalCm` are **identical**, key for key.
-- **GG2** Same cases, every point: `|new.dropCm − (old.dropCm + rangeMeters·100·tan θz − sightCm)| ≤ 0.1 + 5·|tan θz|`, with `sightCm = (sightHeightMm ?? 38.1)/10`.
+**Two-stage verification (1.3.0).** Fixing the position update ends bit-identity with the pre-ELEV-1 engine. So ELEV-1 is verified in two stages, each against the state before it, and the branch keeps them as **two separate commits** so each can be reviewed and re-run:
+
+**Stage 1: the frame change on the old integrator** (the existing checkpoint, e.g. 771de17/e790bd7). Already done and passed. Record the numbers in the PR.
+- **GG1** For every level case: `rangeMeters`, `velocityMps`, `energyJoules`, `windDriftCm`, `timeOfFlightSec`, `spinDriftCm`, `coriolisDeflectionCm`, `coriolisVerticalCm` are identical, key for key (5904 comparisons, 0 differences).
+- **GG2** Same cases, every point: `|new.dropCm − (old.dropCm + rangeMeters·100·tan θz − sightCm)| ≤ 0.1 + 5·|tan θz|` (worst 0.1022 against a 0.1059 bound).
+- Stage 1 proves that, for level fire, the frame change touched nothing but elevation, and touched elevation exactly as specified.
+
+**Stage 2: the position update (§2.2a) on top of stage 1.** One-time gates, run with a throwaway script and not committed, comparing the stage-2 output with the stage-1 output:
+- **GG1′ structure.** For every golden case: same point count, the same keys present on every point, the same `dragModel`, and each `rangeMeters` within 0.5 m of stage 1. A different point count means stop and report.
+- **GG-R agreement.** Every point of **every** golden case (level and inclined) meets the L18 tolerances against the full-RK4 reference (§3.3a). This replaces the old GG4.
+- **GG1′ explained change.** For every level case and every point, for each of `velocityMps`, `timeOfFlightSec`, `windDriftCm` and `dropCm`: `|stage2 − ref| ≤ |stage1 − ref| + ε`, with ε = 0.1 cm, 0.1 m/s, 0.0001 s and 0.1 cm. In words: the new values are never meaningfully further from the reference than the old ones. Every change is the removal of the first-order error, which is about `(Δt/2)·Δv`: positions lagged a quarter-millisecond equivalent, so the TOF shift at a given range is about `(Δt/2)·(v₀/v − 1)`. Put a table of the largest stage-1 → stage-2 change per field and case in the PR, next to that predicted size.
 - **GG3** Every case: `points[0].dropCm === Math.round(−sightCm*10)/10 + 0`; no `dropCm` or `maxOrdinateCm` is `−0`.
-- **GG4** (rewritten in 1.1.0) Every point of all 12 `condB` (+20°) and `condD` (−30°) cases is within the §3.3a tolerance of the independent reference. In addition, the points within 50 m of 300 m and of 600 m satisfy the §3.3 band against their own φ = 0 runs (already passing). The 1.0.0 wording applied the §3.3 estimate at every range. It failed 110 of 493 points, all long-range `condD`, because the estimate is invalid there (§3.3).
-- Keep `name`, `bullet` and `params` byte-identical. Append to `amendments`: `"ELEV-1: dropCm is the path relative to the line of sight; maxOrdinate is LOS-relative and tracked per step; inclined cases zero on level ground and integrate in the line-of-sight frame (rangeMeters = slant range)"`. Update `generatedFrom`.
+- **E-EXT** and the §6.4 bands (N1–N4) are re-run on stage 2 with unchanged bands. The §3.3 table (≤ 600 m) is re-run too.
+- Keep `name`, `bullet` and `params` byte-identical. Append to `amendments`: `"ELEV-1: dropCm is the path relative to the line of sight; maxOrdinate is LOS-relative and tracked per step; inclined cases zero on level ground and integrate in the line-of-sight frame (rangeMeters = slant range); position is integrated by full classic RK4 (was first order), so every field changes slightly"`. Update `generatedFrom`.
 
-Spot values (1.1.0: **the engine's numbers at checkpoint 771de17**, not estimates): `308-win-168gr condA G1` 0 → −3.8, 300.1 → −48.8, 600.1 → −323.8, 1000.1 → −1359.2. `223-rem-55gr condA G1` 300.1 → −38.5, 1000 → −1893.6.
-
-1.0.0 listed −1894.0 ± 0.3 for the .223 at 1000 m. That figure used a zero slope of 0.093747 cm/m fitted to the **rounded** fixture drops; the engine's exact slope is 0.094040 cm/m. The 0.000293 cm/m difference is 0.29 cm at 1000 m, so the 0.3 cm tolerance was too tight at long range. **The contract was wrong; the engine is right.** GG2, which uses the exact `tan θz`, is the authoritative check and passes (worst 0.1022 against a 0.1059 cm bound). The spot values are informational only.
+**Spot values.** The 1.1.0 values (checkpoint 771de17: `308-win-168gr condA G1` 0 → −3.8, 300.1 → −48.8, 600.1 → −323.8, 1000.1 → −1359.2; `223-rem-55gr condA G1` 300.1 → −38.5, 1000 → −1893.6) are stage-1 values. They are **superseded** by stage 2. The builder reports the stage-2 values in the PR, and the next contract revision records them. They are informational, never a gate. (Why 1.0.0's −1894.0 ± 0.3 was wrong: it came from rounded fixture data; see the 1.1.0 R3 note.)
 
 ### 3.5 Not verified
 
 - 1.0.0 was written without running the engine. In 1.1.0 the builder's run confirmed L1–L3, L5–L14, E-EXT, GG1–GG3, and §3.3 at 300 and 600 m.
 - The Federal comparison checks level fire only, at one bullet, sea level, 15 °C. No published inclined-fire table was checked. Inclined fire is checked against an independent integration (§3.3a), which tests the frame, not the drag model.
-- Known limitation (not changed here): `evalHeightAtZero` takes the first RK4 step past the zero range without interpolating, so the zero is placed up to one step (≈ 0.4 m) beyond the requested range. That is an angle error of at most about 0.005 mrad, and it makes the LOS path a slightly stepped function of BC/MV (estimated, not measured: ≈ 0.08 cm jumps at 500 m). It is below display resolution. Fixing it would break GG1 bit-identity, so it is a candidate follow-up, not part of ELEV-1.
+- Known limitation, **unless Q6 adds it**: `evalHeightAtZero` takes the first RK4 step past the zero range without interpolating, so the zero is placed up to one step (≈ 0.4 m) beyond the requested range. That is an angle error of at most a few thousandths of a mrad. It makes the LOS path a slightly stepped function of BC/MV (estimated, not measured: ≈ 0.08 cm jumps at 500 m), and it forces the L18 reference to share the engine's zero angle. L20 bounds it. Since 1.3.0 already re-baselines everything, adding it now costs no extra re-baseline; that is why Q6 asks.
+- **Resolved in 1.3.0 (was a known limitation in 1.2.0): first-order position update.** Measured before the fix against full RK4: 1.640 cm at 1000 m (.223 condD G1, 0.0164 mrad), 1.891 cm at 1500 m (.308 condD G1), and 6.50 cm at 2000 m (.223 condD G1, 0.0325 mrad ≈ 0.11 MOA, the only L18 failures under the 1.2.0 bound). §2.2a fixes it inside ELEV-1 (user decision). The "engine accuracy" follow-up shrinks to the Coriolis fix (Q1, still separate) and, if Q6 says no, the zero interpolation.
+- **No longer verifiable after 1.3.0:**
+  - There is no bitwise proof that the whole of ELEV-1 changed nothing but elevation. Stage 1 proves it for the frame change; stage 2 is shown to be explained by the integrator fix (GG1′), not proved bit-identical.
+  - The pre-ELEV-1 golden values stop being regression truth for non-elevation fields; they contained the first-order error.
+  - GG2's exact old-vs-new elevation identity can't be re-run after stage 2 (the old zero angle no longer exists in the code). It stands as a stage-1 result.
+  - Legacy files keep the old integrator's error. §6 correction removes the frame error only (§6.3).
+  - The independent reference is written by the same builder, so common-mode misunderstanding is possible. E-EXT is the only external anchor, and it covers level fire only.
 - The "2–4 MOA" user impact is computed for the .223 and .308 catalog rounds; slow, low-BC rounds will be worse.
-- The legacy-file error bound (§6.3) is an analytic estimate, not measured on real user files.
+- The legacy-file conversion bound (§6.3) is an analytic estimate, not measured on real user files.
 
 ---
 
@@ -282,7 +357,7 @@ Correct only when **all** hold; otherwise `elevation: 'unverified'` and leave th
 | E2 | `sightHeightMm` is absent or `null` (the engine used 38.1), or finite with `0 < s ≤ 150` |
 | E3 | `shootingAngleDegrees` is absent, `null`, or exactly `0` |
 | E4 | Bore-line fingerprint: the first point has `rangeMeters === 0` and `dropCm === 0`, and **every** `dropCm ≤ 0` |
-| E5 | At least 3 points; some point has `|rangeMeters − zero| ≤ 1.0`; and the three points chosen below span at most 200 m |
+| E5 | At least 3 points; some point has `|rangeMeters − zero| ≤ 1.0`; and **each of the two neighbouring points chosen below lies within 101 m of the middle point** (1.3.0). 1.1.0's "span at most 200 m" was wrong: with a 100 m step the samples are 0, 100.2 and 200.2, a 200.2 m span, so the UI's own largest step was rejected. The new rule admits every UI step (≤ 100 m, plus up to 0.45 m of sampling overshoot) and still hides files with larger, URL-crafted steps (up to 500 m), where the bound below no longer holds. Hiding is preferred to guessing. |
 
 Correction:
 ```
@@ -298,6 +373,8 @@ elevation ← 'corrected'
 
 **Accuracy.** The engine samples within 0.45 m past each step, so E5 holds whenever the zero is a multiple of the step (every UI default). With a node within 1 m and the other two at most about 100 m away (the UI's largest step), the quadratic's interpolation error is below 0.01 cm (third-derivative bound, checked for 800 m/s and 300 m/s bullets); the 0.05 cm rounding of the stored drops dominates. The resulting angle error is at most `0.05 cm / zero`: 0.005 mrad for a 100 m zero, 0.02 mrad (0.07 MOA) for a 25 m zero. That is under the 0.1 MOA display resolution.
 
+**Old integrator (1.3.0).** Every legacy file was computed by the pre-1.3.0 integrator (first-order position, §2.2a). The correction removes the **frame** error only, which is exact up to the bound above. The old integrator's own error stays in the file, because nothing in it can be corrected without re-simulating, and the import never re-simulates. Measured against full RK4 for inclined cases: 1.640 cm at 1000 m and 6.50 cm at 2000 m (.223 condD G1, ≤ 0.0325 mrad ≈ 0.11 MOA). The stage-2 PR table (§3.4 GG1′) gives the level-fire sizes. So a corrected legacy value differs from a fresh run of the same inputs by at most the conversion bound **plus** the old integrator's error at that range. At typical ranges (≤ 600 m) that is under 0.1 MOA. The import notice wording ("converted to your line of sight") stays accurate, because the notice doesn't claim the values equal a fresh run.
+
 **Why E3.** A legacy inclined file has horizontal ranges, a zero moved to `zero·cos φ` and a cosine-scaled drop. Converting it to the D2 model would need the level trajectory, which the file does not hold.
 
 **Why E4.** It stops double correction. An LOS file without a version (for example one exported between ELEV-1 and ELEV-2 if Q4 splits the release) starts at `−h`, fails E4, and is withheld rather than corrected twice.
@@ -311,7 +388,7 @@ elevation ← 'corrected'
 
 Using only these 12 points, `maxOrdinateCm` = 0.1 at 75.2 m. 100.3 m gives `0`, not `-0`.
 
-Cross-check (1.1.0): the engine itself gives −38.5 at 300.1 m and −1893.6 at 1000 m. The corrected legacy values differ by 0.1 and 0.4 cm, inside the bound stated above (0.05 cm / 100 m × range = 0.15 and 0.5 cm). I5 tests the algorithm on rounded data, so its expected values stay as listed.
+Cross-check (1.1.0, stage-1 engine on the old integrator): the engine gave −38.5 at 300.1 m and −1893.6 at 1000 m. The corrected legacy values differed by 0.1 and 0.4 cm, inside the conversion bound (0.05 cm / 100 m × range = 0.15 and 0.5 cm). **From 1.3.0** a fresh run also differs by the old integrator's error at that range (the paragraph above). The cross-check becomes `|I5 corrected − stage-2 engine| ≤ conversion bound + |stage-1 − stage-2|` at that point, with the latter taken from the GG1′ table; the builder records it in the PR. I5 tests the algorithm on the old fixture's rounded data, so its expected values stay exactly as listed. That is still the right input, because real legacy files were produced by the old integrator.
 
 ### 6.4 Legacy wind: classification rule
 
@@ -341,11 +418,18 @@ Vectors:
 3. Wind when the request or speed is missing, the direction is head/tail, or the signs are mixed.
 4. `velocityMps`, `energyJoules`, `timeOfFlightSec`, `spinDriftCm`, `coriolisDeflectionCm`, `coriolisVerticalCm`, `supersonicLimitMeters`, `densityAltitudeMeters`: never touched.
 5. No re-simulation, ever, and no inference of a zero from the data.
+5a. The old integrator's error in legacy files (1.3.0, §6.3): it cannot be corrected without re-simulating, so it is left as recorded.
 6. Values from the pre-ADR 011 drag model cannot be detected; they are shown as recorded (after any elevation or wind correction).
 
 ### 6.6 Withholding (display rules for `provenance`)
 
-`result.provenance` absent → computed in this session → trusted. Use `–` (U+2013) and `±` (U+00B1). A value that rounds to zero is shown unsigned, as today.
+**Trust rule (fail-closed; made exact in 1.3.0).** An axis (`elevation` or `wind`) of a result is **trusted** only if either:
+- `result.provenance === undefined` (computed in this session), or
+- `result.provenance` is a non-null, non-array object, `Object.hasOwn` of the axis is true, and its value is exactly `'verified'` or `'corrected'`.
+
+Everything else is **withheld**: `'unverified'`, an unknown string, a missing axis, `null`, or a non-object provenance. `provenance.js` (`isElevationTrusted(r)`, `isWindTrusted(r)`) is the only implementation. Every surface, including the range card, calls it (`s25-12-range-card.md` 1.3.0). **ELEV-2 builder:** if PR #252 treats a missing axis inside an object, or `null`, as trusted, change it to this rule and add the D7 cases below.
+
+Use `–` (U+2013) and `±` (U+00B1). A value that rounds to zero is shown unsigned, as today.
 
 | Surface | `elevation: 'unverified'` | `wind: 'unverified'` |
 |---|---|---|
@@ -386,7 +470,11 @@ If an unverified result is also a v2 file, the first line is omitted and the unv
 
 ### 7.1 One-time physics notice (`#physicsNotice`, replaces the F5 ADR 011 notice)
 
-- Key `bv_physicsNotice`, new value `'los1'`. Show when the stored value `!== 'los1'` **and** (the user is returning **or** trued records exist). "Returning" = at the moment of the check, any of `bv_physicsNotice`, `ballistics:custom-bullets:v1`, `ballistics_profiles`, `ballistics_units`, `ballistics_auto_compute` exists. The builder confirms that none of these keys is written unconditionally on a first visit before the check, and drops any that is.
+- Key `bv_physicsNotice`, new value `'los1'`. Show when the stored value `!== 'los1'` **and** (the user is returning **or** trued records exist).
+- **"Returning" (widened in 1.3.0, user decision).** Any `localStorage` key whose name starts with `bv_` or `ballistics` existed **before this page load wrote anything**. That covers all parameter prefs (`bv_zero`, `bv_maxRange`, `bv_wind`, `bv_windDir`, `bv_altitude`, `bv_temp`, `bv_step`, `bv_sightHeight`, `bv_angle`, `bv_dragModel`, `bv_clickValue`, `bv_clickValueCustom`, `bv_mvSens`), `bv_selectedIds`, `bv_recentCombos`, `bv_theme`, `bv_physicsNotice`, `bv_customRounds`, `ballistics:custom-bullets:v1`, `ballistics.customDragTable`, `ballistics_profiles`, `ballistics_units` and `ballistics_auto_compute`, plus any future key with those prefixes.
+  - A user who only ever changed the zero has printed DOPE cards from the old engine just as much as one with custom bullets.
+  - **Snapshot rule:** read the key list once, as the **first statement of app initialisation**, before any code path that can call `savePrefs`, `saveUnitSystem`, the theme setter or a migration. Store a boolean `_hadStoredStateAtLoad`, and use only that boolean for the decision. Without the snapshot, a first-visit `savePrefs` would make every new visitor look returning. The 1.0.0 per-key "confirm not written on first visit" rule is replaced by this.
+  - If enumerating `localStorage` throws: no notice, no throw (as before).
 - New users: no notice; set `'los1'`.
 - Message: `Important: elevation was wrong in earlier versions of this app. Drop and come-ups were measured from the bore instead of your line of sight, so the DOPE card told you to dial about 2 to 4 MOA too much elevation. This version fixes that. Throw away DOPE cards and exported tables made before this update.`
 - If trued records (`/\(trued(?:-BC)?\)/i`) exist, add: `These trued bullets were calculated from the wrong values. Re-run MV or BC truing with your own observed drops before you use them:` and the existing list (10 + `…and {n} more`), all `textContent`.
@@ -453,11 +541,19 @@ Coverage stays **100/100/100/100**; `npm test` (with `tsc --noEmit`) and the E2E
 | L12 solveBC frame | For the §6.1 bullet, `solveBC({ weightG: 10.89, mvMps: 807, measuredDropCm: −198.7, rangeM: 500, altM: 0, tempC: 15 })` is within ±0.02 of 0.475 (the §3.1 hand value). Under the old bore-line rule the same input gave a far higher BC |
 | L13 `integrateTrajectoryFps` direct | Default call (`losAngleRad 0`, `sightHtFt 0`): `dropCm` at range 0 is 0 and the path equals height above the muzzle |
 | L14 termination | φ = −45° and +45°, BC 0.05, MV 900 m/s, max 5000 m: returns within the Jest timeout (5,000 ms), all fields finite |
-| L15 incline reference (1.1.0) | §3.3a tolerance at **every** point for: the §6.1 bullet at φ ∈ {+30, −30, +15}, zero 100 m, max 1000 m, step 50 m; and the golden `223-rem-55gr condD G1` and `308-win-168gr condD G1` inputs (−30°, to 2000 m). Committed test (Jest timeout 10,000 ms) |
-| L16 `solveBC` frame check on every pin (1.1.0) | Every test that pins an **interior** `solveBC` result also checks the frame (clamp results such as `1.5` or the first feasible `lo` keep their clamp assertions, since by definition they don't reproduce the measurement). Simulate the same bullet, MV and atmosphere with BC = the pinned value, a 100 m zero, 38.1 mm sight and G1. The line-of-sight `dropCm` interpolated at `rangeM` must be within **±0.5 cm** of `measuredDropCm`. For N16a: re-pin to the engine's value (builder reports 0.0655: path −99.87 cm against −100), and keep its original assertions (result `null` or ≥ `bcStable`, no throw, finite). The 1.0.0 pin 0.0683 reproduced the measurement as **bore-line** drop (−100.24 cm) while its path is −82.90 cm, so it encoded the old rule. |
-| L17 `solveBC` branch coverage (1.1.0) | (a) **Early return when `fLo >= 0`:** `solveBC({ weightG: 10.89, mvMps: 800, measuredDropCm: -1e6, rangeM: 500, altM: 0, tempC: 15 })` returns `0.001·2ⁿ` rounded to 4 dp, for some n ≥ 0, below 0.2 (the first feasible BC). A finite path at 500 m is bounded by about 1.5e5 cm of fall (≥ 30 m/s horizontal speed over 500 m), so −1e6 cm is always below it. (b) **Tolerance break:** the N9 round trips (BC 0.25 / 0.475 / 0.8) must reach `|fMid| ≤ SOLVE_BC_PATH_TOL_CM`, as shown by the coverage report. If none does, report back; don't add `istanbul ignore` and don't raise the tolerance. Rename the old test `N19: solveBC bisection exact-convergence …` (its name collides with contract N19, the cache key) to L17b, and drop its 0.2011 pin. |
+| L18 independent full-RK4 agreement (rewritten in 1.3.0) | §3.3a tolerances for `dropCm`, `velocityMps`, `timeOfFlightSec` and `windDriftCm` at every point of the §3.3a cases. Committed (Jest timeout 20,000 ms). Supersedes the 1.2.0 0.1 MOA bound |
+| L15 discrimination (rewritten in 1.3.0) | §3.3a "Discrimination": the three wrong reference variants each fail where specified. Committed |
+| L19a/b/c position scheme per site (1.3.0) | §3.3b vacuum tests for the trajectory loop, the zero finder and `evalDropCmAtRange` (the last newly exported `@internal`). Each fails under the old first-order scheme. Committed |
+| L20 zero placement (1.3.0) | §3.3b. Committed; worst value in the PR |
+| L16 `solveBC` frame check on every pin (1.1.0) | Every test that pins an **interior** `solveBC` result also checks the frame (clamp results such as `1.5` or the first feasible `lo` keep their clamp assertions, since by definition they don't reproduce the measurement). Simulate the same bullet, MV and atmosphere with a 100 m zero, 38.1 mm sight and G1, and interpolate the line-of-sight `dropCm` at `rangeM`.
+  - **Bracket form (1.3.0, replaces the ±0.5 cm form):** with `p₋ = path(b − 0.0001)` and `p₊ = path(b + 0.0001)`, assert `min(p₋, p₊) − 0.1 ≤ measuredDropCm ≤ max(p₋, p₊) + 0.1` (cm).
+  - Why: the result is rounded to 4 dp, so the true root lies within ±0.00005 of the pin, and the measurement must lie between the paths of the neighbouring 4-dp values. The 0.1 cm covers `dropCm` rounding and the zero-placement steps. The fixed ±0.5 cm could not hold where the path is very sensitive to BC: the PERF-30 −5000 cm case, where one 4-dp step is about 44 cm. And for normal sensitivities (≈ 1.4 cm per 0.01 BC) the bracket is about ±0.11 cm, so this is **tighter**, not looser.
+  - **Re-evaluate every pin under §2.2a.** N16a, L17a/b, the PERF-30 interior roots and the PERF-30 −5000 cm @ 500 m case are re-pinned from the stage-2 engine. Assert each in the form it then has: interior → bracket form; clamp → the clamp value (`0.001·2ⁿ` or `1.5`) **and** that the clamp is genuine (`path(lo) ≥ measured`, or `path(1.5) ≤ measured`).
+  - Don't switch PERF-30 to −10000 cm just to keep a clamp: L17a already covers the clamp branch.
+  - For N16a: at stage 1 the builder reported 0.0655 (path −99.87 cm against −100); re-pin under stage 2. Keep its original assertions (result `null` or ≥ `bcStable`, no throw, finite). The 1.0.0 pin 0.0683 reproduced the measurement as **bore-line** drop (−100.24 cm) while its path is −82.90 cm, so it encoded the old rule. |
+| L17 `solveBC` branch coverage (1.1.0) | (a) **Early return when `fLo >= 0`:** `solveBC({ weightG: 10.89, mvMps: 800, measuredDropCm: -1e6, rangeM: 500, altM: 0, tempC: 15 })` returns `0.001·2ⁿ` rounded to 4 dp, for some n ≥ 0, below 0.2 (the first feasible BC; 0.032 at stage 1; re-pin at stage 2). A finite path at 500 m is bounded by about 1.5e5 cm of fall (≥ 30 m/s horizontal speed over 500 m), so −1e6 cm is always below it. (b) **Tolerance break (input replaced in 1.2.0):** `solveBC({ weightG: 10.89, mvMps: 1300, measuredDropCm: -60, rangeM: 500, altM: 0, tempC: 15 })` returned **0.5522** at stage 1, and the coverage report showed the `|fMid| ≤ SOLVE_BC_PATH_TOL_CM` break taken (smallest `|fMid|` 5.18e-5 cm, never below 1e-7; path −60.03 cm). **Under stage 2 (1.3.0) the input is a candidate, not a fixed requirement.** Use it if it still reaches the break. Otherwise re-sweep and pick any input that (i) reaches `|fMid| ≤ 1e-4`, shown by coverage, (ii) never reaches 1e-7, and (iii) passes the L16 bracket. Pin the stage-2 result. 1.1.0 named the N9 round trips as the covering input. That was wrong: all three end on the `hi − lo > 1e-5` bracket stop first (smallest `|fMid|` 9.45e-4, 7.98e-4, 1.25e-4 cm), with results still within N9's ±0.002. The tolerance itself is confirmed: the break fired in 188 of 350 swept round trips, and the value 1e-7 would have fired in none. No tolerance change. Rename the old test `N19: solveBC bisection exact-convergence …` (its name collides with contract N19, the cache key) to L17b, and drop its 0.2011 pin. |
 | E-EXT | §3.2 |
-| GG1–GG4 | §3.4 (re-baseline gate; run once, not committed as a test; L15 commits the long-range part of GG4) |
+| GG1, GG2 (stage 1); GG1′, GG-R, GG3 (stage 2) | §3.4 (one-time gates, not committed as tests; L18 commits a representative subset of GG-R) |
 
 ### 9.2 Import and export (ELEV-2): new `tests/import-migrate.test.js` and `tests/io.test.js` additions
 
@@ -494,9 +590,13 @@ Fixture `tests/fixtures/legacy-export-v1.json`: the golden `223-rem-55gr condA G
 | D5 | `#importNotice` exact lines, names truncated to 3 + ` and {k} more`, dismiss, cleared at the start of the next `runSimulation` and the next import |
 | D6 | Muzzle row: table/Markdown `–`, CSV empty, MOA/MRAD chart `null` at 0 |
 | N1 | Returning user, no trued records: message without list; dismiss sets `'los1'` |
+| N1a (1.3.0) | Only `bv_zero` stored (or only `bv_sightHeight`, or only `ballistics_units`): notice shown |
+| N1b (1.3.0) | Snapshot rule: no keys at load, and init then writes `bv_selectedIds` and the parameter prefs (first-visit `savePrefs`) before the notice logic runs: **no** notice |
+| N1c (1.3.0) | An unrelated key (`foo`, `bvx_zero`) only: no notice |
 | N2 | Stored `'adr011'` plus trued records: message plus list |
 | N3 | No keys: no notice; `'los1'` set |
-| N4 | `localStorage` throws: no notice, no throw |
+| N4 | `localStorage` throws, on read or on key enumeration: no notice, no throw |
+| D7 (1.3.0) | Trust rule (§6.6): `provenance` undefined → trusted. `{elevation:'verified'}` → elevation trusted, wind withheld (missing axis). `{elevation:'corrected', wind:'verified'}` → both trusted. `'bogus'` values, `null`, `'verified'` as a string provenance, and an array → withheld. Run it against `isElevationTrusted`/`isWindTrusted` and through one surface (Data table) |
 | T1 / T2 | MV and BC truing at range ≤ zero: exact error text; `simulate` not called |
 | T3 | BC back-calculator at 100 m: exact text; solver not called |
 
@@ -516,19 +616,22 @@ Fixture `tests/fixtures/legacy-export-v1.json`: the golden `223-rem-55gr condA G
 
 | # | Task | Acceptance |
 |---|---|---|
-| B1 | Level zero, LOS-frame integration (§2.1, §2.2) | L6–L9, L14, L15 |
+| B1 | Level zero, LOS-frame integration (§2.1, §2.2) | L6–L9, L14 |
 | B2 | LOS `dropCm` and per-step max ordinate (§2.2, §2.3) | L1–L5, L10, L13 |
 | B3 | `evalDropCmAtRange`, `solveBC`, `SOLVE_BC_PATH_TOL_CM` (§2.2) | L11, L12, L16, L17. N9, N10 and N18 pass unchanged. Pinned `solveBC` values (N16a, PERF-30 interior roots and clamps) are re-pinned **only** together with L16 (1.1.0: 1.0.0 wrongly listed N16a as unchanged) |
 | B4 | `types.ts` comments (§2.4) | `tsc --noEmit` clean |
 | B5 | Re-pin engine-derived numbers in existing tests (§4 row 24); E-EXT | Relational assertions unchanged **except the two below**, which encoded the old physics (1.1.0). E-EXT numbers in the PR description |
-| B6 | Golden re-baseline (§3.4), last | GG1–GG4 pass before replacement; golden loop exact |
+| **B5a (1.3.0)** | **Commit stage 1 as it stands** (frame change, old integrator, GG1/GG2 results in the commit message) **before** starting B5b | Stage-1 commit exists on the branch |
+| **B5b (1.3.0)** | Full-RK4 position update at all three sites (§2.2a); export `evalDropCmAtRange` as `@internal`; the independent reference helper; benchmark | L15, L18, L19a–c, L20 pass; benchmark within 5 %; then re-run L1–L14, L16, L17, E-EXT and the §6.4 bands, re-pinning only numbers, never relations |
+| B6 | Golden re-baseline (§3.4), last, from the stage-2 engine | Stage-2 gates GG1′, GG-R and GG3 pass before replacement; golden loop exact; the GG1′ change table and the stage-2 spot values go in the PR |
+| E2E (1.3.0) | Re-run the S25-1, S24-3d and X1–X3 tests on the integration branch | Expected unchanged: their bands are much wider than the integrator change (≤ 2 cm at 1000 m). X3 checks the legacy-import algorithm on old data and doesn't depend on the engine. If anything moves, report it before re-pinning |
 | B7 | `README.md`: drop is the path from the line of sight; incline model; `BACKLOG.md` entry ELEV-1 | Same PR |
 
 **B5 replacement assertions (1.1.0), `tests/ballistics.test.js`:**
 
 | Test (line at 771de17) | Why the old assertion can't hold | Replacement |
 |---|---|---|
-| 1517 "higher sight height … max ordinate increases" (wants `high > low + 1`) | `maxOrdinateCm` used to be height above the muzzle, which rises with a steeper launch. Now it is measured from the line of sight, which also rises with the sight. For level fire, `path(x) = D(x) + x·(h − D(x₀))/x₀ − h`, so `∂path/∂h = x/x₀ − 1`: lower before the zero, higher beyond it. The engine is right; the test encoded the old definition. | Keep `baseReq` (zero 100, step 100, max 300), sight 10 mm vs 100 mm (Δh = 9 cm). Assert: (a) `points[0].dropCm` is −1 and −10. (b) For each later point, `(high − low)` is within ±0.3 cm of `(rangeMeters/100 − 1)·9`: ≈ +9.0 at 200 m and ≈ +18.0 at 300 m. (c) `high.maxOrdinateCm < low.maxOrdinateCm`: the peak lies before the zero, where a higher sight lowers the path. Rename it "higher sight height: path is lower before the zero, higher beyond it". |
+| 1517 "higher sight height … max ordinate increases" (wants `high > low + 1`) | `maxOrdinateCm` used to be height above the muzzle, which rises with a steeper launch. Now it is measured from the line of sight, which also rises with the sight. For level fire, `path(x) = D(x) + x·(h − D(x₀))/x₀ − h`, so `∂path/∂h = x/x₀ − 1`: lower before the zero, higher beyond it. The engine is right; the test encoded the old definition. | Keep `baseReq` (zero 100, step 100, max 300), sight 10 mm vs 100 mm (Δh = 9 cm). Assert: (a) `points[0].dropCm` is −1 and −10. (b) For each later point, `(high − low)` is within ±0.3 cm of `(rangeMeters/100 − 1)·9`: ≈ +9.0 at 200 m and ≈ +18.0 at 300 m. (c) **(Corrected in 1.3.0.)** `low.maxOrdinateRangeMeters < 100 < high.maxOrdinateRangeMeters`: with a 10 mm sight the peak lies before the zero, and with 100 mm it lies **beyond** it (the builder measured 127.4 m). 1.1.0 asserted `high.maxOrdinateCm < low.maxOrdinateCm` and claimed the peak always lies before the zero. That claim was wrong. For a near-parabolic path the peak is at about `x₀/2 + h/(2c·x₀)`, and its height `(h − c·x₀²)²/(4c·x₀²)` is **not monotonic** in h. So the height comparison held only by coincidence and is dropped. Also assert that each `maxOrdinateCm ≥` every sampled `dropCm`. Rename it "higher sight height: path is lower before the zero, higher beyond it". |
 | 1589 "uphill and downhill produce same drop magnitude (cos is symmetric)" | D2 integrates along-path gravity, so uphill flight is slower and drops more (L8). The 156.2 vs 154.2 cm difference is intended. | Same inputs (±30°, 500 m), plus a 0° run. With `i` the last index: `flat < up < down < 0`, where `up` is +30°. And `(down − up) ≤ 0.03·|flat|` (an asymmetry, but small). Rename it "uphill drops slightly more than downhill (along-path gravity)". |
 
 Files: `app/physics/engine.ts`, `app/physics/types.ts`, `tests/physics-engine.test.js`, `tests/physics/*.test.ts`, the real-`simulate` blocks of `tests/ballistics.test.js` and `tests/custom-bullets.test.js` (re-pin only), `tests/fixtures/spa1-golden.json`, `README.md`, `BACKLOG.md`. **No other `app/` file.**
@@ -542,12 +645,13 @@ Files: `app/physics/engine.ts`, `app/physics/types.ts`, `tests/physics-engine.te
 | F3 | `app/provenance.js` (new, tiny, main chunk): `isElevationTrusted(r)`, `isWindTrusted(r)`, `formatUnverified(v, decimals)` → `±…`, `formatUnverifiedClicks(v, decimals)` → `… L/R?`, `importNoticeLines(results, correctedThisImport)` | Unit tests for each |
 | F4 | Withholding in `table.js`, `tools.js` (DOPE, MPBR), `charts.js` (§6.6) | D1–D4 |
 | F5 | `#importNotice` markup after `#physicsNotice` (`<div class="notice" role="status" id="importNotice" hidden></div>`), rendering and lifecycle in `ballistics.js` | D5 |
-| F6 | Physics notice (§7.1) | N1–N4 |
+| F6 | Physics notice (§7.1; the detection snapshot is widened in 1.3.0) | N1–N4, N1a–N1c |
+| F3a (1.3.0) | `provenance.js` follows the fail-closed trust rule (§6.6) exactly | D7 |
 | F7 | Truing guard, labels, muzzle row (§7.2, §7.3) | T1–T3, D6 |
 | F8 | `package.json` coverage list: add `app/import-migrate.js` and `app/provenance.js`; `BACKLOG.md` entry ELEV-2; root `CHANGELOG.md` user note | `npm run knip` clean |
 | F9 | E2E X1–X3 (X1, X2 need ELEV-1; run on the integration branch) | Green on the integration branch |
 
-**Range card (PR #249):** reworked against `s25-12-range-card.md` 1.1.0 by its own builder. It reads `result.provenance?.elevation` / `?.wind` directly, so it does not need `provenance.js` and can be reworked now.
+**Range card (PR #249):** reworked against `s25-12-range-card.md` 1.3.0 by its own builder. Since 1.3.0 it calls `isElevationTrusted`/`isWindTrusted` from `provenance.js` (fail-closed), so it must rebase onto ELEV-2 (PR #252) on the integration branch. That merge order was already required.
 
 ### 10.3 Build and merge order
 
@@ -579,7 +683,7 @@ Follow-up (not in this story): set `lastReq` only when a run succeeds (`ballisti
 1. Every test named in §9 passes; coverage 100/100/100/100; E2E green on the integration branch.
 2. Manual: default .308, 100 m zero: the Data table shows −3.8 cm at 0 m and ≈ 0 at 100 m; DOPE at 100 m shows 0.0 MOA; the drop chart crosses zero at 100 m; MPBR shows a sensible maximum point-blank range.
 3. Manual: set the angle to +30°: the row at the zero shows about +1 cm (shoots high).
-4. Manual: import a JSON exported by the current live site (angle 0, default step): the notice appears, and the 300 m row matches a fresh run of the same bullet and inputs within 0.2 cm.
+4. Manual: import a JSON exported by the current live site (angle 0, default step). The notice appears, and the 300 m row matches a fresh run of the same bullet and inputs within **0.2 cm plus the old integrator's error at 300 m**, taken from the GG1′ table (1.3.0: the live file comes from the old integrator, §6.3).
 5. Manual: seed a `(trued)` custom bullet with `bv_physicsNotice = 'adr011'`: the new notice lists it once; **Got it** keeps it away on reload.
 
 ---
@@ -592,4 +696,5 @@ Follow-up (not in this story): set `lastReq` only when a run succeeds (`ballisti
 | **Q2** | Confirm the incline model (D2): zero on level ground, ranges along the line of sight, gravity resolved in the LOS frame. It changes inclined results more than the LOS fix alone. | As D2. |
 | **Q3** | One-time notice to all returning users (§7.1), including the "throw away old DOPE cards" sentence? | Yes. |
 | **Q4** | One release (engine + files + notice together) or a faster split release (§10.3 step 5)? | One release via the integration branch. |
-| **Q5** | Unverified legacy elevation is hidden (`–`), not shown with a warning. OK? | Hidden. |
+| **Q5** | Unverified legacy elevation is hidden (`–`), not shown with a warning. OK? | **Settled 1.3.0:** hidden, fail-closed (§6.6). |
+| **Q6 (1.3.0)** | Add the **interpolated zero** to ELEV-1 now? The zero finder would interpolate the height to exactly `zeroRangeMeters` instead of using the first step past it. Today's placement error is at most one step (≈ 0.4 m; a few thousandths of a mrad; L20 bounds it). The golden fixture is re-baselined anyway, so it costs no extra re-baseline; it adds a little engine work and lets the reference solve its own zero (fully independent). | **Not included** (scope = position update) unless you say yes. |
