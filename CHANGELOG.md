@@ -57,6 +57,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 - A run that fails no longer changes the settings used by later redraws, truing and sweeps; they keep the last successful run. Imported results are never labelled with an earlier run's settings: after a unit toggle or clearing a sweep, the drop and wind chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. (BUG-LASTREQ)
 - With auto-compute on, deselecting every bullet now empties the DOPE, MPBR, hit probability and range cards as well as Effective Range, so they can no longer show or print the old bullets. A unit toggle during a sweep now updates the DOPE, MPBR and hit probability cards too. (BUG-STALE-TOOLS)
 - Printed DOPE cards with two or more bullets are no longer cut off on A5 or Letter: each bullet prints as its own table, one under another (up to two bullets on one page). Column headings wrap in print, so a card with the Coriolis and Eötvös columns also fits A5. The on-screen table and COPY TEXT are unchanged. (UX-DOPE-PRINT)
+- Dark theme contrast now meets WCAG AA: secondary text and input placeholders (at least 5.4:1 on every dark background, was about 3.2:1), chart tick labels and axis titles (5.5:1, was 2.0:1) and chart axis lines (3.9:1). Chart axes, including the drag curve preview, follow a theme change; light theme tick labels and titles are unchanged. (A11Y-DARK-CONTRAST)
 
 ## [3.0.0] — 2026-11-19
 

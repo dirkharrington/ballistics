@@ -3339,9 +3339,9 @@ The range card print (`contracts/s25-12-range-card.md` §5.1a) was checked only 
 
 ---
 
-### A11Y-DARK-CONTRAST · Dark theme secondary text and chart axes are below WCAG AA · FE · Size S [Should Have]
+### ~~A11Y-DARK-CONTRAST · Dark theme secondary text and chart axes are below WCAG AA · FE · Size S [Should Have]~~ ✅ Done
 
-`--text-dim` (`#4a7080`) measures about 3.2–3.7:1 and the chart axis colour (`#3a5060`) about 2.0–2.3:1 on the dark panels. S26-3 covers the light theme only.
+`--text-dim` (`#4a7080`) measured about 3.2–3.7:1 and the chart axis colour (`#3a5060`) about 2.0–2.3:1 on the dark panels. Now `--text-dim` and axis text are `#7397ac` (5.5–6.3:1) and the axis line `#5a7e92` (3.9:1 on the panel); the light theme keeps `#3a5060` axis text (8.4:1). Axis colours moved to `axisStyle()` in `app/charts.js`, which S26-3 can extend. Still open: the "MAX ORD" / "PEAK" annotation labels (about 2.6:1 in dark), and the architect to update the literal `#3a5060` in `contracts/s25-13-drag-preview.md`.
 
 ---
 

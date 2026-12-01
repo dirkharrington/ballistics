@@ -281,6 +281,40 @@ describe('printed DOPE card headers (S25-6)', () => {
   });
 });
 
+describe('dark theme contrast (A11Y-DARK-CONTRAST)', () => {
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const tokens = /:root\s*\{([^}]*)\}/.exec(cssNoComments)[1];
+  const colour = name => new RegExp(`${name}\\s*:\\s*(#[0-9a-fA-F]{6})`).exec(tokens)[1];
+
+  function contrast(a, b) {
+    const lum = hex => [1, 3, 5]
+      .map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  test.each(['--bg', '--bg2', '--bg3', '--panel'])('secondary text reaches 4.5:1 on %s', background => {
+    expect(contrast(colour('--text-dim'), colour(background))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('secondary text stays dimmer than body text', () => {
+    expect(contrast(colour('--text'), colour('--panel')))
+      .toBeGreaterThan(contrast(colour('--text-dim'), colour('--panel')));
+  });
+
+  test('placeholders use the secondary text colour at full opacity', () => {
+    const block = blockFor('::placeholder');
+    expect(block).toMatch(/(^|;)\s*color\s*:\s*var\(--text-dim\)/);
+    expect(block).toMatch(/opacity\s*:\s*1\s*;/);
+  });
+
+  test('the recent-combinations disclosure marker uses the secondary text colour', () => {
+    expect(blockFor('#recentCombos > summary::before')).toMatch(/(^|;)\s*color\s*:\s*var\(--text-dim\)/);
+  });
+});
+
 describe('two-bullet DOPE card print (UX-DOPE-PRINT)', () => {
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   const printStart = cssNoComments.indexOf('@media print');

@@ -92,7 +92,7 @@
   --accent2:   #ff6b00;
   --dim:       #3a5060;
   --text:      #c8dde8;
-  --text-dim:  #4a7080;
+  --text-dim:  #7397ac;  /* ≥ 4.5:1 on every dark background */
   --danger:    #ff3333;
   --error-text:   #fca5a5;
   --error-bg:     rgba(255, 51, 51, 0.12);
@@ -137,6 +137,9 @@ body {
   min-height: 100vh;
   overflow-x: hidden;
 }
+
+/* The browser default grey fails 4.5:1 on dark inputs; Firefox also fades it. */
+::placeholder { color: var(--text-dim); opacity: 1; }
 
 /* ── scanline overlay ── */
 body::before {
@@ -511,7 +514,7 @@ header {
 #recentCombos > summary::before {
   content: '▶';
   font-size: 7px;
-  color: var(--dim);
+  color: var(--text-dim);
   transition: transform 0.15s, color 0.15s;
   display: inline-block;
 }
