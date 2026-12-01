@@ -6698,7 +6698,7 @@ describe('S25-12: range card wiring', () => {
     await isoMod.runSweep();
   }
 
-  test('B-RC5: a unit toggle during a sweep re-renders the range card from the last results', async () => {
+  test('B-RC5: a unit toggle during a sweep re-renders the range card once, with {} for no request', async () => {
     await isoMod.switchTab('tools', toolsTab());
     isoMod._setLastResults(results);
     await startSweep();
@@ -6708,19 +6708,48 @@ describe('S25-12: range card wiring', () => {
     expect(renderRangeCard).toHaveBeenCalledWith(results, {}, 'imperial');
   });
 
-  test('B-RC6: a sweep unit toggle before the Tools tab was opened does not render', async () => {
+  test('B-RC5: a unit toggle during a sweep passes lastResults and lastReq', async () => {
+    const { simulateAsync: isoSimulate } = require('../app/physics/engine-async.ts');
+    isoSimulate.mockImplementation((bullet, request) => Promise.resolve({ ...results[0], bullet, request }));
+    isoMod.init();
+    await isoMod.runSimulation();
+    jest.runAllTimers();
+    await flushMicrotasks();
+    await isoMod.switchTab('tools', toolsTab());
+    await startSweep();
+    const { lastResults, lastReq } = isoMod._getState();
+    expect(lastResults.length).toBeGreaterThan(0);
+    expect(lastReq.zeroRangeMeters).toBe(100);
+    renderRangeCard.mockClear();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard.mock.calls[0][0]).toBe(lastResults);
+    expect(renderRangeCard.mock.calls[0][1]).toBe(lastReq);
+    expect(renderRangeCard.mock.calls[0][2]).toBe('imperial');
+  });
+
+  test('B-RC5: before the tools chunk is initialised, a sweep unit toggle does not render', async () => {
     isoMod._setLastResults(results);
     await startSweep();
     await isoMod.setUnitSystem('imperial');
     expect(renderRangeCard).not.toHaveBeenCalled();
   });
 
-  test('B-RC7: outside a sweep, a unit toggle with Tools hidden stays deferred', async () => {
+  test('B-RC5: outside a sweep, a unit toggle with Tools hidden stays deferred', async () => {
     await isoMod.switchTab('tools', toolsTab());
     await isoMod.switchTab('charts', chartsTab());
     isoMod._setLastResults(results);
     await isoMod.setUnitSystem('imperial');
     expect(renderRangeCard).not.toHaveBeenCalled();
+  });
+
+  test('B-RC5: outside a sweep, a unit toggle with Tools active renders only through renderResults', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await isoMod.switchTab('tools', toolsTab());
+    isoMod._setLastResults(results);
+    renderRangeCard.mockClear();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
   });
 
   test('B-RC1: initRangeCard runs once across two tool-tab activations', async () => {

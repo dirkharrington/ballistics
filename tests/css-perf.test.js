@@ -126,20 +126,30 @@ describe('Range card print isolation (S25-12)', () => {
       /\.tool-card:not\(#dopeCard\)\s*\{\s*display\s*:\s*none\s*!important/.test(b))).toBe(true);
   });
 
-  test('print-only rows are hidden on screen and shown in the range card print', () => {
+  test('CSS-RC3: print-only rows are hidden on screen and shown in the range card print', () => {
     expect(blockFor('.range-card-table .range-card-print-only')).toMatch(/display\s*:\s*none/);
     expect(rangeCardBlock).toMatch(
       /#rangeCardTable\s+\.range-card-print-only\s*\{[^}]*display\s*:\s*table-row/);
   });
 
-  test('print replaces the standalone title and conditions with the repeating header row', () => {
+  test('CSS-RC3: print replaces the standalone title and conditions with the repeating header row', () => {
     expect(rangeCardBlock).toMatch(
       /#rangeCardTitle,\s*html\.print-range-card\s+#rangeCardConditions\s*\{\s*display\s*:\s*none\s*!important/);
   });
 
-  test('long sections and their continuation rows start a new printed page', () => {
+  test('CSS-RC3: long sections and their continuation rows start a new printed page', () => {
     expect(rangeCardBlock).toMatch(
       /\.range-card-continued-row,\s*html\.print-range-card\s+#rangeCardTable\s+\.range-card-section--long:not\(\[data-bullet-index="0"\]\)\s*\{\s*break-before\s*:\s*page/);
+  });
+
+  test('CSS-RC4: note rows are full-contrast italics and no range card rule uses the dim colour', () => {
+    const note = blockFor('.range-card-note-row td');
+    expect(note).toMatch(/(^|;)\s*color\s*:\s*var\(--text\)\s*(;|$)/);
+    expect(note).toMatch(/font-style\s*:\s*italic/);
+    const rules = [...cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(m => /\.range-card|#rangeCard/.test(m[1]));
+    expect(rules.length).toBeGreaterThan(10);
+    expect(rules.filter(m => m[2].includes('var(--text-dim)')).map(m => m[1].trim())).toEqual([]);
   });
 
   test('printed headings and print-only rows wrap instead of widening the table', () => {

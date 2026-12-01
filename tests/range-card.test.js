@@ -472,29 +472,33 @@ describe('S25-12: renderRangeCard', () => {
   });
 
   const printTitle = () => {
-    const first = document.querySelector('#rangeCardTable thead tr');
+    const headRows = all('#rangeCardTable thead tr');
+    expect(headRows).toHaveLength(2);
+    const [first, columns] = headRows;
     expect(first.className).toBe('range-card-print-only');
-    expect(first.querySelector('td').getAttribute('colspan')).toBe('7');
-    expect(first.querySelectorAll('th')).toHaveLength(0);
+    expect(first.children).toHaveLength(1);
+    expect(first.firstElementChild.matches('td[colspan="7"]')).toBe(true);
+    expect(columns.querySelectorAll('th[scope="col"]')).toHaveLength(7);
     return first.textContent;
   };
 
-  test('the repeating header carries the title and conditions for printed pages', () => {
+  test('RC27 the repeating header carries the title and conditions for printed pages', () => {
     rc.renderRangeCard([result()], REQ, 'metric');
     expect(printTitle()).toBe(`RANGE CARD · ${METRIC_CONDITIONS}`);
     rc.renderRangeCard([result()], REQ, 'imperial');
     expect(printTitle()).toBe(`RANGE CARD · ${IMPERIAL_CONDITIONS}`);
   });
 
-  test('the repeating header is the title alone when there are no conditions', () => {
+  test('RC27 the repeating header is the title alone when there are no conditions', () => {
     rc.renderRangeCard([result()], {}, 'metric');
     expect(printTitle()).toBe('RANGE CARD');
   });
 
-  describe('long sections', () => {
+  describe('RC28 continuation rows', () => {
     const manyPoints = n => Array.from({ length: n }, (_, i) => at(i * 5));
     const render = (n, name = 'A') => rc.renderRangeCard(
-      [result(name, { points: manyPoints(n) })], { ...REQ, maxRangeMeters: 5 * n - 5 }, 'metric');
+      [result(name, { dragModel: 'G1', points: manyPoints(n) })],
+      { ...REQ, maxRangeMeters: 5 * n - 5 }, 'metric');
     // Number of data rows ahead of each "(continued)" row.
     const cuts = () => {
       let dataRows = 0;
@@ -524,18 +528,25 @@ describe('S25-12: renderRangeCard', () => {
       expect(cuts()).toEqual(expected);
       expect(all('.range-card-section th[scope="row"]')).toHaveLength(n);
       expect(all('.range-card-section')[0].classList.contains('range-card-section--long')).toBe(true);
-      expect(texts('.range-card-continued-row td')).toEqual(expected.map(() => 'A · G7 (continued)'));
+      expect(texts('.range-card-continued-row td')).toEqual(expected.map(() => 'A · G1 (continued)'));
     });
 
-    test('a continuation row is print-only, spans the table and keeps the name as text', () => {
-      const name = '<img src=x onerror=alert(1)>';
-      render(42, name);
+    test('a continuation row is print-only, spans the table and sits before data row 40', () => {
+      render(81);
       const row = document.querySelector('.range-card-continued-row');
       expect(row.classList.contains('range-card-print-only')).toBe(true);
       expect(row.querySelector('td').getAttribute('colspan')).toBe('7');
-      expect(row.textContent).toBe(`${name} · G7 (continued)`);
-      expect(document.querySelector('#rangeCard img')).toBeNull();
+      expect(row.previousElementSibling.firstElementChild.textContent).toBe('195'); // data row 39
+      expect(row.nextElementSibling.firstElementChild.textContent).toBe('200');     // data row 40
     });
+
+    test.each(['<b>x</b> (continued)', '<img src=x onerror=alert(1)>'])(
+      'the bullet name %s stays literal text', name => {
+        render(42, name);
+        expect(texts('.range-card-bullet-row th')).toEqual([`${name} · G1`]);
+        expect(texts('.range-card-continued-row td')).toEqual([`${name} · G1 (continued)`]);
+        expect(document.querySelector('#rangeCard b, #rangeCard img')).toBeNull();
+      });
   });
 
   test.each(['rangeCardTable', 'rangeCardEmpty', 'rangeCardConditions', 'rangeCardPrintBtn'])(

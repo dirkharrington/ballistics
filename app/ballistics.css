@@ -1574,7 +1574,7 @@ tr:hover td { background: var(--bg3); }
 .range-card-table th, .range-card-table td { padding: 2px 6px; text-align: right; white-space: nowrap; }
 .range-card-table thead th { position: sticky; top: 0; background: var(--panel); }
 .range-card-bullet-row th { text-align: left; color: var(--accent); padding-top: 8px; }
-.range-card-note-row td { text-align: left; color: var(--text-dim); }
+.range-card-note-row td { text-align: left; color: var(--text); font-style: italic; }
 /* Legibility: the global `th` rule is sticky, dim and letter-spaced. Only the
    column header should stick, and every heading needs full-contrast text. */
 .range-card-table tbody th { position: static; letter-spacing: normal; }
