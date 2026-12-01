@@ -1113,3 +1113,13 @@ describe('S25-4: per-bullet supersonic limit annotations in compare mode', () =>
     });
   });
 });
+
+describe('BUG-LASTREQ: subtitles when a result has no request', () => {
+  test.each([
+    [{}, 'wind not recorded'],
+    [{ windSpeedKph: NaN }, 'wind not recorded'],
+    [{ windSpeedKph: 0 }, 'no wind'],
+  ])('windChartSubtitle(%p) is %p', (req, expected) => {
+    expect(windChartSubtitle(req)).toBe(expected);
+  });
+});

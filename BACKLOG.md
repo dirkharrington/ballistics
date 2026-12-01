@@ -3307,9 +3307,9 @@ Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bu
 
 ---
 
-### BUG-LASTREQ · A failed run leaves its settings in use · FE · Size S [Should Have]
+### ~~BUG-LASTREQ · A failed run leaves its settings in use · FE · Size S [Should Have]~~ ✅ Done
 
-`runSimulation` assigns `lastReq` (`app/ballistics.js`) before the run succeeds. Later redraws of older results then use the failed run's settings, for example the first-round hit probability zero row and the truing context. After a JSON import, a unit toggle redraws charts with the previous computation's request, so the drop-chart "zeroed at" subtitle can be wrong. Fix: set `lastReq` only on success, and do not apply it to imported results (follow-up from `contracts/elevation-line-of-sight.md` §10.3).
+`lastReq` is set only when a run succeeds, and redraws of imported results (unit toggle, clearing a sweep) get no request: the chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. Truing and sweeps act on the selected bullets, so they keep using the last successful run after an import (`contracts/elevation-line-of-sight.md` §10.3).
 
 ---
 

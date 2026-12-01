@@ -3822,22 +3822,24 @@ describe('MH-4: runSimulation uses twistRate input', () => {
     },
   ];
 
-  test('includes twistRateInchesPerTurn when twistRate input has a value', () => {
+  test('includes twistRateInchesPerTurn when twistRate input has a value', async () => {
     mod._setSelectedIds(new Set(['308-win-168gr']));
     mod._setBullets(mod.getBuiltInBullets());
     document.getElementById('twistRate').value = '10';
 
-    mod.runSimulation();
+    await mod.runSimulation();
+    jest.runAllTimers();
 
     expect(mod._getState().lastReq.twistRateInchesPerTurn).toBe(10);
   });
 
-  test('omits twistRateInchesPerTurn when twistRate input is empty', () => {
+  test('omits twistRateInchesPerTurn when twistRate input is empty', async () => {
     mod._setSelectedIds(new Set(['308-win-168gr']));
     mod._setBullets(mod.getBuiltInBullets());
     document.getElementById('twistRate').value = '';
 
-    mod.runSimulation();
+    await mod.runSimulation();
+    jest.runAllTimers();
 
     expect(mod._getState().lastReq.twistRateInchesPerTurn).toBeUndefined();
   });
@@ -7313,5 +7315,156 @@ describe('S25-13: drag curve preview wiring', () => {
     expect(el('cbDragPreview').hidden).toBe(true);
     expect(el('cbDragPreviewSummary').textContent).toBe('');
     expect(chartJs._mockDestroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-LASTREQ: only a successful run's settings are used, and never for imports
+// (contracts/elevation-line-of-sight.md §10.3)
+// ─────────────────────────────────────────────────────────────────────────────
+describe('BUG-LASTREQ', () => {
+  const { TrajectoryInputError } = require('../app/physics/errors.ts');
+  const el = id => document.getElementById(id);
+  const openTools = () => mod.switchTab('tools', el('tab-tools'));
+  const subtitle = id => el(id).closest('.chart-panel').querySelector('.chart-subtitle').textContent;
+  const zeroRows = () => [...document.querySelectorAll('#frhpTable tbody td:first-child')]
+    .map(td => td.textContent).filter(t => t.includes('(zero)'));
+
+  const POINTS = [0, 100, 200, 300].map(rangeMeters => ({
+    rangeMeters, dropCm: -rangeMeters / 10, velocityMps: 800 - rangeMeters,
+    energyJoules: 3500 - rangeMeters, windDriftCm: rangeMeters / 20, timeOfFlightSec: rangeMeters / 800,
+  }));
+
+  beforeEach(() => {
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve({
+      bullet, request: params, points: POINTS,
+      maxOrdinateCm: 1, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 900,
+    }));
+    mod.init();
+    mod._setBullets(mod.getBuiltInBullets());
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    el('maxRange').value = '300';
+    el('step').value = '100';
+    el('windSpeed').value = '16';
+    el('toolsPanel').classList.add('active');
+  });
+
+  async function run(zero) {
+    el('zeroRange').value = String(zero);
+    await mod.runSimulation();
+    jest.runAllTimers();
+    await flushMicrotasks(30);
+  }
+
+  async function failingRun(zero) {
+    simulateAsync.mockImplementationOnce(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await run(zero);
+    expect(el('simulationError').hasAttribute('hidden')).toBe(false);
+  }
+
+  async function importFile() {
+    const json = JSON.stringify([{
+      exportVersion: 2, bullet: { id: 'from-file', name: 'From file' }, points: POINTS,
+      supersonicLimitMeters: 900, maxOrdinateCm: 1, maxOrdinateRangeMeters: 50,
+    }]);
+    global.FileReader = jest.fn(() => ({
+      onload: null,
+      readAsText() { this.onload({ target: { result: json } }); },
+    }));
+    await mod.importResultsFromFile({ size: json.length });
+    await flushMicrotasks(30);
+  }
+
+  test('a failed first run leaves no settings behind', async () => {
+    await failingRun(200);
+    expect(mod._getState().lastReq).toBeNull();
+  });
+
+  test('a failed run keeps the settings of the run that produced the shown results', async () => {
+    await run(100);
+    await failingRun(200);
+    expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
+
+    await mod.setUnitSystem('imperial');
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zeroed at 109 yd');
+    expect(zeroRows()).toEqual(['109 (zero)']);
+  });
+
+  test('truing after a failed run checks the successful run\'s zero', async () => {
+    await run(100);
+    await failingRun(250);
+    await openTools();
+    el('truingRange').value = '90';
+    el('truingDrop').value = '1';
+    el('truingCalc').click();
+    await flushMicrotasks(30);
+    expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
+  });
+
+  test('a superseded run never becomes the last settings', async () => {
+    await run(100);
+    el('zeroRange').value = '200';
+    const superseded = mod.runSimulation(); // aborted by the next run
+    el('zeroRange').value = '300';
+    simulateAsync.mockImplementationOnce(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await Promise.all([superseded, mod.runSimulation()]);
+    jest.runAllTimers();
+    await flushMicrotasks(30);
+    expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
+  });
+
+  test('imported results get no settings from the previous run, even after a unit toggle', async () => {
+    await run(100);
+    expect(subtitle('dropChart')).toBe('zeroed at 100 m');
+    expect(subtitle('windChart')).toBe('16 km/h from E');
+    expect(zeroRows()).toEqual(['100 (zero)']);
+
+    await importFile();
+    for (const sys of ['metric', 'imperial', 'metric']) {
+      await mod.setUnitSystem(sys);
+      await flushMicrotasks(30);
+      expect(subtitle('dropChart')).toBe('zero range not recorded');
+      expect(subtitle('windChart')).toBe('wind not recorded');
+      expect(zeroRows()).toEqual([]);
+    }
+  });
+
+  test('a failed run after an import still leaves the imported results without settings', async () => {
+    await run(100);
+    await importFile();
+    await failingRun(200);
+    await mod.setUnitSystem('imperial');
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zero range not recorded');
+  });
+
+  test('the next successful run applies its own settings again', async () => {
+    await run(100);
+    await importFile();
+    await run(200);
+    await mod.setUnitSystem('imperial');
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zeroed at 219 yd');
+    expect(zeroRows()).toHaveLength(1);
+  });
+
+  test('clearing a sweep after an import redraws it without the previous settings', async () => {
+    await run(100);
+    await importFile();
+    await mod.clearSweep();
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zero range not recorded');
+  });
+
+  test('truing still uses the last successful run after an import', async () => {
+    await run(100);
+    await importFile();
+    await openTools();
+    el('truingRange').value = '90';
+    el('truingDrop').value = '1';
+    el('truingCalc').click();
+    await flushMicrotasks(30);
+    expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
   });
 });

@@ -626,7 +626,9 @@ export function renderStatCards(results, container, unitSystem = 'metric') {
 
 /** Human-readable wind subtitle showing speed and compass direction. */
 export function windChartSubtitle(req, unitSystem = 'metric') {
-  if (!req.windSpeedKph) return 'no wind';
+  // Imported results carry no request: say so rather than claim there was no wind.
+  if (!Number.isFinite(req.windSpeedKph)) return 'wind not recorded';
+  if (req.windSpeedKph === 0) return 'no wind';
   const sys   = normalizeUnitSystem(unitSystem);
   const dir   = req.windDirectionDeg ?? 90;
   const dirs  = ['N','NE','E','SE','S','SW','W','NW','N'];
@@ -915,9 +917,11 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
     : [];
   const dropAnns = [...compareSonicAnns, ...ordinateAnns];
 
-  const zeroDisp = toDisplay('range', req.zeroRangeMeters, sys);
+  const zeroSubtitle = Number.isFinite(req.zeroRangeMeters)
+    ? `zeroed at ${toDisplay('range', req.zeroRangeMeters, sys)} ${rUnit}`
+    : 'zero range not recorded';
   const chartDefs = [
-    { id: 'dropChart',     title: 'BULLET DROP',         subtitle: `zeroed at ${zeroDisp} ${rUnit}`,     yLabel: `Drop (${dUnit})`,      key: 'dropCm',       unitKind: 'drop',     annotations: [...dropAnns] },
+    { id: 'dropChart',     title: 'BULLET DROP',         subtitle: zeroSubtitle,                          yLabel: `Drop (${dUnit})`,      key: 'dropCm',       unitKind: 'drop',     annotations: [...dropAnns] },
     { id: 'velocityChart', title: 'VELOCITY RETENTION',  subtitle: `${vUnit} downrange`,                 yLabel: `Velocity (${vUnit})`,  key: 'velocityMps',  unitKind: 'velocity', annotations: [...compareSonicAnns, ...machAnn] },
     { id: 'energyChart',   title: 'KINETIC ENERGY',      subtitle: `${sys === 'imperial' ? 'ft·lb' : 'joules'} downrange`, yLabel: `Energy (${eUnit})`, key: 'energyJoules', unitKind: 'energy', annotations: [...sonicAnn] },
     { id: 'windChart',     title: 'WIND DRIFT',          subtitle: windChartSubtitle(req, sys),          yLabel: `Drift (${drUnit})`,    key: 'windDriftCm',  unitKind: 'drift',    annotations: [...sonicAnn] },

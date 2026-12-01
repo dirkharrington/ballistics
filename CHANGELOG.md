@@ -54,6 +54,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 - BC truing now solves for the active drag model's coefficient (G1, G5, or G7) instead of always adjusting G1, which failed with "Cannot converge" in G5 and G7 mode; the trued value is saved to the matching field. (S25-2, PR #226)
 - Fixed undefined CSS custom property references in `app/ballistics.css` (`--hover`, `--input-bg`, `--bg-secondary`, `--color-error`, `--color-error-bg`, `--color-error-border`) and `app/tools.js` (`--warn`, `--surface`) across dark and light themes (`CLN-4`).
 - Removed unreachable fallback loops and redundant post-render DOM syncs in `app/ballistics.js`, dead `nameOk` local and unused fallback branches in `app/custom-bullets.js`, and stale `WA-13` JSDoc reference in `app/physics/engine.ts` (`CLN-6`, `CLN-7`).
+- A run that fails no longer changes the settings used by later redraws, truing and sweeps; they keep the last successful run. Imported results are never labelled with an earlier run's settings: after a unit toggle or clearing a sweep, the drop and wind chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. (BUG-LASTREQ)
 
 ## [3.0.0] — 2026-11-19
 

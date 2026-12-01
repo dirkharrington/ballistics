@@ -131,7 +131,8 @@ let _effRangeCleared = false; // every bullet deselected since the last render (
 // Sweep state (MH-4 — implementation lazy-loaded via app/sweep.js)
 let sweepMode    = false;
 let sweepResults = null;
-let lastReq      = null;
+let lastReq      = null;  // request of the last successful run (truing, sweep, redraws)
+let _resultsImported = false; // lastResults came from a file, so no request applies to them
 
 // Global unit system (ENH-3)
 let unitSystem   = UNIT_SYSTEMS.METRIC;
@@ -237,13 +238,13 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
     const toolsMod = await _loadTools();
     toolsMod.setToolsUnitSystem(unitSystem);
     // A sweep redraws only its own charts below, so redraw the range card here.
-    if (sweepMode && sweepResults) toolsMod.renderRangeCard(lastResults, lastReq ?? {}, unitSystem);
+    if (sweepMode && sweepResults) toolsMod.renderRangeCard(lastResults, _reqForResults(), unitSystem);
   }
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
     await renderSweepCharts(sweepResults, sweepParam);
   } else if (lastResults.length > 0) {
-    await renderResults(lastResults, lastReq ?? {}, unitSystem);
+    await renderResults(lastResults, _reqForResults(), unitSystem);
   }
   syncUrl();
   return unitSystem;
@@ -297,7 +298,12 @@ async function _withSweep(fn) {
   return fn(sweepMod);
 }
 
-/** First selected bullet + the last simulation request, for MV truing (S23-4). */
+/** The request lastResults were computed from; `{}` for imported results. */
+function _reqForResults() {
+  return _resultsImported ? {} : lastReq ?? {};
+}
+
+/** First selected bullet + the last successful simulation request, for MV truing (S23-4). */
 function _getTruingContext() {
   const id = [...selectedIds][0];
   const baseBullet = id ? _bulletById.get(id) : null;
@@ -778,7 +784,6 @@ async function runSimulation() {
     mvSensMps,
     ...extras.fields,
   };
-  lastReq = req;
 
   const signal = _nextSimSignal();
   try {
@@ -786,6 +791,8 @@ async function runSimulation() {
     if (signal.aborted) return;
     requestAnimationFrame(() => {
       if (signal.aborted) return;
+      lastReq = req;
+      _resultsImported = false;
       renderResults(results, req);
       lastResults = results;
       pushRecentCombo([...selectedIds], _bulletById);
@@ -872,6 +879,7 @@ function importResultsFromFile(file) {
     setError: _setSimulationError,
     onImported: async (sanitized, correctedThisImport) => {
       lastResults = sanitized;
+      _resultsImported = true;
       try {
         await renderResults(sanitized, {});
       } catch (err) {
@@ -995,7 +1003,7 @@ function runSweep() {
 function clearSweep() {
   return _withSweep(sweepMod => sweepMod.clearSweep({
     lastResults,
-    lastReq,
+    lastReq: _reqForResults(),
     renderResults,
     onSweepStateChange: (mode, results) => {
       sweepMode = mode;
@@ -2148,7 +2156,7 @@ function _resetState() {
   _teardownBulletListDelegation();
   bullets = []; _syncBulletIndex(bullets); selectedIds = new Set(); lastResults = [];
   _dopeDirty = false; _pendingDopeReq = null; _effRangeCleared = false;
-  sweepMode = false; sweepResults = null; lastReq = null;
+  sweepMode = false; sweepResults = null; lastReq = null; _resultsImported = false;
   unitSystem = UNIT_SYSTEMS.METRIC;
   setUnitSystemState(UNIT_SYSTEMS.METRIC);
   _cbPendingDragTable = null;
