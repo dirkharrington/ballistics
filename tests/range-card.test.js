@@ -31,7 +31,9 @@ const IMPERIAL_CONDITIONS =
 const PRINT_CLASS = 'print-range-card';
 
 const at = rangeMeters => ({ ...P100, rangeMeters });
-const result = (name = 'A', extra = {}) => ({ bullet: { name }, dragModel: 'G7', points: [P0, P100, P500], ...extra });
+// An imported result has no request; a computed one carries the request it ran with.
+const imported = (name = 'A', extra = {}) => ({ bullet: { name }, dragModel: 'G7', points: [P0, P100, P500], ...extra });
+const result = (name = 'A', extra = {}) => imported(name, { request: REQ, ...extra });
 
 let rc;
 let addSpy;
@@ -201,27 +203,77 @@ describe('S25-12: provenance of imported results', () => {
     expect(one(undefined)).toMatchObject({ wind: '–', windMoa: '–' });
   });
 
+  const noElevation = { drop: '–', elevMoa: '–' };
+  const noWindSign = { wind: '±30.0', windMoa: '±2.1' };
+
   test.each([
-    ['corrected', { elevation: 'corrected', wind: 'corrected' }],
-    ['verified', { elevation: 'verified', wind: 'verified' }],
-    ['empty', {}],
-    ['null', null],
+    ['corrected and verified', { elevation: 'corrected', wind: 'verified' }],
+    ['verified and corrected', { elevation: 'verified', wind: 'corrected' }],
     ['absent', undefined],
   ])('RC25 %s provenance is trusted', (_label, provenance) => {
     expect(rows(provenance)[1]).toMatchObject(trusted);
   });
 
+  test('RC25 a missing axis is withheld, for each axis on its own', () => {
+    expect(rows({ elevation: 'corrected' })[1])
+      .toMatchObject({ drop: '-150.0', elevMoa: '+10.3', ...noWindSign });
+    expect(rows({ wind: 'corrected' })[1])
+      .toMatchObject({ ...noElevation, wind: '-30.0', windMoa: '-2.1' });
+  });
+
+  test.each(['bogus', 'Verified', '', null, true])(
+    'RC25 an elevation of %p is withheld', elevation => {
+      expect(rows({ elevation, wind: 'verified' })[1])
+        .toMatchObject({ ...noElevation, wind: '-30.0', windMoa: '-2.1' });
+    });
+
+  test.each(['bogus', 'Corrected', '', null, true])('RC25 a wind of %p is withheld', wind => {
+    expect(rows({ elevation: 'verified', wind })[1])
+      .toMatchObject({ drop: '-150.0', elevMoa: '+10.3', ...noWindSign });
+  });
+
+  test.each([
+    ['empty', {}],
+    ['null', null],
+    ['the string "verified"', 'verified'],
+    ['an array', []],
+    ['an object that only inherits its axes', Object.create({ elevation: 'verified', wind: 'verified' })],
+  ])('RC25 provenance that is %s withholds both axes', (_label, provenance) => {
+    expect(rows(provenance)[1]).toMatchObject({ ...noElevation, ...noWindSign });
+  });
+
+  const farCells = () => all('.range-card-section')
+    .map(s => [...s.querySelector('tr:last-child').children].map(c => c.textContent));
+
   test('RC25 renderRangeCard applies each result\'s own provenance', () => {
     rc.renderRangeCard([
       result('A', { provenance: { elevation: 'unverified', wind: 'unverified' } }),
       result('B'),
+      result('C', { provenance: null }),
     ], REQ, 'metric');
-    const farCells = all('.range-card-section')
-      .map(s => [...s.querySelector('tr:last-child').children].map(c => c.textContent));
-    expect(farCells).toEqual([
+    expect(farCells()).toEqual([
       ['500', '–', '–', '±30.0', '±2.1', '600', '2000'],
       ['500', '-150.0', '+10.3', '-30.0', '-2.1', '600', '2000'],
+      ['500', '–', '–', '±30.0', '±2.1', '600', '2000'],
     ]);
+  });
+
+  describe('RC25 the card delegates the trust decision to provenance.js', () => {
+    afterEach(() => jest.dontMock('../app/provenance.js'));
+
+    test('both axes are withheld when provenance.js distrusts everything', () => {
+      const isElevationTrusted = jest.fn(() => false);
+      const isWindTrusted = jest.fn(() => false);
+      jest.resetModules();
+      jest.doMock('../app/provenance.js', () => ({ isElevationTrusted, isWindTrusted }));
+      const distrusting = require('../app/range-card.js');
+      const provenance = { elevation: 'verified', wind: 'verified' };
+
+      distrusting.renderRangeCard([result('A', { provenance })], REQ, 'metric');
+      expect(farCells()).toEqual([['500', '–', '–', '±30.0', '±2.1', '600', '2000']]);
+      expect(isElevationTrusted).toHaveBeenCalledWith({ provenance });
+      expect(isWindTrusted).toHaveBeenCalledWith({ provenance });
+    });
   });
 });
 
@@ -377,7 +429,8 @@ describe('S25-12: renderRangeCard', () => {
   });
 
   test.each([Infinity, '500', -5])('RC16 no early-end note when the max is %p', maxRangeMeters => {
-    rc.renderRangeCard([result('A', { points: [at(-10)] })], { ...REQ, maxRangeMeters }, 'metric');
+    const request = { ...REQ, maxRangeMeters };
+    rc.renderRangeCard([result('A', { request, points: [at(-10)] })], REQ, 'metric');
     expect(all('.range-card-section tr:not([class])')).toHaveLength(1);
     expect(noteRows()).toEqual([]);
   });
@@ -403,37 +456,74 @@ describe('S25-12: renderRangeCard', () => {
   const longPoints = [P0, P500, at(9000)];
   const ranges = () => texts('.range-card-section th[scope="row"]');
 
+  const expectNoConditions = () => {
+    expect($('rangeCardConditions').hidden).toBe(true);
+    expect($('rangeCardConditions').textContent).toBe('');
+    expect(texts('#rangeCardTable thead .range-card-print-only td')).toEqual(['RANGE CARD']);
+  };
+
   test.each([['{}', {}], ['null', null]])(
     'RC17a results[0].request supplies conditions and cap when req is %s', (_label, req) => {
-      rc.renderRangeCard([result('A', { request: REQ, points: longPoints })], req, 'metric');
+      rc.renderRangeCard([result('A', { points: longPoints })], req, 'metric');
       expect($('rangeCardConditions').hidden).toBe(false);
       expect($('rangeCardConditions').textContent).toBe(METRIC_CONDITIONS);
       expect(ranges()).toEqual(['0', '500']);
     });
 
-  test('RC17b results[0].request wins over a different req', () => {
+  test('RC17b results[0].request is used, never a different req', () => {
     const other = { ...OTHER, maxRangeMeters: 100 };
-    rc.renderRangeCard([result('A', { request: REQ })], other, 'metric');
+    rc.renderRangeCard([result()], other, 'metric');
     expect($('rangeCardConditions').textContent).toBe(METRIC_CONDITIONS);
     expect($('rangeCardTable').textContent).not.toContain('Zero 300 m');
     expect(ranges()).toEqual(['0', '100', '500']);
   });
 
-  test('RC17c req is used when the result has no request', () => {
-    rc.renderRangeCard([result('A', { points: longPoints })], REQ, 'metric');
-    expect($('rangeCardConditions').textContent).toBe(METRIC_CONDITIONS);
+  test('RC17b the request\'s max wins over a top-level maxRangeMeters', () => {
+    rc.renderRangeCard([result('A', { maxRangeMeters: 100, points: longPoints })], null, 'metric');
     expect(ranges()).toEqual(['0', '500']);
+  });
+
+  test('RC17b a request with no max leaves the rows uncapped, whatever the top level says', () => {
+    const request = { ...REQ, maxRangeMeters: undefined };
+    rc.renderRangeCard([result('A', { request, maxRangeMeters: 100, points: longPoints })], null, 'metric');
+    expect($('rangeCardConditions').textContent).toBe(METRIC_CONDITIONS);
+    expect(ranges()).toEqual(['0', '500', '9000']);
+  });
+
+  test('RC17c a result with no request gets no conditions and no cap from req', () => {
+    rc.renderRangeCard([result()], REQ, 'metric'); // something to clear
+    rc.renderRangeCard([imported('A', { points: longPoints })], REQ, 'metric');
+    expectNoConditions();
+    expect(ranges()).toEqual(['0', '500', '9000']);
+    expect(noteRows()).toEqual([]);
+    expect($('rangeCardPrintBtn').disabled).toBe(false);
+  });
+
+  test('RC17c a result with no request is capped at its own maxRangeMeters', () => {
+    const req = { ...REQ, maxRangeMeters: 100 };
+    rc.renderRangeCard([imported('A', { maxRangeMeters: 500, points: longPoints })], req, 'metric');
+    expectNoConditions();
+    expect(ranges()).toEqual(['0', '500']);
+  });
+
+  test('RC17c the early-end note uses the imported maxRangeMeters', () => {
+    rc.renderRangeCard([imported('A', { maxRangeMeters: 1000 })], {}, 'metric');
+    expect(noteRows()).toEqual(['Trajectory ends at 500 m.']);
+  });
+
+  test('RC17c only results[0] supplies the conditions', () => {
+    rc.renderRangeCard([imported('A', { points: longPoints }), result('B')], REQ, 'metric');
+    expectNoConditions();
+    expect(all('.range-card-section')[0].querySelectorAll('th[scope="row"]')).toHaveLength(3);
   });
 
   test.each([['{}', {}], ['null', null]])(
     'RC17d with no zero anywhere (req %s), conditions are cleared and rows are uncapped', (_label, req) => {
       rc.renderRangeCard([result()], REQ, 'metric');
-      rc.renderRangeCard([result('A', { points: longPoints })], req, 'metric');
-      expect($('rangeCardConditions').hidden).toBe(true);
-      expect($('rangeCardConditions').textContent).toBe('');
+      rc.renderRangeCard([imported('A', { points: longPoints })], req, 'metric');
+      expectNoConditions();
       expect(ranges()).toEqual(['0', '500', '9000']);
       expect(noteRows()).toEqual([]);
-      expect($('rangeCardPrintBtn').disabled).toBe(false);
     });
 
   test.each([
@@ -442,18 +532,34 @@ describe('S25-12: renderRangeCard', () => {
     ['an infinite zero', { ...REQ, zeroRangeMeters: Infinity, maxRangeMeters: 100 }],
     ['a function', Object.assign(() => {}, OTHER, { maxRangeMeters: 100 })],
     ['null', null],
-  ])('RC17e a results[0].request that is %s is passed over for req', (_label, request) => {
-    rc.renderRangeCard([result('A', { request })], REQ, 'metric');
-    expect($('rangeCardConditions').textContent).toBe(METRIC_CONDITIONS);
+  ])('RC17e a results[0].request that is %s gives no conditions and no cap of its own', (_label, request) => {
+    rc.renderRangeCard([result('A', { request, maxRangeMeters: 500, points: [P0, P100, P500, at(9000)] })],
+      REQ, 'metric');
+    expectNoConditions();
     expect(ranges()).toEqual(['0', '100', '500']);
   });
 
   test('RC26 after a failed run, a re-render keeps the conditions of the displayed results', () => {
-    const results = [result('A', { request: REQ })];
+    const results = [result()];
     rc.renderRangeCard(results, REQ, 'metric');
     rc.renderRangeCard(results, OTHER, 'imperial');
     expect($('rangeCardConditions').textContent).toBe(IMPERIAL_CONDITIONS);
     expect($('rangeCardTable').textContent).not.toContain('Zero 328 yd');
+  });
+
+  test('RC29 compute, import, then a unit toggle shows nothing from the previous run', () => {
+    rc.renderRangeCard([result('Computed')], REQ, 'metric');
+    const fromFile = [imported('From file', {
+      maxRangeMeters: 1000, points: [at(0), at(500), at(750), at(1000)],
+    })];
+    rc.renderRangeCard(fromFile, {}, 'metric');   // render on import
+    rc.renderRangeCard(fromFile, REQ, 'imperial'); // unit toggle: the stale lastReq
+
+    expectNoConditions();
+    expect(ranges()).toEqual(['0', '547', '820', '1094']);
+    expect(noteRows()).toEqual([]);
+    expect($('rangeCard').textContent).not.toContain('Zero');
+    expect($('rangeCard').textContent).not.toContain('Wind 1');
   });
 
   test('RC18 a re-render replaces the table in the new units', () => {
@@ -490,15 +596,15 @@ describe('S25-12: renderRangeCard', () => {
   });
 
   test('RC27 the repeating header is the title alone when there are no conditions', () => {
-    rc.renderRangeCard([result()], {}, 'metric');
+    rc.renderRangeCard([imported()], {}, 'metric');
     expect(printTitle()).toBe('RANGE CARD');
   });
 
   describe('RC28 continuation rows', () => {
     const manyPoints = n => Array.from({ length: n }, (_, i) => at(i * 5));
-    const render = (n, name = 'A') => rc.renderRangeCard(
-      [result(name, { dragModel: 'G1', points: manyPoints(n) })],
-      { ...REQ, maxRangeMeters: 5 * n - 5 }, 'metric');
+    const render = (n, name = 'A') => rc.renderRangeCard([result(name, {
+      dragModel: 'G1', points: manyPoints(n), request: { ...REQ, maxRangeMeters: 5 * n - 5 },
+    })], REQ, 'metric');
     // Number of data rows ahead of each "(continued)" row.
     const cuts = () => {
       let dataRows = 0;
@@ -617,6 +723,98 @@ describe('S25-12: print isolation', () => {
     $('rangeCardPrintBtn').remove();
     expect(() => rc.initRangeCard()).not.toThrow();
     expect(addSpy).not.toHaveBeenCalled();
+  });
+});
+
+// The printed card must agree with the screen: real engine output and a real
+// imported file, compared cell by cell with the Data table.
+describe('S25-12: the card agrees with the Data table', () => {
+  const BULLET = {
+    id: '308-win-168gr', name: '.308 Win 168gr BTHP', bulletWeightGrams: 10.89,
+    muzzleVelocityMps: 807.7, ballisticCoefficient: 0.475, bulletDiameterMm: 7.82,
+    muzzleEnergyJoules: 3552,
+  };
+  const RUN = {
+    zeroRangeMeters: 200, maxRangeMeters: 1000, stepMeters: 25, windSpeedKph: 16,
+    windDirectionDeg: 90, altitudeMeters: 0, temperatureC: 15, sightHeightMm: 38.1,
+    shootingAngleDegrees: 0,
+  };
+  // Card column, Data table column, and whether the card rounds to whole units.
+  const SHARED = {
+    range: [0, 1, true], drop: [1, 2], moa: [2, 7], wind: [3, 5],
+    velocity: [5, 3, true], energy: [6, 4, true],
+  };
+
+  beforeEach(() => {
+    document.body.insertAdjacentHTML('beforeend', '<table id="dataTable"><tbody id="tableBody"></tbody></table>');
+  });
+
+  const number = text => (text === '–' ? null : Number.parseFloat(text.replace(/,/g, '')));
+  const cellsOf = selector => all(selector).map(tr => [...tr.children].map(c => c.textContent.trim()));
+
+  function renderBoth(results, req, sys) {
+    require('../app/table.js').renderTable(results, sys);
+    rc.renderRangeCard(results, req, sys);
+    return {
+      card: cellsOf('#rangeCardTable tbody tr:not([class])'),
+      table: cellsOf('#tableBody tr'),
+    };
+  }
+
+  function expectSameValues({ card, table }) {
+    expect(card.length).toBeGreaterThan(0);
+    expect(card).toHaveLength(table.length);
+    card.forEach((row, i) => {
+      for (const [name, [cardColumn, tableColumn, whole]] of Object.entries(SHARED)) {
+        const shown = number(table[i][tableColumn]);
+        // Both surfaces show a dash for the muzzle angle.
+        const expected = whole ? Math.round(shown) : shown;
+        expect([i, name, number(row[cardColumn])]).toEqual([i, name, expected]);
+      }
+    });
+  }
+
+  test.each(['metric', 'imperial'])('an engine run reads the same on both surfaces (%s)', sys => {
+    const { simulate } = require('../app/physics/engine.ts');
+    const results = [simulate(BULLET, RUN)];
+    results[0].request = RUN; // as engine-async.ts returns it
+    const rendered = renderBoth(results, null, sys);
+    expectSameValues(rendered);
+    expect(rendered.card).toHaveLength(41);
+
+    // Muzzle: minus the sight height. Zero range: on the line of sight.
+    expect(rendered.card[0].slice(1, 3)).toEqual([sys === 'metric' ? '-3.8' : '-1.5', '–']);
+    const zeroRow = rendered.card[results[0].points.findIndex(p => Math.abs(p.rangeMeters - 200) < 0.5)];
+    expect(Math.abs(Number(zeroRow[1]))).toBeLessThanOrEqual(0.1);
+    expect(Math.abs(Number(zeroRow[2]))).toBeLessThanOrEqual(0.1);
+    // Short of the zero the correction is negative or nil; far beyond it, dial up.
+    expect(Number(rendered.card[40][2])).toBeGreaterThan(0);
+  });
+
+  test('a legacy export imports to a card that matches the table', async () => {
+    const { importResultsFromFile } = require('../app/io.js');
+    const text = readFileSync(resolve(__dirname, 'fixtures/legacy-export-v1.json'), 'utf-8');
+    const setError = jest.fn();
+    let results;
+    await importResultsFromFile(new File([text], 'legacy.json'), {
+      hexColorRe: /^#[0-9a-f]{6}$/i, setError, onImported: r => { results = r; },
+    });
+    expect(setError.mock.calls.filter(([message]) => message)).toEqual([]);
+    expect(results[0].provenance).toEqual({ elevation: 'corrected', wind: 'verified' });
+
+    // The previous run's request, as a unit toggle would pass it.
+    const stale = { ...REQ, zeroRangeMeters: 300, maxRangeMeters: 100 };
+    const rendered = renderBoth(results, stale, 'metric');
+    expectSameValues(rendered);
+    expect(rendered.card).toHaveLength(results[0].points.length);
+    expect($('rangeCardConditions').hidden).toBe(true);
+    // The file was zeroed at 100 m.
+    const zeroRow = rendered.card.find(row => row[0] === '100');
+    expect(zeroRow.slice(1, 3)).toEqual(['0.0', '0.0']);
+    expect(rendered.card[0][1]).toBe('-3.8');
+
+    expectSameValues(renderBoth(results, stale, 'imperial')); // the toggle itself
+    expect($('rangeCardConditions').hidden).toBe(true);
   });
 });
 

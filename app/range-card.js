@@ -4,6 +4,7 @@
 
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { computeAdjustments } from './prefs.js';
+import { isElevationTrusted, isWindTrusted } from './provenance.js';
 
 /** Class set on <html> while a range-card print is in progress. */
 export const RANGE_CARD_PRINT_CLASS = 'print-range-card';
@@ -70,13 +71,14 @@ export function rangeCardHeaders(unitSystem) {
  * @param {object[]} points           TrajectoryPoint objects (not a packed buffer)
  * @param {number}   [maxRangeMeters] rows with rangeMeters > maxRangeMeters + 0.5 are dropped; non-finite or ≤ 0 means no cap
  * @param {'metric'|'imperial'} [unitSystem='metric']
- * @param {{ elevation?: string, wind?: string }} [provenance] result.provenance of an imported result; absent = trusted
+ * @param {{ elevation?: string, wind?: string }} [provenance] result.provenance of an imported
+ *        result; absent = trusted. Anything else is judged by provenance.js, which fails closed.
  * @returns {object[]} rows of display-ready strings, plus the canonical `rangeM`
  */
 export function buildRangeCardRows(points, maxRangeMeters, unitSystem = 'metric', provenance = undefined) {
   const disp = (kind, v) => toDisplay(kind, v, unitSystem);
-  const hideElevation = provenance?.elevation === 'unverified';
-  const fmtWind = provenance?.wind === 'unverified' ? _fmtAbs : _fmt1;
+  const hideElevation = !isElevationTrusted({ provenance });
+  const fmtWind = isWindTrusted({ provenance }) ? _fmt1 : _fmtAbs;
   return points
     .filter(p => Number.isFinite(p.rangeMeters))
     .filter(p => !_hasCap(maxRangeMeters) || p.rangeMeters <= maxRangeMeters + 0.5)
@@ -197,11 +199,11 @@ export function initRangeCard() {
 /**
  * Render (or re-render) #rangeCardTable from the latest results.
  * @param {object[]|null} results
- * @param {object|null}   req        fallback request (lastReq), used only when results[0] has no
- *                                   usable request; may be {} after a JSON import
+ * @param {object|null}   _req       never read: after a JSON import it is the previous run's
+ *                                   request. Conditions come only from results[0].request.
  * @param {'metric'|'imperial'} [unitSystem='metric']
  */
-export function renderRangeCard(results, req, unitSystem = 'metric') {
+export function renderRangeCard(results, _req, unitSystem = 'metric') {
   const sys        = normalizeUnitSystem(unitSystem);
   const table      = document.getElementById('rangeCardTable');
   const empty      = document.getElementById('rangeCardEmpty');
@@ -218,10 +220,11 @@ export function renderRangeCard(results, req, unitSystem = 'metric') {
     return;
   }
 
-  // The results' own request first: lastReq is set before a run succeeds, so
-  // after a failed run it describes inputs that produced none of these rows.
-  const effReq = [results[0].request, req].find(_hasZero);
-  const maxM   = effReq?.maxRangeMeters;
+  // Only the request these rows were computed from. An imported result has none,
+  // just the max range io.js kept from its file.
+  const { request, maxRangeMeters } = results[0];
+  const effReq = _hasZero(request) ? request : null;
+  const maxM   = effReq ? effReq.maxRangeMeters : maxRangeMeters;
   const line   = formatRangeCardConditions(effReq, sys);
 
   const fragment = document.createDocumentFragment();

@@ -1045,6 +1045,22 @@ describe('ELEV line of sight', () => {
   });
 });
 
+describe('S25-12 range card', () => {
+  it('shows one row per step for the default bullet and enables printing', async () => {
+    await loadApp(true);
+    await waitForResults(1);
+    await page.click('#tab-tools');
+    await page.waitForFunction(
+      () => document.querySelectorAll('#rangeCardTable tbody tr').length > 0,
+      { timeout: 10000 },
+    );
+
+    // 1000 m at 25 m: the bullet heading and 41 step rows.
+    expect(await page.$$eval('#rangeCardTable tbody tr', rows => rows.length)).toBe(42);
+    expect(await page.$eval('#rangeCardPrintBtn', button => button.disabled)).toBe(false);
+  });
+});
+
 describe('S25-13 drag curve preview', () => {
   it('E-DP1: shows the preview for an uploaded drag CSV and hides it on Cancel', async () => {
     const path = require('path');
