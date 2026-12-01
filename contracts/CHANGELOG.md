@@ -3,6 +3,14 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-11-30: ELEV-1 second verification rulings (integrator reference, L17b)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `elevation-line-of-sight.md` | 1.2.0 | **R5:** the engine integrates velocity with RK4 but advances position with the new velocity: first order, error ≈ (Δt/2)·Δv. This predates ELEV-1 and GG1 locks it. The 1.1.0 full-RK4 reference therefore measured the engine's truncation error (up to 2.83× the frame tolerance) instead of the frame. The §3.3a frame reference now uses the engine's scheme at 0.0005 s with the same tolerance (0 misses, worst 0.47; dropping along-path gravity still misses by 1.1–2.5 cm at 600 m against 0.35). The section now states what this gate can and cannot catch. New committed **L18** (§3.3b) bounds the engine against a full-RK4 reference at `0.3 cm + 0.1 MOA·R`; measured worst 1.640 cm at 1000 m, 59 % of the bound. The limitation is recorded in §3.5 with a recommended low-priority "engine accuracy" follow-up, bundled with zero interpolation and Q1 for one golden re-baseline.<br>**R6:** L17b covering input is now `mvMps 1300, weightG 10.89, measuredDropCm −60, rangeM 500` → 0.5522 (the N9 round trips end on the bracket stop). `SOLVE_BC_PATH_TOL_CM` stays 1e-4. | Internal: **no** (test specifications only). Wire: **none** |
+
+---
+
 ## 2026-11-30: ELEV-1 verification rulings after the first engine run; range card 1.2.0
 
 | Contract | Version | Change | Breaking |
