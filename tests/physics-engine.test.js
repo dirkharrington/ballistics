@@ -2447,6 +2447,89 @@ describe('ELEV-1 line of sight', () => {
     }
   }, 5000);
 
+  // L15 (§3.3a): independent reference. Earth axes (X horizontal, Y up), classic RK4 at half the
+  // engine's time step, position rotated into the line-of-sight frame for the readout. It shares
+  // no integration code with engine.ts.
+  function earthFramePathCm(bullet, params, rangesM) {
+    const ftPerM = 3.28084;
+    const dt = 0.00025;
+    const gravity = 32.174;
+    const sound = soundSpeedFps(params.temperatureC);
+    const rho = stationAirDensityRatio(
+      params.altitudeMeters * ftPerM, params.temperatureC * 9 / 5 + 32,
+      params.pressureHpa, params.humidityPercent);
+    const { model, divisor } = resolveDrag(bullet, params);
+    const table = referenceDragTable(model, sound);
+    const sightFt = params.sightHeightMm / 25.4 / 12;
+    const mvFps = bullet.muzzleVelocityMps * ftPerM;
+    const zeroAngle = findZeroAngleFps(
+      mvFps, divisor, rho, params.zeroRangeMeters * ftPerM, sightFt, table);
+    const phi = params.shootingAngleDegrees * Math.PI / 180;
+    const kDrag = CD_TO_RETARD * rho / divisor;
+
+    const cd = speed => {
+      if (speed <= table[0][0]) return table[0][1];
+      const hi = table.findIndex(row => row[0] >= speed);
+      if (hi < 0) return table[table.length - 1][1];
+      const [v0, c0] = table[hi - 1];
+      const [v1, c1] = table[hi];
+      return c0 + (speed - v0) / (v1 - v0) * (c1 - c0);
+    };
+    // state = [X, Y, vx, vy]
+    const derivative = ([, , vx, vy]) => {
+      const speed = Math.hypot(vx, vy);
+      const k = kDrag * cd(speed) * speed;
+      return [vx, vy, -k * vx, -k * vy - gravity];
+    };
+    const advance = (state, slope, h) => state.map((v, i) => v + h * slope[i]);
+    const sightLine = ([X, Y]) => ({
+      s: X * Math.cos(phi) + Y * Math.sin(phi),
+      p: -X * Math.sin(phi) + Y * Math.cos(phi) - sightFt,
+    });
+
+    let state = [0, 0, mvFps * Math.cos(phi + zeroAngle), mvFps * Math.sin(phi + zeroAngle)];
+    let prev = sightLine(state);
+    const out = [];
+    while (out.length < rangesM.length) {
+      const k1 = derivative(state);
+      const k2 = derivative(advance(state, k1, dt / 2));
+      const k3 = derivative(advance(state, k2, dt / 2));
+      const k4 = derivative(advance(state, k3, dt));
+      state = state.map((v, i) => v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
+      const next = sightLine(state);
+      // a shot that stalls short of the last requested range must fail rather than loop
+      expect(next.s).toBeGreaterThan(prev.s);
+      while (out.length < rangesM.length && rangesM[out.length] * ftPerM <= next.s) {
+        const target = rangesM[out.length] * ftPerM;
+        const frac = (target - prev.s) / (next.s - prev.s);
+        out.push((prev.p + frac * (next.p - prev.p)) * 30.48);
+      }
+      prev = next;
+    }
+    return out;
+  }
+
+  const goldenInputs = name => golden.cases.find(c => c.name === name);
+  const L15_CASES = [
+    ...[30, -30, 15].map(deg => [`§6.1 bullet at ${deg} degrees`, LOS_BULLET,
+      { ...LOS_PARAMS, shootingAngleDegrees: deg, maxRangeMeters: 1000, stepMeters: 50 }]),
+    ...['223-rem-55gr condD G1', '308-win-168gr condD G1'].map(name =>
+      [name, goldenInputs(name).bullet, goldenInputs(name).params]),
+  ];
+
+  test.each(L15_CASES)('L15: %s matches an independent earth-frame integration', (_name, bullet, params) => {
+    const { points } = simulate(bullet, params);
+    expect(points[points.length - 1].rangeMeters).toBeGreaterThanOrEqual(params.maxRangeMeters - 0.1);
+    const reference = earthFramePathCm(bullet, params, points.map(p => p.rangeMeters));
+    const misses = points
+      .map((p, i) => ({
+        range: p.rangeMeters, engine: p.dropCm, reference: reference[i],
+        allowed: 0.3 + 2e-4 * Math.abs(reference[i]),
+      }))
+      .filter(m => !(Math.abs(m.engine - m.reference) <= m.allowed));
+    expect(misses).toEqual([]);
+  }, 10000);
+
   // E-EXT (§3.2): Federal Gold Medal Match GM308M published table, inches and fps.
   describe('E-EXT: Federal GM308M published table', () => {
     const bullet = {

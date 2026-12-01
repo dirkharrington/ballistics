@@ -821,6 +821,12 @@ function evalDropCmAtRange(
 
 /** Zero range assumed by the BC back-calculator (m). */
 const SOLVE_BC_ZERO_M = 100;
+/**
+ * Path error (cm) at which the BC back-calculator stops early. The line-of-sight path depends on
+ * the zero angle, whose solver leaves about 1.5e-7 cm of noise at 500 m; this is about 1000 times
+ * that floor and under 1e-6 in BC, far below the 4-dp rounding of the result.
+ */
+const SOLVE_BC_PATH_TOL_CM = 1e-4;
 
 /**
  * Worker-side G1 BC back-calculator (PERF-17, PERF-30).
@@ -883,7 +889,7 @@ export function solveBC(params: SolveBCParams): number | null {
     const resMid = evalDropCmAtRange(mvFps, mid, rho, zeroFt, sightHtFt, targetFt, g1, startIdx, hintAngle)!;
     hintAngle = resMid.angle;
     const fMid = resMid.dropCm - measuredDropCm;
-    if (Math.abs(fMid) <= 1e-7) break;
+    if (Math.abs(fMid) <= SOLVE_BC_PATH_TOL_CM) break;
     if (fMid < 0) {
       lo = mid;
       fLo = fMid;
