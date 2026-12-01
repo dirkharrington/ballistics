@@ -1,6 +1,11 @@
 # Contract: Printable step-interval range card (S25-12)
 
-**Version:** 1.1.0 · **Date:** 2026-11-30 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking; Q3 is resolved.
+**Version:** 1.2.0 · **Date:** 2026-11-30 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking; Q3 is resolved; Q4 is new and non-blocking.
+
+**1.2.0 amendments (PR #249 rework, head 996a309). The contract catches up with three review fixes:**
+- **A6 Fourth call site.** `setUnitSystem` re-renders the card during a sweep (§4.4). Already implemented; add test B-RC5.
+- **A7 Print continuation.** Print-only rows carry the title, the conditions and "(continued)" headings; the print rules are listed (§4.2 step 4a, §5.1). Already implemented; add RC27, RC28, CSS-RC3. The row-count logic assumes A5 portrait at 100 % scale (§5.1a, Q4).
+- **A8 Note-row colour.** `--text-dim` is 3.2:1 on `--panel` in the dark theme, which fails WCAG 1.4.3 AA. Note rows now use `--text` plus italics (§4.3). **One CSS line to change.**
 
 **1.1.0 amendments (rework PR #249 against these):**
 - **A1 Wind sign in the test vectors.** Since PR #247, wind from 90° gives *negative* drift. Fixture P500 now has `windDriftCm: -30.0`; RC3 and RC4 change to match (§8.1).
@@ -254,11 +259,14 @@ Zero {zero} {rUnit} · Sight {sh} {shUnit} · Angle {ang}° · Wind {ws} {wsUnit
    - Why: `results[0].request` is the exact object the displayed rows were computed from (`engine-async.ts` returns the caller's `params`). `lastReq` is assigned before a run succeeds (`ballistics.js` line 767), so after a failed run it describes inputs that produced no results. JSON imports have no `request`, so they still fall back to `req` (`{}` today, so no conditions line and no cap).
    - 1.0.0 had the opposite order (`req` first).
 4. Build into a `DocumentFragment`, then `table.replaceChildren(fragment)` **once**. This makes re-renders idempotent, with no duplicate `thead`/`tbody` on a unit toggle or rerun.
-   - `<thead><tr>`: 7 × `<th scope="col">` from `rangeCardHeaders(sys)`.
+   - `<thead>` (1.2.0: two rows):
+     - **Print-only title row** `<tr class="range-card-print-only"><td colspan="7">`, with `textContent` = `RANGE CARD`, plus ` · {conditions}` when the §3.3 line is not `''`. It sits in `<thead>` so that print repeats it on every page. Hidden on screen.
+     - The column row: 7 × `<th scope="col">` from `rangeCardHeaders(sys)`.
    - For each `r` at index `i`, in `results` order (that is `selectedIds` insertion order; see S25-14 §4.1):
      - `<tbody class="range-card-section" data-bullet-index="{i}">`
      - Heading row: `<tr class="range-card-bullet-row"><th scope="rowgroup" colspan="7">` with `textContent` = name + suffix (§3.4).
      - One `<tr>` per `buildRangeCardRows(r.points ?? [], maxM, sys, r.provenance)` row. The first cell is `<th scope="row">` (range), and the other six are `<td>`, in header order.
+     - **4a. Continuation rows (1.2.0).** `ROWS_PER_PRINT_PAGE = 40`. Before data row `k` (0-based) with `k > 0`, `k % 40 === 0` and `k < rows.length − 1`, insert `<tr class="range-card-print-only range-card-continued-row"><td colspan="7">{name + suffix} (continued)</td></tr>`, and add the class `range-card-section--long` to the `tbody`. A lone last row gets no break; it still fits the page before it. The default card (1000 m / 25 m: 41 data rows) has **no** continuation row, so it is still 1 heading + 41 data rows = 42 body rows (E2E §8.4 unchanged).
      - If the row list is empty: one `<tr class="range-card-note-row"><td colspan="7">No trajectory data.</td></tr>`.
      - Otherwise, if `maxM` is finite and > 0 and the last row's `rangeM < maxM − 0.5`: append `<tr class="range-card-note-row"><td colspan="7">Trajectory ends at {range} {rUnit}.</td></tr>`.
 5. Hide `#rangeCardEmpty`. Set `#rangeCardConditions.textContent = formatRangeCardConditions(effReq, sys)`, and `hidden = (text === '')`. Set `#rangeCardPrintBtn.disabled = false`.
@@ -277,20 +285,37 @@ Size bound: at most 5 bullets × 201 rows (2000 m / 10 m) × 7 cells, about 7 00
 .range-card-table th, .range-card-table td { padding: 2px 6px; text-align: right; white-space: nowrap; }
 .range-card-table thead th { position: sticky; top: 0; background: var(--panel); }
 .range-card-bullet-row th { text-align: left; color: var(--accent); padding-top: 8px; }
-.range-card-note-row td { text-align: left; color: var(--text-dim); }
+.range-card-note-row td { text-align: left; color: var(--text); font-style: italic; }   /* 1.2.0: was --text-dim */
+/* Legibility (1.2.0): the global `th` rule is sticky, dim and letter-spaced. Only the
+   column header should stick, and every heading needs full-contrast text. */
+.range-card-table tbody th { position: static; letter-spacing: normal; }
+.range-card-table thead th,
+.range-card-table tbody th[scope="row"],
+#rangeCard .tool-note { color: var(--text); }
+.range-card-table .range-card-print-only { display: none; }
 ```
 
-Use only existing custom properties (`--panel`, `--accent`, `--text-dim`, `--font-xs`). `tests/css-perf.test.js` already fails on undefined `var(--*)` references.
+Use only existing custom properties (`--panel`, `--accent`, `--text`, `--font-xs`). `tests/css-perf.test.js` already fails on undefined `var(--*)` references.
 
-### 4.4 `app/ballistics.js` (three call sites; no new state)
+**Note-row colour (1.2.0 decision).** The note rows ("Trajectory ends at …", "No trajectory data.") carry safety-relevant information. `--text-dim` (#4a7080) on `--panel` (#141d26) is about 3.2:1 in the dark theme, below the 4.5:1 WCAG 1.4.3 needs for 11 px text; it passes only in the light theme (about 5.2:1). 1.0.0 mandated it, and that was wrong. Use `--text` (about 12:1 dark, 14:1 light), the colour the rest of the card already uses. Italics keep the notes distinct from data, so colour isn't the cue. Print forces `#000` anyway.
 
-The range card reuses the existing PERF-22 Tools deferral (`_dopeDirty` / `_pendingDopeReq`). That gives the "updates live" behaviour: the card re-renders on every `renderResults` while the Tools tab is open, and on the `switchTab('tools')` flush otherwise. The unit toggle needs no extra wiring, because `setUnitSystem` already calls `renderResults(lastResults, lastReq ?? {}, unitSystem)`.
+### 4.4 `app/ballistics.js` (four call sites since 1.2.0; no new state)
+
+The range card reuses the existing PERF-22 Tools deferral (`_dopeDirty` / `_pendingDopeReq`). That gives the "updates live" behaviour: the card re-renders on every `renderResults` while the Tools tab is open, and on the `switchTab('tools')` flush otherwise. Outside sweep mode the unit toggle needs no extra wiring, because `setUnitSystem` already calls `renderResults(lastResults, lastReq ?? {}, unitSystem)`.
+
+**Sweep mode (1.2.0).** During a sweep, `setUnitSystem` calls `renderSweepCharts` instead of `renderResults`, so the card kept the old units (review finding). 1.0.0's "three call sites" was wrong for that path. Fourth call site, inside the `if (_toolsInitialized)` block after `toolsMod.setToolsUnitSystem(unitSystem);`:
+```js
+// A sweep redraws only its own charts below, so redraw the range card here.
+if (sweepMode && sweepResults) toolsMod.renderRangeCard(lastResults, lastReq ?? {}, unitSystem);
+```
+It runs whether or not the Tools tab is visible. That is acceptable because the render is bounded (§4.2 size bound) and happens only on a unit toggle. The DOPE, MPBR and FRHP cards have the same gap during a sweep. They are outside this story; it is noted as a follow-up.
 
 | Where | Insert |
 |---|---|
 | `_ensureToolsLoaded()` | `toolsMod.initRangeCard();` directly after `toolsMod.initDopeCard();` |
 | `renderResults()`, Tools-active branch | `toolsMod.renderRangeCard(results, req, sys);` directly after `toolsMod.renderDopeCard(results, req, sys);` |
 | `switchTab('tools')`, `_dopeDirty` branch | `toolsMod.renderRangeCard(pendingResults, _pendingDopeReq, unitSystem);` directly after `toolsMod.renderDopeCard(...)` |
+| `setUnitSystem()`, `_toolsInitialized` block (1.2.0) | The sweep-mode line above |
 
 Insert **directly after the DOPE lines**, not at the end of each list. S25-8 will most likely append its call after `renderFrhpTool`. Keeping at least one unchanged line between the two insertions lets git merge them without a conflict.
 
@@ -326,8 +351,23 @@ The range card adds a **second, separate** `@media print` block, appended at the
   html.print-range-card #rangeCardTable thead { display: table-header-group; }   /* repeat header on each page */
   html.print-range-card #rangeCardTable tr    { break-inside: avoid; }
   html.print-range-card .range-card-section   { break-inside: avoid-page; }       /* keep a bullet together when it fits */
+  /* 1.2.0: title, conditions and bullet name on every page. The <thead> row replaces the
+     card's own title and conditions; long sections break under a "(continued)" row. */
+  html.print-range-card #rangeCardTitle,
+  html.print-range-card #rangeCardConditions { display: none !important; }
+  html.print-range-card #rangeCardTable .range-card-print-only { display: table-row; }
+  html.print-range-card #rangeCardTable .range-card-print-only td,
+  html.print-range-card #rangeCardTable .range-card-bullet-row th {
+    text-align: left; white-space: normal; overflow-wrap: anywhere;
+  }
+  html.print-range-card #rangeCardTable .range-card-continued-row,
+  html.print-range-card #rangeCardTable .range-card-section--long:not([data-bullet-index="0"]) {
+    break-before: page;
+  }
 }
 ```
+
+The standalone `#rangeCardTitle` and `#rangeCardConditions` are hidden in print **only because** the `<thead>` title row repeats the same text on every page; on screen they stay. A long section other than the first starts on a new page, so its first page carries its heading row.
 
 **Specificity check** (both sides use `!important`, so specificity decides):
 - The existing rule `.tool-card:not(#dopeCard)` has specificity (1,1,0), and it matches `#rangeCard`.
@@ -336,6 +376,13 @@ The range card adds a **second, separate** `@media print` block, appended at the
 - **Without the class** none of the new rules match, the existing rule hides `#rangeCard`, and DOPE printing is unchanged.
 
 **Why a class and not a new stylesheet or `media` swap.** A class toggle is the smallest change that leaves the DOPE block untouched. It is CSP-safe: no inline `<style>` and no `style=` on nodes. It is easy to test in jsdom: assert the class, and read the CSS text in `css-perf.test.js`.
+
+### 5.1a Paper-size assumption (1.2.0)
+
+`ROWS_PER_PRINT_PAGE = 40` was measured for **A5 portrait at 100 % scale** (9 px rows plus the two `<thead>` rows and a heading). What that means:
+- **Paper A5 or larger at ≤ 100 %** (A5, A4, Letter): every printed page carries the title, the conditions and the bullet name, either from the section's heading or from a "(continued)" row. On larger paper the forced breaks waste some space but stay correct.
+- **Smaller paper or larger scale** (A6 pocket card, 150 % zoom): the browser breaks naturally before row 40. Those pages still repeat the title, conditions and column headers (`<thead>`), but **not the bullet name**. With several bullets, a reader could take rows for the wrong bullet. This residual risk is accepted for this story and raised as Q4.
+- Manual check (F4): Chrome, Safari and Firefox, A5 and A4, with 1 and 3 bullets at 2000 m / 10 m. Every page shows the title row and a bullet name. Also confirm that `break-before: page` on table rows is honoured; if a browser ignores it, report the browser rather than changing the row count.
 
 ### 5.2 JS lifecycle (`initRangeCard`)
 
@@ -445,6 +492,8 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 | RC23 no HTML sinks (source guard) | Reading `app/range-card.js` as text: it does not match `/innerHTML\|insertAdjacentHTML\|outerHTML/` |
 | RC24 missing DOM | `initRangeCard()` without the button does not throw and adds no window listeners. `renderRangeCard(...)` with `#rangeCardTable` removed returns without throwing. |
 | RC25 provenance (1.1.0) | `buildRangeCardRows([P0, P500], 500, 'metric', { elevation: 'unverified', wind: 'verified' })`: P500 `drop '–'`, `elevMoa '–'`, `wind '-30.0'`. With `{ elevation: 'verified', wind: 'unverified' }`: P500 `drop '-150.0'`, `wind '±30.0'`, `windMoa '±2.1'`; P0 `wind '0.0'`, `windMoa '–'`. Imperial wind unverified: `'±11.8'`. `{ elevation: 'corrected' }` and `undefined` behave as trusted. `renderRangeCard` passes `r.provenance` through |
+| RC27 print title row (1.2.0) | After RC12's render, the first `thead tr` is `.range-card-print-only` with one `td[colspan="7"]` whose text is `RANGE CARD · ` + the exact §3.3 metric string. With `req = {}` and no `results[0].request`, it is exactly `RANGE CARD`. The column row is the second `thead tr` |
+| RC28 continuation rows (1.2.0) | 41 data points: no `.range-card-continued-row`, no `--long` class, 42 body rows. 81 points: 1 continuation row, placed before data row 40, text `{name} · G1 (continued)`, and the `tbody` has `range-card-section--long`. 82 points: 2 (before rows 40 and 80). 80 points: 1 (row 80 doesn't exist). Bullet name `<b>x</b> (continued)` stays literal text |
 | RC26 failed-run scenario (1.1.0) | Render with `results[0].request = REQ` and `req = REQ`, then re-render the same `results` with `req = OTHER` in imperial: conditions read `Zero 219 yd`, not `Zero 328 yd` |
 
 ### 8.2 `tests/ballistics.test.js` additions
@@ -453,11 +502,14 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 - B-RC2: With the Tools panel active, `renderResults(results, req)` calls `renderRangeCard(results, req, sys)`.
 - B-RC3: `switchTab('tools')` with dirty results calls `renderRangeCard(pendingResults, _pendingDopeReq, unitSystem)`.
 - B-RC4: Unit toggle with Tools active re-invokes `renderRangeCard` with `'imperial'`.
+- B-RC5 (1.2.0): With `sweepMode` and `sweepResults` set and the tools chunk initialised, `setUnitSystem('imperial')` calls `renderRangeCard(lastResults, lastReq ?? {}, 'imperial')` exactly once. Outside sweep mode it isn't called from that line, and before `_toolsInitialized` it isn't called at all.
 
 ### 8.3 `tests/css-perf.test.js` additions
 
 - CSS-RC1: The stylesheet contains a `@media print` block with `html.print-range-card #rangeCard` setting `display: block !important`, and `html.print-range-card .tool-card:not(#rangeCard)` setting `display: none !important`.
 - CSS-RC2: The original `.tool-card:not(#dopeCard)` print rule is still present (a regression lock on default DOPE printing).
+- CSS-RC3 (1.2.0): The range-card print block contains the §5.1 1.2.0 rules: `#rangeCardTitle` and `#rangeCardConditions` hidden, `.range-card-print-only` shown as `table-row`, and `break-before: page` on `.range-card-continued-row`. The screen rule `.range-card-table .range-card-print-only { display: none; }` is present.
+- CSS-RC4 (1.2.0): `.range-card-note-row td` uses `var(--text)`, and no range-card rule uses `var(--text-dim)`.
 - The existing hygiene tests (undefined `var(--*)`, unused tokens) must pass unchanged.
 
 ### 8.4 E2E (recommended, `tests/e2e/app.e2e.test.js`)
@@ -482,6 +534,7 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 1. **Q1. Angular unit.** The story asks for MOA only. Should the card also show MRAD (or follow the DOPE click-value unit)? Default: MOA only. Adding MRAD later is additive: two more columns.
 2. **Q2. Zero wind.** The DOPE card hides its wind columns when there is no wind, and S25-6 hides its column the same way. This card keeps them (showing `0.0`) so every printed card has the same layout. Should it hide them instead, for consistency with the DOPE card?
 3. **Q3. "Single page." Resolved in 1.1.0 (no behaviour change).** 1.0.0 said up to 2 bullets fit one page at 1000 m / 25 m; that was wrong. One bullet (42 rows) fits one page; two bullets print on two pages because each section is kept together. Larger tables print on several pages with the header repeated. The story's "single page" holds for one bullet at the default step. If the user wants a hard limit, add a hint to increase the step; that is a separate change.
+4. **Q4 (1.2.0). Pocket-size printing.** Print continuation is tuned for A5 or larger at 100 % (§5.1a). On A6 or at larger scales, some pages lack the bullet name. If pocket cards matter, the robust fix is one `<table>` per bullet, each with its own repeating `<thead>` (title, conditions, bullet name), with no row counting. That is a markup and test change, so it is offered as a follow-up. Default: **accept the A5+ assumption for this story.**
 
 ---
 
@@ -497,5 +550,6 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 | F6 | BACKLOG: S25-12 marked done | Included in the same PR |
 | F7 (1.1.0) | Rework PR #249 for A1–A4: fixtures and RC3/RC4/RC10/RC17, `effReq` precedence, conditions tokens, provenance parameter | RC1–RC26 pass at 100 % coverage |
 | F8 (1.1.0) | Merge only after ELEV-1, through `chore/elev-integration` (`elevation-line-of-sight.md` §10.3) | Not on `main` before ELEV-1 |
+| F9 (1.2.0) | Code already at 996a309: the fourth call site and the print continuation. **Change required:** `.range-card-note-row td` to `color: var(--text); font-style: italic;`. Add tests B-RC5, RC27, RC28, CSS-RC3, CSS-RC4 where missing; run the §5.1a manual print check | Tests pass at 100 % coverage; manual check recorded in the PR |
 
 **Backend tasks:** none.

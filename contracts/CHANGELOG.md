@@ -3,6 +3,15 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-11-30: ELEV-1 verification rulings after the first engine run; range card 1.2.0
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `elevation-line-of-sight.md` | 1.1.0 | Rulings on four ELEV-1 builder stops (checkpoint 771de17). The engine was right each time; the contract was wrong.<br>**R1 GG4:** the §3.3 improved-rifleman estimate ignores along-path gravity, whose effect grows with time of flight (about 12 % at 2000 m, −30°). It is now limited to ≤ 600 m. GG4 and the new committed test **L15** compare every inclined point with an independent earth-frame RK4 reference (Δt = 0.00025 s, rotated readout), within `0.3 cm + 2e-4·|path|` (§3.3a).<br>**R2:** pinned `solveBC` values (N16a 0.0683 and others) encoded the bore-line rule. They are re-pinned (N16a → 0.0655), and every pin must pass the **L16** frame check: the simulated path at the pinned BC is within ±0.5 cm of the measurement.<br>**R3:** the §3.4 spot values were estimated from rounded data (0.093747 vs the true 0.094040 cm/m). They are replaced by the engine's numbers (.223 1000 m → −1893.6). GG2 stays authoritative.<br>**R4:** two UI relational tests (max ordinate vs sight height; uphill/downhill symmetry) encoded the old physics. B5 gives replacement assertions: `Δpath = (x/x₀ − 1)·Δh`; `flat < up < down`, with an asymmetry ≤ 3 %.<br>**Engine:** the `solveBC` convergence break moves from 1e-7 cm to `SOLVE_BC_PATH_TOL_CM = 1e-4`, because the LOS objective's noise floor is about 1.5e-7 cm. Accuracy is unchanged (< 1e-6 BC). **L17** gives covering inputs for both `solveBC` branches.<br>Also: E-EXT results recorded; the zero-placement discretisation documented as a known limitation (≤ 0.005 mrad). | Internal: **no** interface change. One `@internal` tolerance constant and test specifications. Wire: **none** |
+| `s25-12-range-card.md` | 1.2.0 | The contract catches up with three PR #249 review fixes (head 996a309).<br>**A6:** a fourth `ballistics.js` call site in `setUnitSystem` re-renders the card during a sweep (B-RC5).<br>**A7:** print continuation. A print-only `<thead>` title row (`RANGE CARD · conditions`) repeats on every page, and the standalone title and conditions are hidden in print. "(continued)" rows go every 40 data rows (never before a lone last row), long non-first sections start a new page, and the print rules are listed (RC27, RC28, CSS-RC3). The default card is still 42 body rows. Assumes A5 or larger at 100 % (§5.1a); new Q4 covers pocket sizes.<br>**A8:** note rows use `var(--text)` plus italics instead of `--text-dim` (3.2:1 in the dark theme fails WCAG AA; CSS-RC4). The legibility rules already in the code are now listed in §4.3. | Internal: **no** (the code already does A6/A7; A8 is a one-line CSS change). Wire: **none** |
+
+---
+
 ## 2026-11-30: ELEV-1/ELEV-2 line-of-sight elevation and result file v2 (safety fix)
 
 | Contract | Version | Change | Breaking |

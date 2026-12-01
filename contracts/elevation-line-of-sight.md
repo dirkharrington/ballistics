@@ -1,6 +1,12 @@
 # Contract: Line-of-sight elevation and versioned result files (ELEV-1, ELEV-2)
 
-**Version:** 1.0.0 · **Date:** 2026-11-30 · **Status:** Proposed. Q1–Q5 (§12) need the user. The defaults in §12 are what this contract specifies.
+**Version:** 1.1.0 · **Date:** 2026-11-30 · **Status:** Proposed. Q1–Q5 (§12) need the user. The defaults in §12 are what this contract specifies.
+
+**1.1.0 (after the ELEV-1 builder ran the engine at checkpoint 771de17):** four rulings, each saying which side was wrong. The engine was right in all four; the contract was wrong.
+- **R1 GG4.** The §3.3 estimate is not valid at long range, so the incline gate becomes an independent earth-frame integration with a stated tolerance (L15, §3.3a). The §3.3 band now applies only up to 600 m.
+- **R2 Pinned `solveBC` values.** Old pins (N16a 0.0683 and others) encoded the bore-line rule. Each is re-pinned, and each re-pin must pass a frame check (L16).
+- **R3 Spot values.** They were estimated from rounded data. §3.4 now lists the engine's numbers, and GG2 remains the authority.
+- **R4 Two UI relational tests** encoded the old physics. §10.1 B5 gives the replacement assertions. The `solveBC` convergence break gets a tolerance above the new objective's noise floor, and both lost branches get covering inputs (§2.2, L17).
 **Owner:** architect · **Builders:** backend builder (ELEV-1, engine), ux-frontend (ELEV-2, UI and files). There is no server; "backend" means `app/physics/**`.
 **ADR:** [`../docs/adr/012-line-of-sight-drop-and-result-file-v2.md`](../docs/adr/012-line-of-sight-drop-and-result-file-v2.md) (ADR 012)
 **Amends on merge:** `spa1-ts-engine.md` §4.2/§4.5 (1.2.0), `engine-drag-calibration.md` §6 (1.1.2), `s25-12-range-card.md` (1.1.0). Each carries a banner.
@@ -21,7 +27,7 @@ Builders implement this contract exactly. To change it, propose the change to th
 | `223-rem-55gr condA G1` (100 m zero, 38.1 mm) | 100.3 m | −5.6 | +1.9 MOA up **at the zero** | ≈ 0 |
 | `308-win-168gr condA G1` (100 m zero, 38.1 mm) | 100.1 m | −8.0 | +2.7 MOA up at the zero | ≈ 0 |
 | `308-win-168gr condA G1` | 600.1 m | −390.7 | +22.4 MOA | ≈ +18.5 MOA (≈ −323.8 cm, §3.4) |
-| `223-rem-55gr condA G1` | 1000 m | −1983.9 | +68.2 MOA | +65.1 MOA (−1894.0 cm, §6.3) |
+| `223-rem-55gr condA G1` | 1000 m | −1983.9 | +68.2 MOA | +65.1 MOA (−1893.6 cm, engine) |
 
 The error is `x·tan θ₀ − h` (θ₀ the bore angle, h the sight height): the DOPE card, Data table, charts, range card and exports tell the shooter to dial **about 2–4 MOA too much elevation** for typical rifle rounds, so shots land high. The `condD` cases (300 m zero, −30°) show −54.5 cm at 300.1 m, but those also carry the incline defect below.
 
@@ -76,6 +82,7 @@ At φ = 0: `Math.sin(0) === 0` and `Math.cos(0) === 1`, so `gAlong = 0`, `gPerp 
 | Max ordinate | Before the RK4 step, on **every** iteration with `x / 3 <= maxRangeYd`: `if (y - sightHtFt > maxPathFt) { maxPathFt = y - sightHtFt; maxPathX = x; }`, initialised to `maxPathFt = -sightHtFt, maxPathX = 0`. Return `maxOrdIn = maxPathFt * 12`, `maxOrdRangeYd = maxPathX / 3`. `simulate()` rounds as today and adds `+ 0`. |
 | `evalDropCmAtRange` line 802 | `dropCm: (yAtTarget - sightHtFt) * 12 * CM_PER_INCH`. Remove `tanAngle`. Still level fire. |
 | `solveBC` | New first guard after the finiteness checks: `if (!(rangeM > SOLVE_BC_ZERO_M)) return null;` with `const SOLVE_BC_ZERO_M = 100;` also used for `zeroFt`. `measuredDropCm` is the LOS path (negative = below). |
+| `solveBC` convergence break (1.1.0) | Replace the literal in `if (Math.abs(fMid) <= 1e-7) break;` with `const SOLVE_BC_PATH_TOL_CM = 1e-4;`. **Why the engine needs this:** the bore-line objective barely depended on the zero angle, but the LOS path does (`∂path/∂θ ≈ x`). `findZeroAngleFps` exits at a height error of 1e-9 ft, which is an angle error of about 3e-12 rad and a path error of about 1.5e-7 cm at 500 m. So a 1e-7 cm test sits at the noise floor and fires only by coincidence. 1e-4 cm is about 1000× above that floor and corresponds to under 1e-6 in BC, far below the 4-dp rounding of the result, so accuracy is unchanged. Confirm in the PR by logging the smallest `|fMid|` reached for the N9 cases. If it is not below 1e-4, stop and report; don't raise the tolerance further. |
 | Unchanged | Validation, `findZeroAngleFps`, `evalHeightAtZero`, wind lag formula (`mvHorizFps` is the initial along-LOS speed), spin drift, Coriolis/Eötvös (Q1), supersonic limit, density altitude, `resolveDrag`, V4 guard, the worker protocol and `packed-points.ts` layout (slot 1 keeps the name `dropCm`). |
 
 **Termination** is unchanged in kind: the loop still stops at `vx < MIN_VEL_FPS` or `x/3 > maxRangeYd + stepYd`. Downhill, `gAlong < 0` accelerates `vx`, which only shortens the run.
@@ -130,11 +137,15 @@ Federal's published table (168 gr SMK, G1 0.462, 2650 fps, 24 in barrel, 1.5 in 
 
 **Independent hand check.** Converting the §6.3 hand-integrated bore drops (BC 0.475, 2647.6 fps), interpolated to yards, with the §3.1 formula gives: 100 yd zero −4.27 / −15.24 in; 200 yd zero +2.13 / −8.84 / −25.52 / −51.46 in. That agrees with Federal to within 0.1 in, which confirms the conversion and the sign convention. The BCs differ by 2.8 %; at BC 0.462 the engine should show about 1–1.5 % more drop at 400–500 yd, still inside the bands below.
 
+**Result (1.1.0, checkpoint 771de17):** E-EXT passes. Engine vs Federal: 100 yd zero, 300 yd −15.293 vs −15.3 in; 200 yd zero, 500 yd −51.940 vs −51.5 in (0.85 %); velocities within 0.7 %.
+
 **Test E-EXT** (`tests/physics-engine.test.js`): bullet `{ bulletWeightGrams: 10.886, muzzleVelocityMps: 807.72, ballisticCoefficient: 0.462, bulletDiameterMm: 7.82 }`, params `{ zeroRangeMeters: 182.88 | 91.44, maxRangeMeters: 457.2, stepMeters: 91.44, windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15, sightHeightMm: 38.1, shootingAngleDegrees: 0, dragModel: 'G1' }`. Interpolate `dropCm` linearly at exactly k × 91.44 m and divide by 2.54. Each published path must hold within **±max(0.3 in, 3 %)**, and each published velocity within ±1.5 %. Record the engine's numbers in the PR description. If a band fails, stop and report; don't widen it.
 
 ### 3.3 Incline (internal consistency; no external table checked)
 
 For the §6.1 bullet with φ ≠ 0, the "improved rifleman's rule" estimate is `P̂(R) = cos φ · D₀(R) + R·tan θz·100 − h`, where `D₀(R) = path₀(R) − R·tan θz·100 + h` comes from the φ = 0 run, and `tan θz = Math.tan(findZeroAngleFps(...))` with the same inputs. It ignores the along-path gravity component (about 1 % of the drop at 600 m and 30°).
+
+**Valid up to 600 m only (1.1.0).** The neglected along-path term `g·sin φ` changes the speed by roughly `g·sin φ·t`. Its effect on the drop therefore grows with time of flight, not linearly with range. 1.0.0 assumed it stayed near 1 % everywhere. The builder's run shows otherwise: in the −30° `condD` cases it reaches 2–3 % at 950–1350 m and about 12 % at 2000 m (.223 G1: engine −15489.8 cm vs estimate −17549.4). An independent integration that omits along-path gravity reproduces the estimate to within about 21 cm, so the **estimate**, not the engine, is at fault. The table below is therefore an approximate check at ≤ 600 m. §3.3a is the gate at every range.
 
 | Check | Expected |
 |---|---|
@@ -143,21 +154,35 @@ For the §6.1 bullet with φ ≠ 0, the "improved rifleman's rule" estimate is `
 | φ = ±30°, 600 m | `P̂` ≈ −272.1 cm, band ≈ ±7.3 cm |
 | Uphill vs downhill, 600 m | path(+30°) < path(−30°) and velocity(+30°) < velocity(−30°) |
 
+### 3.3a Incline gate at every range: independent earth-frame reference (1.1.0)
+
+The reference is a separate integrator written in the test file. It must not import or call `integrateTrajectoryFps`, `evalHeightAtZero` or `evalDropCmAtRange`.
+- **Frame.** Earth axes: X horizontal, Y up, gravity `(0, −32.174)` ft/s². Launch speed `v₀` at elevation `φ + θz`.
+- **Zero angle.** `θz = findZeroAngleFps(...)` with the **level** inputs (`zeroRangeMeters·FT_PER_M`). This reuse is allowed: the zero solver is unchanged code, and GG1/GG2 lock it.
+- **Drag.** Acceleration `−kDrag·Cd(|v|)·|v|·v`, with `kDrag = CD_TO_RETARD·rho/divisor`, `rho = stationAirDensityRatio(...)` and `Cd` from `referenceDragTable(model, soundSpeedFps(T))` by the test's **own** linear interpolation (clamped at the ends).
+- **Integration.** Classic RK4 with **Δt = 0.00025 s** (half the engine's step, so truncation error is not shared). Stop once the slant distance passes the last engine point.
+- **Readout.** Slant `s = X·cos φ + Y·sin φ`; path `p = −X·sin φ + Y·cos φ − h`. Interpolate `p` linearly at `s = rangeMeters·FT_PER_M` for each engine point, then convert to cm.
+- **Tolerance:** `|engine.dropCm − p_ref| ≤ 0.3 cm + 2e-4·|p_ref|`. That covers rounding (0.05 cm), the 0.05 m rounding of `rangeMeters` times the path slope (up to about 1 cm at 2000 m), and step-size differences.
+- **It discriminates.** Dropping or sign-flipping the along-path term misses by about 3 cm at 600 m and by metres at 2000 m, against tolerances of about 0.35 cm and 2–3.4 cm. The builder's own independent check agreed with the engine to 0.6 cm at 300–2000 m.
+
 ### 3.4 Golden re-baseline gate (`tests/fixtures/spa1-golden.json`)
 
 Generate the new expected values with a throwaway script (don't commit it), then check against the **old** fixture before replacing it:
 - **GG1** For every case with `shootingAngleDegrees` 0 or absent: `rangeMeters`, `velocityMps`, `energyJoules`, `windDriftCm`, `timeOfFlightSec`, `spinDriftCm`, `coriolisDeflectionCm`, `coriolisVerticalCm` are **identical**, key for key.
 - **GG2** Same cases, every point: `|new.dropCm − (old.dropCm + rangeMeters·100·tan θz − sightCm)| ≤ 0.1 + 5·|tan θz|`, with `sightCm = (sightHeightMm ?? 38.1)/10`.
 - **GG3** Every case: `points[0].dropCm === Math.round(−sightCm*10)/10 + 0`; no `dropCm` or `maxOrdinateCm` is `−0`.
-- **GG4** `condB` (+20°) and `condD` (−30°) cases satisfy the §3.3 band against their own φ = 0 runs.
+- **GG4** (rewritten in 1.1.0) Every point of all 12 `condB` (+20°) and `condD` (−30°) cases is within the §3.3a tolerance of the independent reference. In addition, the points within 50 m of 300 m and of 600 m satisfy the §3.3 band against their own φ = 0 runs (already passing). The 1.0.0 wording applied the §3.3 estimate at every range. It failed 110 of 493 points, all long-range `condD`, because the estimate is invalid there (§3.3).
 - Keep `name`, `bullet` and `params` byte-identical. Append to `amendments`: `"ELEV-1: dropCm is the path relative to the line of sight; maxOrdinate is LOS-relative and tracked per step; inclined cases zero on level ground and integrate in the line-of-sight frame (rangeMeters = slant range)"`. Update `generatedFrom`.
 
-Spot values the new fixture should show (from the old fixture and an estimated tan θz; ±0.3 cm): `308-win-168gr condA G1` 0 → −3.8, 300.1 → −48.8, 600.1 → −323.8, 1000.1 → −1359.1. `223-rem-55gr condA G1` 300.1 → −38.6, 1000 → −1894.0.
+Spot values (1.1.0: **the engine's numbers at checkpoint 771de17**, not estimates): `308-win-168gr condA G1` 0 → −3.8, 300.1 → −48.8, 600.1 → −323.8, 1000.1 → −1359.2. `223-rem-55gr condA G1` 300.1 → −38.5, 1000 → −1893.6.
+
+1.0.0 listed −1894.0 ± 0.3 for the .223 at 1000 m. That figure used a zero slope of 0.093747 cm/m fitted to the **rounded** fixture drops; the engine's exact slope is 0.094040 cm/m. The 0.000293 cm/m difference is 0.29 cm at 1000 m, so the 0.3 cm tolerance was too tight at long range. **The contract was wrong; the engine is right.** GG2, which uses the exact `tan θz`, is the authoritative check and passes (worst 0.1022 against a 0.1059 cm bound). The spot values are informational only.
 
 ### 3.5 Not verified
 
-- I had no shell, so I could not run the engine. Every engine number above is either a hand derivation (§3.1, from the contract's own hand integration) or a conversion of the current golden fixture. E-EXT and GG1–GG4 are the first real checks.
-- The Federal comparison checks level fire only, at one bullet, sea level, 15 °C. No published inclined-fire table was checked; §3.3 is internal consistency plus a first-order estimate.
+- 1.0.0 was written without running the engine. In 1.1.0 the builder's run confirmed L1–L3, L5–L14, E-EXT, GG1–GG3, and §3.3 at 300 and 600 m.
+- The Federal comparison checks level fire only, at one bullet, sea level, 15 °C. No published inclined-fire table was checked. Inclined fire is checked against an independent integration (§3.3a), which tests the frame, not the drag model.
+- Known limitation (not changed here): `evalHeightAtZero` takes the first RK4 step past the zero range without interpolating, so the zero is placed up to one step (≈ 0.4 m) beyond the requested range. That is an angle error of at most about 0.005 mrad, and it makes the LOS path a slightly stepped function of BC/MV (estimated, not measured: ≈ 0.08 cm jumps at 500 m). It is below display resolution. Fixing it would break GG1 bit-identity, so it is a candidate follow-up, not part of ELEV-1.
 - The "2–4 MOA" user impact is computed for the .223 and .308 catalog rounds; slow, low-BC rounds will be worse.
 - The legacy-file error bound (§6.3) is an analytic estimate, not measured on real user files.
 
@@ -285,6 +310,8 @@ elevation ← 'corrected'
 | corrected | −3.8 | −1.7 | −0.5 | 0.1 | 0 | −1.1 | −9.9 | −38.6 | −93.4 | −185.9 | −332.9 | −1894 |
 
 Using only these 12 points, `maxOrdinateCm` = 0.1 at 75.2 m. 100.3 m gives `0`, not `-0`.
+
+Cross-check (1.1.0): the engine itself gives −38.5 at 300.1 m and −1893.6 at 1000 m. The corrected legacy values differ by 0.1 and 0.4 cm, inside the bound stated above (0.05 cm / 100 m × range = 0.15 and 0.5 cm). I5 tests the algorithm on rounded data, so its expected values stay as listed.
 
 ### 6.4 Legacy wind: classification rule
 
@@ -426,8 +453,11 @@ Coverage stays **100/100/100/100**; `npm test` (with `tsc --noEmit`) and the E2E
 | L12 solveBC frame | For the §6.1 bullet, `solveBC({ weightG: 10.89, mvMps: 807, measuredDropCm: −198.7, rangeM: 500, altM: 0, tempC: 15 })` is within ±0.02 of 0.475 (the §3.1 hand value). Under the old bore-line rule the same input gave a far higher BC |
 | L13 `integrateTrajectoryFps` direct | Default call (`losAngleRad 0`, `sightHtFt 0`): `dropCm` at range 0 is 0 and the path equals height above the muzzle |
 | L14 termination | φ = −45° and +45°, BC 0.05, MV 900 m/s, max 5000 m: returns within the Jest timeout (5,000 ms), all fields finite |
+| L15 incline reference (1.1.0) | §3.3a tolerance at **every** point for: the §6.1 bullet at φ ∈ {+30, −30, +15}, zero 100 m, max 1000 m, step 50 m; and the golden `223-rem-55gr condD G1` and `308-win-168gr condD G1` inputs (−30°, to 2000 m). Committed test (Jest timeout 10,000 ms) |
+| L16 `solveBC` frame check on every pin (1.1.0) | Every test that pins an **interior** `solveBC` result also checks the frame (clamp results such as `1.5` or the first feasible `lo` keep their clamp assertions, since by definition they don't reproduce the measurement). Simulate the same bullet, MV and atmosphere with BC = the pinned value, a 100 m zero, 38.1 mm sight and G1. The line-of-sight `dropCm` interpolated at `rangeM` must be within **±0.5 cm** of `measuredDropCm`. For N16a: re-pin to the engine's value (builder reports 0.0655: path −99.87 cm against −100), and keep its original assertions (result `null` or ≥ `bcStable`, no throw, finite). The 1.0.0 pin 0.0683 reproduced the measurement as **bore-line** drop (−100.24 cm) while its path is −82.90 cm, so it encoded the old rule. |
+| L17 `solveBC` branch coverage (1.1.0) | (a) **Early return when `fLo >= 0`:** `solveBC({ weightG: 10.89, mvMps: 800, measuredDropCm: -1e6, rangeM: 500, altM: 0, tempC: 15 })` returns `0.001·2ⁿ` rounded to 4 dp, for some n ≥ 0, below 0.2 (the first feasible BC). A finite path at 500 m is bounded by about 1.5e5 cm of fall (≥ 30 m/s horizontal speed over 500 m), so −1e6 cm is always below it. (b) **Tolerance break:** the N9 round trips (BC 0.25 / 0.475 / 0.8) must reach `|fMid| ≤ SOLVE_BC_PATH_TOL_CM`, as shown by the coverage report. If none does, report back; don't add `istanbul ignore` and don't raise the tolerance. Rename the old test `N19: solveBC bisection exact-convergence …` (its name collides with contract N19, the cache key) to L17b, and drop its 0.2011 pin. |
 | E-EXT | §3.2 |
-| GG1–GG4 | §3.4 (re-baseline gate; run once, not committed as a test) |
+| GG1–GG4 | §3.4 (re-baseline gate; run once, not committed as a test; L15 commits the long-range part of GG4) |
 
 ### 9.2 Import and export (ELEV-2): new `tests/import-migrate.test.js` and `tests/io.test.js` additions
 
@@ -486,13 +516,20 @@ Fixture `tests/fixtures/legacy-export-v1.json`: the golden `223-rem-55gr condA G
 
 | # | Task | Acceptance |
 |---|---|---|
-| B1 | Level zero, LOS-frame integration (§2.1, §2.2) | L6–L9, L14 |
+| B1 | Level zero, LOS-frame integration (§2.1, §2.2) | L6–L9, L14, L15 |
 | B2 | LOS `dropCm` and per-step max ordinate (§2.2, §2.3) | L1–L5, L10, L13 |
-| B3 | `evalDropCmAtRange` and `solveBC` (§2.2) | L11, L12; N9, N10, N16a, N18 unchanged and passing |
+| B3 | `evalDropCmAtRange`, `solveBC`, `SOLVE_BC_PATH_TOL_CM` (§2.2) | L11, L12, L16, L17. N9, N10 and N18 pass unchanged. Pinned `solveBC` values (N16a, PERF-30 interior roots and clamps) are re-pinned **only** together with L16 (1.1.0: 1.0.0 wrongly listed N16a as unchanged) |
 | B4 | `types.ts` comments (§2.4) | `tsc --noEmit` clean |
-| B5 | Re-pin engine-derived numbers in existing tests (§4 row 24); E-EXT | Relational assertions unchanged; E-EXT numbers in the PR description |
+| B5 | Re-pin engine-derived numbers in existing tests (§4 row 24); E-EXT | Relational assertions unchanged **except the two below**, which encoded the old physics (1.1.0). E-EXT numbers in the PR description |
 | B6 | Golden re-baseline (§3.4), last | GG1–GG4 pass before replacement; golden loop exact |
 | B7 | `README.md`: drop is the path from the line of sight; incline model; `BACKLOG.md` entry ELEV-1 | Same PR |
+
+**B5 replacement assertions (1.1.0), `tests/ballistics.test.js`:**
+
+| Test (line at 771de17) | Why the old assertion can't hold | Replacement |
+|---|---|---|
+| 1517 "higher sight height … max ordinate increases" (wants `high > low + 1`) | `maxOrdinateCm` used to be height above the muzzle, which rises with a steeper launch. Now it is measured from the line of sight, which also rises with the sight. For level fire, `path(x) = D(x) + x·(h − D(x₀))/x₀ − h`, so `∂path/∂h = x/x₀ − 1`: lower before the zero, higher beyond it. The engine is right; the test encoded the old definition. | Keep `baseReq` (zero 100, step 100, max 300), sight 10 mm vs 100 mm (Δh = 9 cm). Assert: (a) `points[0].dropCm` is −1 and −10. (b) For each later point, `(high − low)` is within ±0.3 cm of `(rangeMeters/100 − 1)·9`: ≈ +9.0 at 200 m and ≈ +18.0 at 300 m. (c) `high.maxOrdinateCm < low.maxOrdinateCm`: the peak lies before the zero, where a higher sight lowers the path. Rename it "higher sight height: path is lower before the zero, higher beyond it". |
+| 1589 "uphill and downhill produce same drop magnitude (cos is symmetric)" | D2 integrates along-path gravity, so uphill flight is slower and drops more (L8). The 156.2 vs 154.2 cm difference is intended. | Same inputs (±30°, 500 m), plus a 0° run. With `i` the last index: `flat < up < down < 0`, where `up` is +30°. And `(down − up) ≤ 0.03·|flat|` (an asymmetry, but small). Rename it "uphill drops slightly more than downhill (along-path gravity)". |
 
 Files: `app/physics/engine.ts`, `app/physics/types.ts`, `tests/physics-engine.test.js`, `tests/physics/*.test.ts`, the real-`simulate` blocks of `tests/ballistics.test.js` and `tests/custom-bullets.test.js` (re-pin only), `tests/fixtures/spa1-golden.json`, `README.md`, `BACKLOG.md`. **No other `app/` file.**
 
