@@ -3295,6 +3295,12 @@ The engine reported bore-line drop as line-of-sight drop, so elevation correctio
 
 ---
 
+### RANGE-IMPORT-CAP · Range card caps every imported bullet at the first one's max range · FE · Size XS [Could Have, low priority]
+
+An imported file whose results have different max ranges (hand-edited or merged; the app writes one per file) cuts later bullets' rows at the first result's limit, with no note. Rows shown are correct. Found in the PR #249 review and accepted by the user as a follow-up. Fix: cap per result (`r.request?.maxRangeMeters ?? r.maxRangeMeters`, as the charts do), add a mixed-range test, and have the architect amend `contracts/s25-12-range-card.md` §4.2 step 3, including its stale "fall back to `req`" text and the stale `s25-12` 1.1.0 references in `contracts/elevation-line-of-sight.md`.
+
+---
+
 ## Sprint 26 — App Experience Optimization
 
 **Sprint Goal:** Eliminate mobile, layout, light-theme, keyboard-accessibility, and daily workflow friction across the SPA so desktop and field-mobile shooters get scrollable panels at every viewport, legible charts in both themes, actionable hover/tap holdovers, organized parameters, frictionless DOPE/truing tools, and clear visual feedback — while preserving 100/100/100/100 Jest coverage, `knip` cleanliness, and strict CSP compliance.
