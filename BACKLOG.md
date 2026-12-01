@@ -3327,9 +3327,9 @@ On one row, "MOA↑" and "Wind Clicks" show the correction to dial, while "Wind 
 
 ---
 
-### UX-DOPE-PRINT · Two-bullet DOPE card is cut off when printed · FE · Size S [Should Have]
+### ~~UX-DOPE-PRINT · Two-bullet DOPE card is cut off when printed · FE · Size S [Should Have]~~ ✅ Done
 
-A two-bullet DOPE card needs about 830 px against about 480 px on A5 (measured in the PR #244 review) and loses the second bullet's right-hand columns on A5 and Letter. Consider a landscape `@page` rule or stacking bullets.
+A two-bullet DOPE card needed about 830 px against about 500 px on A5. Print now stacks one table per bullet (landscape A5, about 730 px, would still have clipped). Measured in headless Chrome print media: two bullets with every column fit A5 (498 px) and Letter (755 px) on one page. Firefox, Safari and a physical printer remain with QA-PRINT-BROWSERS.
 
 ---
 

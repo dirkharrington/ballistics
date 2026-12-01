@@ -1800,6 +1800,9 @@ tr:hover td { background: var(--bg3); }
   border: 0;
 }
 
+/* Per-bullet DOPE tables exist for print only; the screen shows #dopeTable. */
+#dopePrintStack { display: none; }
+
 /* ── Print stylesheet (UX-7: pocket / A5 DOPE card) ──────────────────────── */
 @page {
   size: A5;
@@ -1871,6 +1874,12 @@ tr:hover td { background: var(--bg3); }
     overflow: visible !important;
   }
 
+  /* Several bullets: print the stacked tables instead of the side-by-side one. */
+  #dopePrintStack:not(:empty) { display: block; }
+  #dopePrintStack:not(:empty) + #dopeTableWrap { display: none; }
+  #dopePrintStack table { break-inside: avoid; margin-bottom: 8px; }
+
+  #dopePrintStack table,
   #dopeTable {
     width: 100%;
     border-collapse: collapse;
@@ -1879,6 +1888,8 @@ tr:hover td { background: var(--bg3); }
     font-size: 9px;
   }
 
+  #dopePrintStack th,
+  #dopePrintStack td,
   #dopeTable th,
   #dopeTable td {
     position: static;
@@ -1890,6 +1901,12 @@ tr:hover td { background: var(--bg3); }
     /* S25-6: screen header tracking would push the hold column off an A5 page. */
     letter-spacing: 0;
   }
+
+  /* Headings wrap so that a bullet with every column still fits an A5 page. */
+  #dopePrintStack th,
+  #dopeTable th { white-space: normal; }
+  #dopePrintStack th[colspan],
+  #dopeTable th[colspan] { overflow-wrap: anywhere; }
 }
 
 /* ── Range card print (S25-12): active only while <html class="print-range-card"> ── */

@@ -56,6 +56,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 - Removed unreachable fallback loops and redundant post-render DOM syncs in `app/ballistics.js`, dead `nameOk` local and unused fallback branches in `app/custom-bullets.js`, and stale `WA-13` JSDoc reference in `app/physics/engine.ts` (`CLN-6`, `CLN-7`).
 - A run that fails no longer changes the settings used by later redraws, truing and sweeps; they keep the last successful run. Imported results are never labelled with an earlier run's settings: after a unit toggle or clearing a sweep, the drop and wind chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. (BUG-LASTREQ)
 - With auto-compute on, deselecting every bullet now empties the DOPE, MPBR, hit probability and range cards as well as Effective Range, so they can no longer show or print the old bullets. A unit toggle during a sweep now updates the DOPE, MPBR and hit probability cards too. (BUG-STALE-TOOLS)
+- Printed DOPE cards with two or more bullets are no longer cut off on A5 or Letter: each bullet prints as its own table, one under another (up to two bullets on one page). Column headings wrap in print, so a card with the Coriolis and Eötvös columns also fits A5. The on-screen table and COPY TEXT are unchanged. (UX-DOPE-PRINT)
 
 ## [3.0.0] — 2026-11-19
 

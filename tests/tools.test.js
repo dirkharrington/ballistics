@@ -2028,6 +2028,61 @@ describe('initFrhpTool and renderFrhpTool (S25-14, Variant B)', () => {
   });
 });
 
+describe('UX-DOPE-PRINT: one print table per bullet', () => {
+  const { renderDopeCard } = require('../app/tools.js');
+  const result = (name, drop) => ({
+    bullet: { id: name, name },
+    request: { windSpeedKph: 16 },
+    points: [0, 500, 1000].map(rangeMeters => ({
+      rangeMeters, dropCm: -rangeMeters / drop, windDriftCm: rangeMeters / drop,
+    })),
+  });
+  const stackTables = () => [...document.querySelectorAll('#dopePrintStack > table')];
+  const cellsOf = (table, from, to) => [...table.querySelectorAll('tbody tr')]
+    .map(tr => [...tr.children].slice(from, to).map(td => td.textContent));
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="dopePrintStack"></div><table id="dopeTable"></table>';
+  });
+
+  test('each stacked table holds the range column and exactly one bullet\'s cells', () => {
+    renderDopeCard([result('Alpha', 10), result('Bravo', 5)], {}, 'metric');
+    const combined = document.getElementById('dopeTable');
+    const tables = stackTables();
+    expect(tables).toHaveLength(2);
+    const width = combined.querySelectorAll('tbody tr:first-child td').length;
+    const perBullet = (width - 1) / 2;
+    tables.forEach((table, i) => {
+      const heads = [...table.querySelectorAll('thead tr:first-child th')].map(th => th.textContent);
+      expect(heads).toEqual(['Range (m)', ['Alpha', 'Bravo'][i]]);
+      expect(table.querySelector('thead th[colspan]').getAttribute('colspan')).toBe(String(perBullet));
+      expect(table.querySelectorAll('thead tr:nth-child(2) th')).toHaveLength(perBullet + 1);
+      expect(cellsOf(table, 0, 1)).toEqual(cellsOf(combined, 0, 1));
+      expect(cellsOf(table, 1)).toEqual(cellsOf(combined, 1 + i * perBullet, 1 + (i + 1) * perBullet));
+    });
+  });
+
+  test('one bullet prints the ordinary table, so the stack stays empty', () => {
+    renderDopeCard([result('Alpha', 10), result('Bravo', 5)], {}, 'metric');
+    renderDopeCard([result('Alpha', 10)], {}, 'metric');
+    expect(document.getElementById('dopePrintStack').childNodes).toHaveLength(0);
+    expect(document.getElementById('dopeTable').textContent).toContain('Alpha');
+  });
+
+  test('emptying the card empties the stack too', () => {
+    renderDopeCard([result('Alpha', 10), result('Bravo', 5)], {}, 'metric');
+    renderDopeCard(null, {}, 'metric');
+    expect(document.getElementById('dopePrintStack').childNodes).toHaveLength(0);
+  });
+
+  test('bullet names are escaped in the stacked tables', () => {
+    const name = '<img src=x onerror=alert(1)>';
+    renderDopeCard([result(name, 10), result('Bravo', 5)], {}, 'metric');
+    expect(document.querySelector('#dopePrintStack img')).toBeNull();
+    expect(stackTables()[0].querySelector('thead th[colspan]').textContent).toBe(name);
+  });
+});
+
 describe('BUG-STALE-TOOLS: emptying the DOPE card', () => {
   const { renderDopeCard } = require('../app/tools.js');
 

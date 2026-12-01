@@ -280,3 +280,31 @@ describe('printed DOPE card headers (S25-6)', () => {
     expect(printCss).toMatch(/#dopeTable td\s*\{[^}]*letter-spacing\s*:\s*0\s*;/);
   });
 });
+
+describe('two-bullet DOPE card print (UX-DOPE-PRINT)', () => {
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const printStart = cssNoComments.indexOf('@media print');
+  const screenCss = cssNoComments.slice(0, printStart);
+  const printCss = cssNoComments.slice(printStart);
+
+  test('the stacked tables are hidden on screen', () => {
+    expect(screenCss).toMatch(/#dopePrintStack\s*\{\s*display\s*:\s*none\s*;?\s*\}/);
+  });
+
+  test('print shows a filled stack in place of the side-by-side table', () => {
+    expect(printCss).toMatch(/#dopePrintStack:not\(:empty\)\s*\{\s*display\s*:\s*block/);
+    expect(printCss).toMatch(
+      /#dopePrintStack:not\(:empty\)\s*\+\s*#dopeTableWrap\s*\{\s*display\s*:\s*none/);
+    expect(printCss).toMatch(/#dopePrintStack table\s*\{[^}]*break-inside\s*:\s*avoid/);
+    // The adjacent-sibling rule depends on this order, with nothing in between.
+    expect(html).toMatch(/<div id="dopePrintStack"><\/div>\s*<div id="dopeTableWrap"/);
+  });
+
+  test('stacked tables share the print cell style and headings wrap', () => {
+    expect(printCss).toMatch(
+      /#dopePrintStack th,\s*#dopePrintStack td,\s*#dopeTable th,\s*#dopeTable td\s*\{[^}]*padding/);
+    expect(printCss).toMatch(/#dopePrintStack th,\s*#dopeTable th\s*\{\s*white-space\s*:\s*normal/);
+    expect(printCss).toMatch(
+      /#dopePrintStack th\[colspan\],\s*#dopeTable th\[colspan\]\s*\{\s*overflow-wrap\s*:\s*anywhere/);
+  });
+});
