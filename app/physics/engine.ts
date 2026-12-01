@@ -416,10 +416,12 @@ function evalHeightAtZero(
     const ax4 = -vx4 * k4;
     const ay4 = -vy4 * k4 - G_FPS2;
 
+    const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
+    const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
     vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
     vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
-    x  += vx * DT_S;
-    y  += vy * DT_S;
+    x  += dx;
+    y  += dy;
   }
   return x >= zeroFt ? y : Number.NEGATIVE_INFINITY;
 }
@@ -622,9 +624,13 @@ export function integrateTrajectoryFps(
     const ax4 = -vx4 * k4 - gAlong;
     const ay4 = -vy4 * k4 - gPerp;
 
+    const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
+    const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
     vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
     vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
-    x  += vx * DT_S; y += vy * DT_S; t += DT_S;
+    x  += dx;
+    y  += dy;
+    t  += DT_S;
     // horizontal-speed stop: guarantees termination under terminal-velocity fall (ADR 011)
     if (vx < MIN_VEL_FPS) break;
   }
@@ -723,8 +729,9 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
  * Lightweight single-scalar evaluation of the path relative to the line of sight at targetFt,
  * on level fire, for BC back-calculation (PERF-17).
  * Avoids allocating TrajectoryPoint objects or computing unused spin/Coriolis/energy fields.
+ * @internal
  */
-function evalDropCmAtRange(
+export function evalDropCmAtRange(
   mvFps: number, bc: number, rho: number, zeroFt: number,
   sightHtFt: number, targetFt: number, dragTable: DragTable, startIdx: number,
   hintAngle?: number
@@ -805,10 +812,12 @@ function evalDropCmAtRange(
     const ax4 = -vx4 * k4;
     const ay4 = -vy4 * k4 - G_FPS2;
 
+    const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
+    const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
     vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
     vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
-    x  += vx * DT_S;
-    y  += vy * DT_S;
+    x  += dx;
+    y  += dy;
   }
 
   const frac = (targetFt - prevX) / (x - prevX);
