@@ -3301,6 +3301,84 @@ An imported file whose results have different max ranges (hand-edited or merged;
 
 ---
 
+### BUG-SWEEP-MULTI · Sweep draws nothing when two or more bullets are selected · FE · Size XS [Must Have]
+
+Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bullet legend's `generateLabels` reads `_getChartMeta(def.id).sweepHidden`, but the metadata is stored by `_setChartEntry` only after `new ChartCtor(...)` returns. Chart.js calls `generateLabels` inside the constructor, so it throws `TypeError: Cannot read properties of undefined (reading 'sweepHidden')` (reproduced with chart.js 4.6.1). Fix: have the legend callbacks use the local `sweepHidden` object, or store the metadata first. Tests missed it because the mock chart never calls `generateLabels` during construction and the E2E sweep selects one bullet; add both a unit test that does and a two-bullet E2E sweep.
+
+---
+
+### BUG-LASTREQ · A failed run leaves its settings in use · FE · Size S [Should Have]
+
+`runSimulation` assigns `lastReq` (`app/ballistics.js`) before the run succeeds. Later redraws of older results then use the failed run's settings, for example the first-round hit probability zero row and the truing context. After a JSON import, a unit toggle redraws charts with the previous computation's request, so the drop-chart "zeroed at" subtitle can be wrong. Fix: set `lastReq` only on success, and do not apply it to imported results (follow-up from `contracts/elevation-line-of-sight.md` §10.3).
+
+---
+
+### BUG-STALE-TOOLS · Tool cards and sweeps keep old content · FE · Size S [Should Have]
+
+With auto-compute on, deselecting every bullet empties only the Effective Range card; the DOPE, MPBR, hit probability and range cards keep showing, and can print, the old bullets. A unit toggle during a sweep updates the range card but leaves the DOPE, MPBR and hit probability cards in the old units. `clearSweep` also does not abort a sweep that is still running, so it can re-enter sweep mode after being cleared.
+
+---
+
+### UX-DOPE-WIND-SIGN · DOPE card mixes drift direction and correction direction · FE · Size S [Should Have]
+
+On one row, "MOA↑" and "Wind Clicks" show the correction to dial, while "Wind MOA" and "Wind MRAD" show signed drift (positive = right), so the signs read as contradictory. The wind chart and Data table also have no "+ = right" legend. Decide one convention or label each, and align the range card.
+
+---
+
+### UX-DOPE-PRINT · Two-bullet DOPE card is cut off when printed · FE · Size S [Should Have]
+
+A two-bullet DOPE card needs about 830 px against about 480 px on A5 (measured in the PR #244 review) and loses the second bullet's right-hand columns on A5 and Letter. Consider a landscape `@page` rule or stacking bullets.
+
+---
+
+### QA-PRINT-BROWSERS · Check printing and drag preview outside Chrome · QA · Size XS [Should Have]
+
+The range card print (`contracts/s25-12-range-card.md` §5.1a) was checked only in headless Chrome; the user skipped the Firefox and Safari check before release. Check Firefox, Safari and a physical printer on A5 and A4, plus the drag curve preview in Firefox and Safari (S25-13).
+
+---
+
+### A11Y-DARK-CONTRAST · Dark theme secondary text and chart axes are below WCAG AA · FE · Size S [Should Have]
+
+`--text-dim` (`#4a7080`) measures about 3.2–3.7:1 and the chart axis colour (`#3a5060`) about 2.0–2.3:1 on the dark panels. S26-3 covers the light theme only.
+
+---
+
+### ENG-CORIOLIS · Coriolis and Eötvös deflections overstated at long range · Physics · Size S [Should Have]
+
+The engine uses `Ω·v₀·t²` terms, which overstate the effect as the bullet slows: about 1.08× at 200 m, 1.3× at 600 m and 1.6× at 1000 m for the .308 test load (review estimate against the Litz form). Directions are correct. First-order fix in `contracts/elevation-line-of-sight.md` Q1: integrate `∫x dt` in the RK4 loop. Needs a golden re-baseline; consider bundling with ENG-ZERO-INTERP and ENG-INCLINE-WIND.
+
+---
+
+### ENG-INCLINE-WIND · Wind drift slightly off on inclined shots · Physics · Size S [Could Have]
+
+The drift formula treats the slowing caused by gravity along the path as drag: about 7 cm (1.4 %) off a full 3-D wind run at ±30° and 1200 m, about 10 cm at ±45°. The committed reference integrator copies the same formula, so L18 cannot detect it.
+
+---
+
+### ENG-ZERO-INTERP · Zero placed up to one integration step past the requested range · Physics · Size XS [Could Have]
+
+At most about 0.005 mrad (`contracts/elevation-line-of-sight.md` Q6). Interpolate the zero crossing; needs a golden re-baseline.
+
+---
+
+### ENG-SOLVEBC-BOUNDS · BC back-calculator has no upper limit on range or altitude · Physics · Size XS [Could Have]
+
+`solveBC` accepts any positive `rangeM` and non-negative `altM`; for example `rangeM` 1e6 with `altM` 3e4 blocks the worker for about 3.4 s, growing with range. Add upper bounds matching the engine's limits.
+
+---
+
+### IO-IMPORT-TEMP · Imported results assume 15 °C for Mach values · FE · Size XS [Could Have]
+
+Import drops the request, so `resultSpeedOfSound` (`app/mach.js`) falls back to 15 °C for Mach columns and lines. Keep a validated temperature on import, as is done for `maxRangeMeters`.
+
+---
+
+### UX-SHARE-COPY · Shared bullet badge and messages differ from the contract · FE · Size XS [Could Have]
+
+The "Shared" badge sits in the card actions rather than between name and specs, and sets `aria-label` on a plain span; save toasts use straight quotes where `contracts/s25-10-share-url-custom-bullets.md` §6.2 uses curly ones; and no test covers the newer invisible code points stripped from shared names.
+
+---
+
 ## Sprint 26 — App Experience Optimization
 
 **Sprint Goal:** Eliminate mobile, layout, light-theme, keyboard-accessibility, and daily workflow friction across the SPA so desktop and field-mobile shooters get scrollable panels at every viewport, legible charts in both themes, actionable hover/tap holdovers, organized parameters, frictionless DOPE/truing tools, and clear visual feedback — while preserving 100/100/100/100 Jest coverage, `knip` cleanliness, and strict CSP compliance.
