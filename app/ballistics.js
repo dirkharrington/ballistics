@@ -226,6 +226,8 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   if (_toolsInitialized) {
     const toolsMod = await _loadTools();
     toolsMod.setToolsUnitSystem(unitSystem);
+    // A sweep redraws only its own charts below, so redraw the range card here.
+    if (sweepMode && sweepResults) toolsMod.renderRangeCard(lastResults, lastReq ?? {}, unitSystem);
   }
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';

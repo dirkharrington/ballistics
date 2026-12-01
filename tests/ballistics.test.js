@@ -6686,6 +6686,41 @@ describe('S25-12: range card wiring', () => {
 
   afterEach(() => {
     jest.dontMock('../app/range-card.js');
+    jest.dontMock('../app/sweep.js');
+  });
+
+  // Puts ballistics.js into sweep mode without running a real sweep.
+  async function startSweep() {
+    jest.doMock('../app/sweep.js', () => ({
+      runSweep: ({ onSweepStateChange }) => onSweepStateChange('single', [{}]),
+      renderSweepCharts: jest.fn(),
+    }));
+    await isoMod.runSweep();
+  }
+
+  test('B-RC5: a unit toggle during a sweep re-renders the range card from the last results', async () => {
+    await isoMod.switchTab('tools', toolsTab());
+    isoMod._setLastResults(results);
+    await startSweep();
+    expect(renderRangeCard).not.toHaveBeenCalled();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, {}, 'imperial');
+  });
+
+  test('B-RC6: a sweep unit toggle before the Tools tab was opened does not render', async () => {
+    isoMod._setLastResults(results);
+    await startSweep();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).not.toHaveBeenCalled();
+  });
+
+  test('B-RC7: outside a sweep, a unit toggle with Tools hidden stays deferred', async () => {
+    await isoMod.switchTab('tools', toolsTab());
+    await isoMod.switchTab('charts', chartsTab());
+    isoMod._setLastResults(results);
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).not.toHaveBeenCalled();
   });
 
   test('B-RC1: initRangeCard runs once across two tool-tab activations', async () => {

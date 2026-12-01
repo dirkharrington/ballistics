@@ -1575,6 +1575,13 @@ tr:hover td { background: var(--bg3); }
 .range-card-table thead th { position: sticky; top: 0; background: var(--panel); }
 .range-card-bullet-row th { text-align: left; color: var(--accent); padding-top: 8px; }
 .range-card-note-row td { text-align: left; color: var(--text-dim); }
+/* Legibility: the global `th` rule is sticky, dim and letter-spaced. Only the
+   column header should stick, and every heading needs full-contrast text. */
+.range-card-table tbody th { position: static; letter-spacing: normal; }
+.range-card-table thead th,
+.range-card-table tbody th[scope="row"],
+#rangeCard .tool-note { color: var(--text); }
+.range-card-table .range-card-print-only { display: none; }
 
 /* ── Effective range card (S25-8) ────────────────────────────────────────── */
 
@@ -1883,4 +1890,17 @@ tr:hover td { background: var(--bg3); }
   html.print-range-card #rangeCardTable thead { display: table-header-group; }   /* repeat header on each page */
   html.print-range-card #rangeCardTable tr    { break-inside: avoid; }
   html.print-range-card .range-card-section   { break-inside: avoid-page; }       /* keep a bullet together when it fits */
+  /* Title, conditions and bullet name on every page: the <thead> row replaces the
+     card's own title and conditions; long sections break under a "(continued)" row. */
+  html.print-range-card #rangeCardTitle,
+  html.print-range-card #rangeCardConditions { display: none !important; }
+  html.print-range-card #rangeCardTable .range-card-print-only { display: table-row; }
+  html.print-range-card #rangeCardTable .range-card-print-only td,
+  html.print-range-card #rangeCardTable .range-card-bullet-row th {
+    text-align: left; white-space: normal; overflow-wrap: anywhere;
+  }
+  html.print-range-card #rangeCardTable .range-card-continued-row,
+  html.print-range-card #rangeCardTable .range-card-section--long:not([data-bullet-index="0"]) {
+    break-before: page;
+  }
 }
