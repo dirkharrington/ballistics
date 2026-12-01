@@ -79,6 +79,19 @@ describe('D1 / D6: data table', () => {
     expect(rows()[2].slice(2)).toEqual(['-14 cm', '±12 cm', '+2.4', '+0.7']);
   });
 
+  test.each([
+    ['only an elevation axis', { elevation: 'verified' }, ['-14 cm', '±12 cm']],
+    ['only a wind axis', { wind: 'verified' }, ['–', '+12 cm']],
+    ['both axes', { elevation: 'corrected', wind: 'verified' }, ['-14 cm', '+12 cm']],
+    ['null', null, ['–', '±12 cm']],
+    ['a string', 'verified', ['–', '±12 cm']],
+    ['unknown values', { elevation: 'bogus', wind: 'bogus' }, ['–', '±12 cm']],
+    ['an array', Object.assign([], TRUSTED), ['–', '±12 cm']],
+  ])('D7: %s as provenance fails closed', (_label, provenance, expected) => {
+    renderTable([makeResult('A', undefined, { provenance })]);
+    expect(rows()[2].slice(2, 4)).toEqual(expected);
+  });
+
   test('D1: imperial wind of unknown direction is shown as size', () => {
     renderTable([makeResult('W', NO_WIND)], 'imperial');
     expect(rows()[2][3]).toBe('±4.7 in');

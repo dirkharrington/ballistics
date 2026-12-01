@@ -4,7 +4,7 @@ import { TrajectoryInputError } from './physics/errors.ts';
 import { simulateAsync, solveBCAsync, energyProfileAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
 import {
   loadCustomBullets, saveCustomBullets, migrateLegacyCustomRounds,
-  MAX_CUSTOM_BULLETS, CUSTOM_BULLETS_KEY,
+  MAX_CUSTOM_BULLETS,
   mergeCatalog, isCustomBulletId,
   renderCustomBulletGroup, syncCustomDeleteGuards, syncCustomRovingTabindex,
   upsertCustomBullet, removeCustomBullet, validateCustomBulletInput,
@@ -15,7 +15,7 @@ import {
   loadAutoComputePref, saveAutoComputePref,
   savePrefs as _savePrefs, loadPrefs, initThemeToggle as _initThemeToggle,
   escapeHtml, computeAdjustments, showToast, _setSimStatus, _setSimulationError,
-  pushRecentCombo, loadRecentCombos, AUTO_COMPUTE_KEY,
+  pushRecentCombo, loadRecentCombos,
 } from './prefs.js';
 import {
   HEX_COLOR_RE, colorFor, _warmChart,
@@ -30,9 +30,9 @@ import {
 import {
   UNIT_SYSTEMS, normalizeUnitSystem, setUnitSystemState,
   unitLabel, toDisplay, loadUnitSystem, saveUnitSystem,
-  writeMetricInputValue, readMetricInputValue, UNITS_STORAGE_KEY,
+  writeMetricInputValue, readMetricInputValue,
 } from './units.js';
-import { loadProfiles, saveProfile, deleteProfile, isValidProfile, PROFILES_STORAGE_KEY } from './profiles.js';
+import { loadProfiles, saveProfile, deleteProfile, isValidProfile } from './profiles.js';
 import { importNoticeLines } from './provenance.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
@@ -51,10 +51,8 @@ const DRAG_PREVIEW_LOAD_ERROR_MSG = "Couldn't load the drag curve preview. Check
 // One-time physics correction notice (ELEV-2, contract §7.1)
 const PHYSICS_NOTICE_KEY   = 'bv_physicsNotice';
 const PHYSICS_NOTICE_VALUE = 'los1';
-/** Any of these in storage means the visitor has used an earlier version. None is written on load before the check. */
-const RETURNING_USER_KEYS = Object.freeze([
-  PHYSICS_NOTICE_KEY, CUSTOM_BULLETS_KEY, PROFILES_STORAGE_KEY, UNITS_STORAGE_KEY, AUTO_COMPUTE_KEY,
-]);
+/** A stored key with one of these prefixes means the visitor has used an earlier version. */
+const APP_STORAGE_PREFIXES = Object.freeze(['bv_', 'ballistics']);
 const PHYSICS_NOTICE_MSG = 'Important: elevation was wrong in earlier versions of this app. Drop and come-ups were measured from the bore instead of your line of sight, so the DOPE card told you to dial about 2 to 4 MOA too much elevation. This version fixes that. Throw away DOPE cards and exported tables made before this update.';
 const PHYSICS_NOTICE_TRUED_MSG = 'These trued bullets were calculated from the wrong values. Re-run MV or BC truing with your own observed drops before you use them:';
 const MAX_NOTICE_BULLETS = 10;
@@ -1239,19 +1237,38 @@ function _acknowledgePhysicsNotice() {
 }
 
 /**
+ * Whether storage holds anything of this app's; null when it cannot be read. Only a
+ * snapshot taken before this page load writes anything tells a returning visitor
+ * from a new one.
+ * @returns {boolean|null}
+ */
+function _readStoredAppState() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (APP_STORAGE_PREFIXES.some(prefix => key.startsWith(prefix))) return true;
+    }
+    return false;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
  * Tell returning users, once, that earlier elevation values were wrong, and list the
  * trued bullets calculated from them. New users get no notice. Silent if storage fails.
+ * @param {boolean|null} hadStoredStateAtLoad  `_readStoredAppState()` from the start of init
+ * @param {AbortSignal}  signal
  */
-function _initPhysicsNotice(signal) {
-  const truedRecords = customRecords.filter(r => /\(trued(?:-BC)?\)/i.test(r.name));
-  let isReturning;
+function _initPhysicsNotice(hadStoredStateAtLoad, signal) {
+  if (hadStoredStateAtLoad === null) return;
   try {
     if (localStorage.getItem(PHYSICS_NOTICE_KEY) === PHYSICS_NOTICE_VALUE) return;
-    isReturning = RETURNING_USER_KEYS.some(key => localStorage.getItem(key) !== null);
   } catch (_) {
     return;
   }
-  if (!isReturning && truedRecords.length === 0) {
+  const truedRecords = customRecords.filter(r => /\(trued(?:-BC)?\)/i.test(r.name));
+  if (!hadStoredStateAtLoad && truedRecords.length === 0) {
     _acknowledgePhysicsNotice();
     return;
   }
@@ -1292,6 +1309,8 @@ function _initPhysicsNotice(signal) {
 }
 
 function init() {
+  // Must stay first: later steps write to storage, which would make every visitor look returning.
+  const _hadStoredStateAtLoad = _readStoredAppState();
   if (_initListenerController) _initListenerController.abort();
   _initListenerController = new AbortController();
   const { signal } = _initListenerController;
@@ -1401,7 +1420,7 @@ function init() {
   }
   _syncBulletIndex(bullets);
 
-  _initPhysicsNotice(signal);
+  _initPhysicsNotice(_hadStoredStateAtLoad, signal);
 
   // Restore bullet selection: URL params take precedence over saved prefs (capped at MAX_SELECTED_BULLETS)
   {

@@ -22,12 +22,41 @@ describe('isElevationTrusted / isWindTrusted', () => {
     expect(isWindTrusted(result('a', 'verified', 'unverified'))).toBe(false);
   });
 
-  test.each([null, {}, 'verified', { elevation: 'yes', wind: 'yes' }])(
-    'anything else (%p) is hidden', provenance => {
-      expect(isElevationTrusted({ provenance })).toBe(false);
-      expect(isWindTrusted({ provenance })).toBe(false);
-    },
-  );
+  // D7: fail closed
+  const axes = { elevation: 'verified', wind: 'corrected' };
+
+  test('D7: a missing axis is hidden', () => {
+    const elevationOnly = { provenance: { elevation: 'verified' } };
+    expect(isElevationTrusted(elevationOnly)).toBe(true);
+    expect(isWindTrusted(elevationOnly)).toBe(false);
+    const windOnly = { provenance: { wind: 'verified' } };
+    expect(isElevationTrusted(windOnly)).toBe(false);
+    expect(isWindTrusted(windOnly)).toBe(true);
+  });
+
+  test('D7: corrected and verified together are both trusted', () => {
+    const both = { provenance: { elevation: 'corrected', wind: 'verified' } };
+    expect(isElevationTrusted(both)).toBe(true);
+    expect(isWindTrusted(both)).toBe(true);
+  });
+
+  test.each([
+    ['null', null],
+    ['an empty object', {}],
+    ['the string "verified"', 'verified'],
+    ['a boolean', true],
+    ['a number', 1],
+    ['unknown values', { elevation: 'bogus', wind: 'bogus' }],
+    ['values in another case', { elevation: 'Verified', wind: 'CORRECTED' }],
+    ['values wrapped in arrays', { elevation: ['verified'], wind: ['verified'] }],
+    ['an empty array', []],
+    ['an array carrying the axes', Object.assign([], axes)],
+    ['a function carrying the axes', Object.assign(() => {}, axes)],
+    ['inherited axes', Object.create(axes)],
+  ])('D7: %s is hidden', (_label, provenance) => {
+    expect(isElevationTrusted({ provenance })).toBe(false);
+    expect(isWindTrusted({ provenance })).toBe(false);
+  });
 });
 
 describe('formatUnverified', () => {

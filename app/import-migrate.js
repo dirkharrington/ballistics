@@ -26,8 +26,8 @@ const MAX_SIGHT_HEIGHT_MM = 150;
 const MAX_LEGACY_ZERO_METERS = 3000;
 /** A point this close to the zero must exist. */
 const MAX_ZERO_NODE_DISTANCE_METERS = 1;
-/** Widest span of the three interpolation points. */
-const MAX_NODE_SPAN_METERS = 200;
+/** Farthest an outer interpolation point may lie from the middle one: any step up to 100 m. */
+const MAX_NODE_GAP_METERS = 101;
 /** Absorbs binary floating-point error in differences of decimal ranges. */
 const RANGE_EPSILON_METERS = 1e-9;
 
@@ -73,8 +73,9 @@ function _zeroNodes(points, zeroM) {
   if (distance(points[nearest]) > MAX_ZERO_NODE_DISTANCE_METERS + RANGE_EPSILON_METERS) return null;
   const middle = Math.min(Math.max(nearest, 1), points.length - 2);
   const nodes = points.slice(middle - 1, middle + 2);
-  const span = nodes[2].rangeMeters - nodes[0].rangeMeters;
-  return span > MAX_NODE_SPAN_METERS + RANGE_EPSILON_METERS ? null : nodes;
+  const [before, centre, after] = nodes.map(p => p.rangeMeters);
+  const tooFar = gap => gap > MAX_NODE_GAP_METERS + RANGE_EPSILON_METERS;
+  return tooFar(centre - before) || tooFar(after - centre) ? null : nodes;
 }
 
 /** Lagrange quadratic through three points, evaluated at `x`. */

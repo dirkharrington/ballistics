@@ -360,15 +360,39 @@ describe('E5: the three points around the zero', () => {
     expect(correct([0, 98.9, 150], 100)).toBeNull();
   });
 
-  test('accepts a span of exactly 200 m', () => {
-    expect(correct([0, 100, 200], 100)).not.toBeNull();
-    // 300.1 − 100.1 is slightly more than 200 in binary floating point
-    expect(correct([0, 100.1, 200.1, 300.1], 200.1)).not.toBeNull();
+  test('accepts neighbours exactly 101 m from the middle point', () => {
+    expect(correct([0, 101, 202], 101)).not.toBeNull();
+    // 201.3 − 100.3 is slightly more than 101 in binary floating point, on either side
+    expect(correct([0, 100.3, 201.3], 100.3)).not.toBeNull();
+    expect(correct([0, 100.3, 201.3, 250], 201.3)).not.toBeNull();
   });
 
-  test('rejects a span over 200 m', () => {
-    expect(correct([0, 100, 200.1], 100)).toBeNull();
-    expect(correct([0, 100.1, 200.2], 100)).toBeNull();
+  test('rejects a lower neighbour more than 101 m away', () => {
+    expect(correct([0, 101.1, 150], 101.1)).toBeNull();
+  });
+
+  test('rejects an upper neighbour more than 101 m away', () => {
+    expect(correct([0, 100, 201.1], 100)).toBeNull();
+  });
+
+  test.each([
+    ['100 m', [0, 100.2, 200.2, 300.1], 100],
+    ['100 m with the largest sampling overshoot', [0, 100.45, 200.9, 301], 100],
+    ['110 yd', [0, 100.6, 201.2, 301.8], 100.58],
+  ])('accepts the samples of a %s step, though the three points span over 200 m', (_label, ranges, zero) => {
+    expect(correct(ranges, zero)).not.toBeNull();
+  });
+
+  test.each([150, 500])('rejects the samples of a %i m step', step => {
+    expect(correct([0, step + 0.2, 2 * step + 0.1, 3 * step], step)).toBeNull();
+  });
+
+  test('a legacy file made with a 100 m step is converted on import', async () => {
+    const result = await importOne({
+      ...legacy(), points: boreShaped([0, 100.2, 200.2, 300.1, 400.1]),
+    });
+    expect(result.provenance.elevation).toBe('corrected');
+    expect(result.points[0].dropCm).toBe(-3.8);
   });
 
   test('takes the lower of two equally near points', () => {

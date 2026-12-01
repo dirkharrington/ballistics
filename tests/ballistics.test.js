@@ -248,7 +248,7 @@ jest.mock('../app/physics/engine-async.ts', () => ({
 const { simulate } = require('../app/physics/engine.ts');
 const { simulateAsync, energyProfileAsync } = require('../app/physics/engine-async.ts');
 const { packEnergySamples } = require('../app/physics/packed-points.ts');
-const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY } = require('../app/prefs.js');
+const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY, savePrefs } = require('../app/prefs.js');
 const { _setCharts } = require('../app/charts.js');
 const { onSortHeaderClick, _getSortState } = require('../app/table.js');
 const { getUnitSystem } = require('../app/units.js');
@@ -1396,10 +1396,17 @@ describe('ELEV-2: one-time physics correction notice', () => {
 
   test.each([
     ['bv_physicsNotice', 'adr011'],
+    ['bv_selectedIds', '[]'],
+    ['bv_recentCombos', '[]'],
+    ['bv_theme', 'light'],
+    ['bv_customRounds', '[]'],
     ['ballistics:custom-bullets:v1', '[]'],
+    ['ballistics.customDragTable', '[]'],
     ['ballistics_profiles', '[]'],
     ['ballistics_units', 'metric'],
     ['ballistics_auto_compute', 'false'],
+    ...Object.values(PREF_KEYS).map(key => [key, '1']),
+    ['bv_someFutureKey', ''],
   ])('N1: a returning user (%s stored) sees the message without a list', (key, value) => {
     localStorage.setItem(key, value);
     mod.init();
@@ -1408,6 +1415,44 @@ describe('ELEV-2: one-time physics correction notice', () => {
     expect(notice().querySelector('ul')).toBeNull();
     expect(document.getElementById('physicsNoticeDismiss').textContent).toBe('Got it');
   });
+
+  test.each(['bv_zero', 'bv_sightHeight', 'ballistics_units'])(
+    'N1a: %s alone, among unrelated keys, shows the notice', key => {
+      localStorage.setItem('aaa', '1');
+      localStorage.setItem('foo', '1');
+      localStorage.setItem(key, '200');
+      localStorage.setItem('zzz', '1');
+      mod.init();
+      expect(notice().hidden).toBe(false);
+    },
+  );
+
+  test('N1b: preferences written during the first visit do not make it a returning one', () => {
+    // A first-visit savePrefs that runs during init, before the notice logic.
+    const realGetItem = Storage.prototype.getItem;
+    let saved = false;
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function getItem(key) {
+      if (!saved && key === 'ballistics_units') {
+        saved = true;
+        savePrefs(new Set(['308-win-168gr']));
+      }
+      return realGetItem.call(this, key);
+    });
+    mod.init();
+    expect(localStorage.getItem('bv_selectedIds')).toBe('["308-win-168gr"]');
+    expect(localStorage.getItem('bv_zero')).toBe('100');
+    expect(notice().hidden).toBe(true);
+    expect(localStorage.getItem('bv_physicsNotice')).toBe('los1');
+  });
+
+  test.each(['foo', 'bvx_zero', 'xbv_zero', 'my-ballistics', 'Ballistics_units'])(
+    'N1c: the unrelated key %s does not make a visitor returning', key => {
+      localStorage.setItem(key, '1');
+      mod.init();
+      expect(notice().hidden).toBe(true);
+      expect(localStorage.getItem('bv_physicsNotice')).toBe('los1');
+    },
+  );
 
   test('N1: "Got it" stores los1, hides the notice, moves focus, and it stays away', () => {
     localStorage.setItem('ballistics_units', 'metric');
@@ -1487,49 +1532,51 @@ describe('ELEV-2: one-time physics correction notice', () => {
     expect(localStorage.getItem('bv_physicsNotice')).toBe('los1');
   });
 
-  test('N3: preferences other than the five listed keys do not make a visitor returning', () => {
-    localStorage.setItem(PREF_KEYS.zero, '200');
-    localStorage.setItem('bv_theme', 'light');
-    mod.init();
-    expect(notice().hidden).toBe(true);
-  });
+  const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
 
-  test('N3: a first visit writes none of the returning-user keys', () => {
-    mod.init();
-    for (const key of ['ballistics:custom-bullets:v1', 'ballistics_profiles', 'ballistics_units', 'ballistics_auto_compute']) {
-      expect(localStorage.getItem(key)).toBeNull();
-    }
-  });
-
-  test.each([
-    'bv_physicsNotice', 'ballistics_profiles',
-  ])('N4: reading %s throws: no notice, no error, nothing stored', blockedKey => {
-    storeBullets('Plain handload');
-    const realGetItem = Storage.prototype.getItem;
-    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function getItem(key) {
-      if (key === blockedKey) throw new DOMException('blocked', 'SecurityError');
-      return realGetItem.call(this, key);
-    });
-    // Without any other returning-user key the check reaches every listed key.
-    if (blockedKey !== 'bv_physicsNotice') localStorage.removeItem('ballistics:custom-bullets:v1');
+  /** init must neither throw, show the notice nor store its key. */
+  function expectSilentInit() {
     const setItem = jest.spyOn(Storage.prototype, 'setItem');
     expect(() => mod.init()).not.toThrow();
     expect(notice().hidden).toBe(true);
     expect(setItem.mock.calls.map(([key]) => key)).not.toContain('bv_physicsNotice');
+  }
+
+  test('N4: reading the notice key throws: no notice, no error, nothing stored', () => {
+    storeBullets('175gr SMK (trued)');
+    const realGetItem = Storage.prototype.getItem;
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function getItem(key) {
+      if (key === 'bv_physicsNotice') blocked();
+      return realGetItem.call(this, key);
+    });
+    expectSilentInit();
+  });
+
+  test('N4: listing a key throws: no notice, even with trued bullets', () => {
+    storeBullets('175gr SMK (trued)');
+    jest.spyOn(Storage.prototype, 'key').mockImplementation(blocked);
+    expectSilentInit();
+  });
+
+  test('N4: reading the key count throws: no notice, even with trued bullets', () => {
+    storeBullets('175gr SMK (trued)');
+    jest.spyOn(Storage.prototype, 'length', 'get').mockImplementation(blocked);
+    expectSilentInit();
   });
 
   test('N4: a failing write does not throw, for a new user or on dismiss', () => {
-    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    const failWrites = () => jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new DOMException('full', 'QuotaExceededError');
     });
+    failWrites();
     expect(() => mod.init()).not.toThrow();
     expect(notice().hidden).toBe(true);
 
+    jest.restoreAllMocks();
     buildDOM();
     mod._resetState();
-    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(
-      key => (key === 'ballistics_units' ? 'metric' : null),
-    );
+    localStorage.setItem('ballistics_units', 'metric');
+    failWrites();
     mod.init();
     expect(notice().hidden).toBe(false);
     document.getElementById('physicsNoticeDismiss').click();

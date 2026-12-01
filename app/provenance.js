@@ -1,15 +1,18 @@
 // ── Display rules for imported results (ELEV-2) ──────────────────────────────
-// contracts/elevation-line-of-sight.md §6.6, §6.7. A result without `provenance`
-// was computed in this session and is trusted. An imported result is shown only
-// where its provenance says the axis is verified or corrected.
+// contracts/elevation-line-of-sight.md §6.6, §6.7. This is the only implementation
+// of the trust rule, and it fails closed: a result without `provenance` was computed
+// in this session and is trusted; otherwise an axis is shown only when a provenance
+// object itself says exactly that it is verified or corrected.
 
 const UNVERIFIED_DASH = '–';
 const NAMES_SHOWN = 3;
+const TRUSTED_VALUES = new Set(['verified', 'corrected']);
 
 function _isTrusted(result, axis) {
   const { provenance } = result;
   if (provenance === undefined) return true;
-  return provenance?.[axis] === 'verified' || provenance?.[axis] === 'corrected';
+  if (typeof provenance !== 'object' || provenance === null || Array.isArray(provenance)) return false;
+  return Object.hasOwn(provenance, axis) && TRUSTED_VALUES.has(provenance[axis]);
 }
 
 /** True when drop and elevation values of `result` may be shown. */
