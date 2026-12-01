@@ -1,10 +1,10 @@
 # Contract: TypeScript Physics Engine (SPA-1)
 
-Version: 1.1.0 — 2026-11-23 (§11.3 item 1 baseline superseded by ADR 011; 1.0.0 was 2026-11-15)
+Version: 1.2.0 — 2026-11-30 (1.2.0: §4.2 and §4.5 wind sign corrected to match the wind-direction fix, PR #247; `dropCm`, `maxOrdinateCm` and the shooting-angle rows marked superseded by `elevation-line-of-sight.md` (ELEV-1) when it merges. 1.1.0 was 2026-11-23: §11.3 item 1 baseline superseded by ADR 011. 1.0.0 was 2026-11-15)
 Status: **Proposed** (pending user review)
 ADR: [`../docs/adr/008-typescript-sole-physics-engine.md`](../docs/adr/008-typescript-sole-physics-engine.md)
 Supersedes on merge: `wasm-integration.md` (removed) §3–§8 and §10 (engine client, fallback chain, async facade, overlay, WASM Jest strategy). Retires its mitigations M2, M3, M4, M6 (WASM part), M7, and M8 (§12.3).
-Related: `engine-parity.md` (removed) §7 (field formulas; `dropCm` is bore-line-relative), `wa12-custom-drag.md` (removed), `wa13-coriolis.md` (removed)
+Related: `engine-parity.md` (removed) §7 (field formulas; `dropCm` is bore-line-relative until `elevation-line-of-sight.md` merges), `wa12-custom-drag.md` (removed), `wa13-coriolis.md` (removed)
 Owners: frontend builder (§2–§9, §11, §13.1), backend builder (§10.1, §13.2), devsecops (§10.2, §12 review, §13.3)
 
 Builders implement this contract exactly. To change it, propose the change to the architect. Don't edit this file.
@@ -176,9 +176,9 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
 
 | Field | When `null`/`undefined` | Notes |
 |---|---|---|
-| `windDirectionDeg` | `90` | `windMph = windSpeedKph × 0.621371 × sin(dir × π/180)` (signed crosswind) |
+| `windDirectionDeg` | `90` | `windMph = −windSpeedKph × 0.621371 × sin(dir × π/180)` (signed crosswind, positive = toward the shooter's right). `dir` is where the wind comes **from**, so 90° (from the right) gives a negative crosswind. **Amended 1.2.0** (PR #247); the sign was `+` before. |
 | `sightHeightMm` | `38.1` | `0` is a valid explicit value and is **not** replaced (the existing `??` behaviour). The old inline comment "or ≤ 0" is wrong. Delete it and don't implement it. |
-| `shootingAngleDegrees` | `0` | `cosAngle = cos(angle × π/180)` scales both the zero distance and the reported drop (rifleman's rule) |
+| `shootingAngleDegrees` | `0` | `cosAngle = cos(angle × π/180)` scales both the zero distance and the reported drop (rifleman's rule). **Superseded by `elevation-line-of-sight.md` §2 (ELEV-1) on merge:** the zero is on level ground and the shot is integrated in the line-of-sight frame. |
 | `dragModel` | `'G1'` | `(dragModel ?? 'G1') === 'G7' ? G7_TABLE : G1_TABLE`. Any other string, including `''` from a select with no matching option, selects G1. **Not validated.** |
 
 ### 4.3 Validation and `TrajectoryInputError`
@@ -230,12 +230,12 @@ Don't reorder, merge, or "simplify" arithmetic. Floating-point results must stay
 | Field | Definition (internal units: ft, s, in, lb) | Rounding |
 |---|---|---|
 | `rangeMeters` | `x/3` yd × 0.9144 | `Math.round(v*10)/10` |
-| `dropCm` | `(y − x·tan θ₀) × 12 × cosAngle` in → cm. **Bore-line-relative** (`engine-parity.md` §7). Negative = below. | `Math.round(v*10)/10` |
+| `dropCm` | `(y − x·tan θ₀) × 12 × cosAngle` in → cm. **Bore-line-relative** (`engine-parity.md` §7). Negative = below. **Superseded by `elevation-line-of-sight.md` §2.3 (ELEV-1) on merge:** path relative to the line of sight. | `Math.round(v*10)/10` |
 | `velocityMps` | `hypot(vx, vy) / 3.28084` | `Math.round(v*10)/10` |
 | `energyJoules` | `0.5 × (w_lb / 32.174) × v²` ft·lbf × 1.35582 | `Math.round(v*10)/10` |
-| `windDriftCm` | `windFps × (t − x / (mvFps·cos θ₀)) × 12` in → cm (Pejsa lag time). Positive for `windDirectionDeg` in (0, 180). | `Math.round(v*10)/10` |
+| `windDriftCm` | `windFps × (t − x / (mvFps·cos θ₀)) × 12` in → cm (Pejsa lag time). Positive = right. **Negative** for `windDirectionDeg` in (0, 180) (wind from the right pushes the bullet left), positive in (180, 360). **Amended 1.2.0** (PR #247); this row said "positive for (0, 180)" before. The engine adds `+ 0` to normalise `-0`. | `Math.round(v*10)/10 + 0` |
 | `timeOfFlightSec` | `t` | `Math.round(t*10000)/10000` |
-| `maxOrdinateCm` | max of `y×12` (bore-height, in) **sampled at output points**, → cm. `0` if never positive. | `Math.round(v*10)/10` |
+| `maxOrdinateCm` | max of `y×12` (bore-height, in) **sampled at output points**, → cm. `0` if never positive. **Superseded by `elevation-line-of-sight.md` §2.3 (ELEV-1) on merge:** line-of-sight peak, every integration step. | `Math.round(v*10)/10` |
 | `maxOrdinateRangeMeters` | range of that sample | `Math.round(v*10)/10` |
 | `supersonicLimitMeters` | range at the first integration step with `v < 1125` fps. If never reached, `maxRangeMeters` (via yd round-trip). | `Math.round(v*10)/10` |
 

@@ -1,6 +1,7 @@
 # Contract: Drag curve (Cd vs Mach) preview for custom bullets (S25-13)
 
-**Version:** 1.0.0 · **Date:** 2026-11-30 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking.
+**Version:** 1.0.1 · **Date:** 2026-11-30 · **Status:** Implemented (PR #248). Q1 and Q2 are non-blocking.
+**1.0.1 (documentation only, matches the merged code):** §1 reason 2 corrected (the reference tables are in the preloaded `physics` chunk, not a lazy one). §3.4 lists the three `.cb-drag-ref` rules the implementation added for the radio controls.
 **Owner:** architect · **Builder:** ux-frontend (there is no backend; the SPA is pure-browser)
 **Wire impact:** none. The preview runs locally on the main thread from already-parsed data. No simulation runs, and nothing new is stored or sent.
 
@@ -47,7 +48,7 @@
 
 **Why**
 1. **Right data, no conversion.** The preview needs Mach-keyed `{ mach, cd }`, which is exactly what the virtual module exports. The engine's compiled tables are fps-keyed and temperature-dependent, so an `engine.ts` accessor would either return the raw `REFERENCE_CD` (a re-export with extra steps) or have to divide fps back by a sound speed.
-2. **Bundle weight.** `engine.ts` is the whole RK4 engine and sits in the `physics` code-split group (`vite.config.mjs`: `/app[\\/]physics[\\/]/`). Importing it on the main thread for a chart would pull the engine chunk into the custom bullet form path. The virtual module is about 7 KB of JSON. It lands in whichever lazy chunk imports it, or in a small shared chunk, and never in the critical path.
+2. **Bundle weight (corrected in 1.0.1).** The original text said the ~7 KB virtual module "lands in whichever lazy chunk imports it … and never in the critical path". That is wrong. `virtual:physics-tables` is bundled into the `physics` code-split group chunk (`vite.config.mjs`: `/app[\\/]physics[\\/]/`) together with the engine modules, and the main entry preloads that chunk (review finding). So the tables are already downloaded on first load, and `drag-tables.js` adds no download for them. This reason therefore no longer favours the decision on size. The decision stands on reasons 1, 3, 4 and 5, and because `drag-tables.js` keeps the engine module out of UI code.
 3. **One source of truth is kept.** The engine and the preview read the same virtual module, generated from the same YAML. Test DT7 (§8.1) locks parity with the engine's `referenceDragTable` output.
 4. **Engine API hygiene.** `engine.ts` exports are either the public `simulate`/`solveBC` or explicitly `@internal`. A UI-only accessor there would widen the engine's surface and fall under the strict TypeScript check (`tsconfig.json` includes only `app/physics/**/*.ts`) for no benefit.
 5. **Immutability.** The virtual-module arrays are plain, mutable JS objects shared with the engine in the main build (the MV/BC truing tools import `engine.ts` on the main thread). Handing out **frozen copies** means a preview bug can never corrupt engine drag data.
@@ -198,11 +199,17 @@ The line chart clips the reference curve at `x.max`. That is intended: the axis 
 .cb-drag-preview-title { font-size: var(--font-xs); letter-spacing: 1px; text-transform: uppercase; color: var(--text-dim); }
 .cb-drag-ref { display: flex; gap: 10px; align-items: center; border: none; margin: 4px 0; padding: 0; font-size: var(--font-xs); }
 .cb-drag-ref legend { float: left; margin-right: 6px; padding: 0; color: var(--text-dim); }
+/* Undo the full-width, outline-less .param-group input styles for the radios. */
+.cb-drag-ref label { display: inline-flex; align-items: center; gap: 4px; min-height: 24px; }
+.cb-drag-ref input { width: auto; padding: 0; }
+.cb-drag-ref input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cb-drag-preview-wrap { position: relative; height: 160px; }
 .cb-drag-preview-warnings { margin: 4px 0 0; padding-left: 16px; color: var(--error-text); font-size: var(--font-xs); }
 ```
 
 Use existing custom properties only. No print rule is needed, because the sidebar is already hidden in print.
+
+**Why the three `.cb-drag-ref` label/input rules (added to this contract in 1.0.1; already in `app/ballistics.css`).** The radios sit inside the form's `.param-group`, whose input rules make every input full-width and remove the outline. Without these rules the radios stretch across the row and lose their focus ring. `min-height: 24px` keeps each label a 24 px target (WCAG 2.5.8), and `:focus-visible` restores a visible keyboard focus indicator (WCAG 2.4.7).
 
 ---
 
