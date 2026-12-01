@@ -3275,6 +3275,14 @@ Wind direction is where the wind comes from, but wind from the right produced ri
 
 ---
 
+### ~~ELEV-2 · Line-of-sight elevation: versioned result files and interface · FE · Size M [Must Have, safety]~~ ✅ Done (PR #252)
+
+UI and file half of the line-of-sight fix (contract `contracts/elevation-line-of-sight.md` §6–§10, ADR 012); ships together with ELEV-1 (engine). JSON exports carry `exportVersion: 2`; older files are corrected only under the contract's rules and are otherwise hidden; a one-time notice tells returning users to discard old DOPE cards; truing and the BC back-calculator require a range beyond the zero; the muzzle row shows no angles.
+
+**Follow-up:** set `lastReq` only after a successful run (§10.3).
+
+---
+
 ### ~~ELEV-1 · Drop measured from the line of sight (engine) · Physics · Size M [Must Have, safety]~~ ✅ Done (PR #253)
 
 The engine reported bore-line drop as line-of-sight drop, so elevation corrections made shots land about 2–4 MOA high. `dropCm` and the maximum ordinate are now measured from the line of sight, the rifle is zeroed on level ground with inclined shots integrated in the line-of-sight frame, `solveBC` uses the same frame (range beyond 100 m), and position is integrated by full RK4. Contract: `contracts/elevation-line-of-sight.md`. Ships to `main` together with the ELEV-2 files and UI work.

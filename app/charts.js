@@ -2,6 +2,7 @@ import BULLET_CATALOG from 'virtual:bullet-catalog';
 import { escapeHtml, formatNumber, computeAdjustments, _setSimulationError } from './prefs.js';
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { TRANSONIC_MACH, SUBSONIC_MACH, resultSpeedOfSound, machRangeText } from './mach.js';
+import { isElevationTrusted, isWindTrusted, formatUnverified } from './provenance.js';
 
 // ── Constants & colour helpers ────────────────────────────────────────────────
 
@@ -332,10 +333,12 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
       const velVal    = toDisplay('velocity', p.velocityMps, sys);
       const energyVal = toDisplay('energy', p.energyJoules, sys);
       const windVal   = toDisplay('drift', p.windDriftCm, sys);
-      entry.dropCell.textContent   = `${sign(dropVal)}${dropVal} ${dUnit}`;
+      entry.dropCell.textContent   = isElevationTrusted(results[i]) ? `${sign(dropVal)}${dropVal} ${dUnit}` : '–';
       entry.velCell.textContent    = `${velVal} ${vUnit}`;
       entry.energyCell.textContent = `${energyVal} ${eUnit}`;
-      entry.windCell.textContent   = `${sign(windVal)}${windVal} ${drUnit}`;
+      entry.windCell.textContent   = isWindTrusted(results[i])
+        ? `${sign(windVal)}${windVal} ${drUnit}`
+        : `${formatUnverified(windVal)} ${drUnit}`;
 
       if (p.spinDriftCm > 0) {
         const spinVal = toDisplay('drift', p.spinDriftCm, sys);
@@ -539,6 +542,9 @@ export function _detectUpdateMode(prevResults, newResults, prevSys, newSys) {
     // Identity and color
     if (prevR.bullet.name     !== newR.bullet.name)     return 'full';
     if (prevR.bullet.hexColor !== newR.bullet.hexColor) return 'full';
+    // Provenance decides which datasets exist
+    if (prevR.provenance?.elevation !== newR.provenance?.elevation) return 'full';
+    if (prevR.provenance?.wind      !== newR.provenance?.wind)      return 'full';
     // Result-level fields that drive annotations and stat cards
     if (prevR.supersonicLimitMeters  !== newR.supersonicLimitMeters)  return 'full';
     if (prevR.maxOrdinateCm          !== newR.maxOrdinateCm)          return 'full';
@@ -590,6 +596,9 @@ function _statCardsHtml(results, unitSystem) {
         const supDisp = toDisplay('range', Number(r.supersonicLimitMeters), sys);
         const maxOrdDisp = toDisplay('drop', Number(r.maxOrdinateCm), sys);
         const maxOrdRangeDisp = toDisplay('range', Number(r.maxOrdinateRangeMeters), sys);
+        const maxOrdLine = isElevationTrusted(r)
+          ? `<span style="color:var(--text)">${maxOrdDisp}</span> ${dUnit} max ordinate @ ${maxOrdRangeDisp} ${rUnit}`
+          : '<span style="color:var(--text)">–</span> max ordinate';
         return `
         <div class="stat-card" style="--bullet-color:${color}">
           <div class="stat-label" style="color:${color}">${escapeHtml(r.bullet.name)}</div>
@@ -599,7 +608,7 @@ function _statCardsHtml(results, unitSystem) {
             <span style="color:var(--text)">⚡ ${formatNumber(meDisp)}</span> ${eUnit} muzzle energy<br>
             ${effMvLine}
             <span style="color:var(--text)">${supDisp}</span> ${rUnit} supersonic${daLine}<br>
-            <span style="color:var(--text)">${maxOrdDisp}</span> ${dUnit} max ordinate @ ${maxOrdRangeDisp} ${rUnit}<br>
+            ${maxOrdLine}<br>
             <span style="color:var(--text)">${machRangeText(r, TRANSONIC_MACH, sys)}</span> transonic (Mach ${TRANSONIC_MACH}, ambient)<br>
             <span style="color:var(--text)">${machRangeText(r, SUBSONIC_MACH, sys)}</span> subsonic (Mach ${SUBSONIC_MACH.toFixed(1)}, ambient)
           </div>
@@ -694,9 +703,14 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
   };
 }
 
+/** Series that are withheld from a chart when the result's provenance does not vouch for them. */
+const SERIES_TRUST = Object.freeze({ dropCm: isElevationTrusted, windDriftCm: isWindTrusted });
+
 function _buildTrajectoryDatasets(def, results, unitSystem) {
   const sys = normalizeUnitSystem(unitSystem);
-  const datasets = results.map(r => ({
+  const isShown = SERIES_TRUST[def.key];
+  const shown = isShown ? results.filter(r => isShown(r)) : results;
+  const datasets = shown.map(r => ({
     label:            r.bullet.name,
     bulletId:         r.bullet.id,
     data:             r.points.map(p => ({
@@ -760,7 +774,7 @@ function _buildAdjustmentDatasets(results, unitSystem) {
   const sys          = normalizeUnitSystem(unitSystem);
   const moaDatasets  = [];
   const mradDatasets = [];
-  results.forEach(r => {
+  results.filter(r => isElevationTrusted(r)).forEach(r => {
     const color   = colorFor(r.bullet);
     const tension = _lineTension(r.points);
     const len     = r.points.length;
@@ -768,7 +782,8 @@ function _buildAdjustmentDatasets(results, unitSystem) {
     const mradData = new Array(len);
     for (let i = 0; i < len; i++) {
       const p = r.points[i];
-      const a = computeAdjustments(p.dropCm, p.rangeMeters);
+      // No angle exists at the muzzle: leave a gap
+      const a = p.rangeMeters === 0 ? { moa: null, mrad: null } : computeAdjustments(p.dropCm, p.rangeMeters);
       const x = toDisplay('range', p.rangeMeters, sys);
       moaData[i]  = { x, y: a.moa };
       mradData[i] = { x, y: a.mrad };
@@ -891,13 +906,14 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
     ? [{ type: 'horizontal', value: toDisplay('velocity', TRANSONIC_MACH * resultSpeedOfSound(first), sys), label: `Mach ${TRANSONIC_MACH}`, color: SONIC_COLOR }]
     : [];
   const compareSonicAnns = _compareSonicAnns(results, sys, sonicAnn);
-  const dropAnns = first
+  const ordinate = results.find(r => isElevationTrusted(r));
+  const ordinateAnns = ordinate
     ? [
-        ...compareSonicAnns,
-        { type: 'horizontal', value: toDisplay('drop', first.maxOrdinateCm, sys),          label: 'MAX ORD', color: ORD_COLOR },
-        { type: 'vertical',   value: toDisplay('range', first.maxOrdinateRangeMeters, sys), label: 'PEAK',    color: ORD_COLOR },
+        { type: 'horizontal', value: toDisplay('drop', ordinate.maxOrdinateCm, sys),          label: 'MAX ORD', color: ORD_COLOR },
+        { type: 'vertical',   value: toDisplay('range', ordinate.maxOrdinateRangeMeters, sys), label: 'PEAK',    color: ORD_COLOR },
       ]
     : [];
+  const dropAnns = [...compareSonicAnns, ...ordinateAnns];
 
   const zeroDisp = toDisplay('range', req.zeroRangeMeters, sys);
   const chartDefs = [

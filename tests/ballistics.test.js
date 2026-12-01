@@ -112,7 +112,8 @@ function buildDOM() {
       <span>Auto-compute on change</span>
     </label>
     <div id="simulationError" class="simulation-error" hidden aria-live="assertive" role="alert"></div>
-    <div class="notice" id="physicsNotice" hidden></div>
+    <div class="notice" role="status" id="physicsNotice" hidden></div>
+    <div class="notice" role="status" id="importNotice" hidden></div>
     <div id="chartsPanel" class="charts-panel active"></div>
     <div id="dataPanel"   class="data-panel"></div>
     <div id="emptyState"  style="display:block"></div>
@@ -247,7 +248,7 @@ jest.mock('../app/physics/engine-async.ts', () => ({
 const { simulate } = require('../app/physics/engine.ts');
 const { simulateAsync, energyProfileAsync } = require('../app/physics/engine-async.ts');
 const { packEnergySamples } = require('../app/physics/packed-points.ts');
-const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY } = require('../app/prefs.js');
+const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY, savePrefs } = require('../app/prefs.js');
 const { _setCharts } = require('../app/charts.js');
 const { onSortHeaderClick, _getSortState } = require('../app/table.js');
 const { getUnitSystem } = require('../app/units.js');
@@ -1378,122 +1379,208 @@ describe('init', () => {
 
 
 // ─────────────────────────────────────────────────────────────────────────────
-// ADR-011: F5 physics notice
+// ELEV-2: one-time physics correction notice (contract §7.1)
 // ─────────────────────────────────────────────────────────────────────────────
-describe('ADR-011: F5 physics re-truing notice', () => {
-  test('shows #physicsNotice with <ul>/<li> names when trued records present', () => {
-    const r = makeCustomRecord({ name: '175gr SMK (trued)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+describe('ELEV-2: one-time physics correction notice', () => {
+  const MAIN_MSG = 'Important: elevation was wrong in earlier versions of this app. Drop and come-ups were measured from the bore instead of your line of sight, so the DOPE card told you to dial about 2 to 4 MOA too much elevation. This version fixes that. Throw away DOPE cards and exported tables made before this update.';
+  const TRUED_MSG = 'These trued bullets were calculated from the wrong values. Re-run MV or BC truing with your own observed drops before you use them:';
+
+  const notice = () => document.getElementById('physicsNotice');
+  const paragraphs = () => [...notice().querySelectorAll('p')].map(p => p.textContent);
+  const listed = () => [...notice().querySelectorAll('li')].map(li => li.textContent);
+  const storeBullets = (...names) => localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify(
+    names.map((name, i) => makeCustomRecord({ id: `usr-${String(i).padStart(16, '0')}`, name })),
+  ));
+
+  afterEach(() => jest.restoreAllMocks());
+
+  test.each([
+    ['bv_physicsNotice', 'adr011'],
+    ['bv_selectedIds', '[]'],
+    ['bv_recentCombos', '[]'],
+    ['bv_theme', 'light'],
+    ['bv_customRounds', '[]'],
+    ['ballistics:custom-bullets:v1', '[]'],
+    ['ballistics.customDragTable', '[]'],
+    ['ballistics_profiles', '[]'],
+    ['ballistics_units', 'metric'],
+    ['ballistics_auto_compute', 'false'],
+    ...Object.values(PREF_KEYS).map(key => [key, '1']),
+    ['bv_someFutureKey', ''],
+  ])('N1: a returning user (%s stored) sees the message without a list', (key, value) => {
+    localStorage.setItem(key, value);
     mod.init();
-    const noticeEl = document.getElementById('physicsNotice');
-    expect(noticeEl.hidden).toBe(false);
-    expect(noticeEl.querySelector('li').textContent).toBe('175gr SMK (trued)');
-    expect(document.getElementById('physicsNoticeDismiss')).not.toBeNull();
+    expect(notice().hidden).toBe(false);
+    expect(paragraphs()).toEqual([MAIN_MSG]);
+    expect(notice().querySelector('ul')).toBeNull();
+    expect(document.getElementById('physicsNoticeDismiss').textContent).toBe('Got it');
   });
 
-  test('dismiss button hides notice, sets localStorage key, and moves focus', () => {
-    const r = makeCustomRecord({ name: 'My Load (trued-BC)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+  test.each(['bv_zero', 'bv_sightHeight', 'ballistics_units'])(
+    'N1a: %s alone, among unrelated keys, shows the notice', key => {
+      localStorage.setItem('aaa', '1');
+      localStorage.setItem('foo', '1');
+      localStorage.setItem(key, '200');
+      localStorage.setItem('zzz', '1');
+      mod.init();
+      expect(notice().hidden).toBe(false);
+    },
+  );
+
+  test('N1b: preferences written during the first visit do not make it a returning one', () => {
+    // A first-visit savePrefs that runs during init, before the notice logic.
+    const realGetItem = Storage.prototype.getItem;
+    let saved = false;
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function getItem(key) {
+      if (!saved && key === 'ballistics_units') {
+        saved = true;
+        savePrefs(new Set(['308-win-168gr']));
+      }
+      return realGetItem.call(this, key);
+    });
+    mod.init();
+    expect(localStorage.getItem('bv_selectedIds')).toBe('["308-win-168gr"]');
+    expect(localStorage.getItem('bv_zero')).toBe('100');
+    expect(notice().hidden).toBe(true);
+    expect(localStorage.getItem('bv_physicsNotice')).toBe('los1');
+  });
+
+  test.each(['foo', 'bvx_zero', 'xbv_zero', 'my-ballistics', 'Ballistics_units'])(
+    'N1c: the unrelated key %s does not make a visitor returning', key => {
+      localStorage.setItem(key, '1');
+      mod.init();
+      expect(notice().hidden).toBe(true);
+      expect(localStorage.getItem('bv_physicsNotice')).toBe('los1');
+    },
+  );
+
+  test('N1: "Got it" stores los1, hides the notice, moves focus, and it stays away', () => {
+    localStorage.setItem('ballistics_units', 'metric');
     mod.init();
     document.getElementById('physicsNoticeDismiss').click();
-    expect(document.getElementById('physicsNotice').hidden).toBe(true);
-    expect(localStorage.getItem('bv_physicsNotice')).toBe('adr011');
-    // focus moves to #addCustomBulletBtn
+    expect(notice().hidden).toBe(true);
+    expect(localStorage.getItem('bv_physicsNotice')).toBe('los1');
     expect(document.activeElement).toBe(document.getElementById('addCustomBulletBtn'));
+
+    buildDOM();
+    mod._resetState();
+    mod.init();
+    expect(notice().hidden).toBe(true);
+  });
+
+  test('N1: the notice stays until dismissed', () => {
+    localStorage.setItem('ballistics_units', 'metric');
+    mod.init();
+    expect(localStorage.getItem('bv_physicsNotice')).toBeNull();
+    buildDOM();
+    mod._resetState();
+    mod.init();
+    expect(notice().hidden).toBe(false);
   });
 
   test('dismiss moves focus to document.body when #addCustomBulletBtn is absent', () => {
-    const r = makeCustomRecord({ name: 'My Load (trued)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+    localStorage.setItem('ballistics_units', 'metric');
     const btn = document.getElementById('addCustomBulletBtn');
     btn.remove();
     mod.init();
     document.getElementById('physicsNoticeDismiss').click();
-    expect(document.getElementById('physicsNotice').hidden).toBe(true);
+    expect(notice().hidden).toBe(true);
     document.body.appendChild(btn);
   });
 
-  test('skips notice when bv_physicsNotice is already adr011', () => {
+  test('N2: a user who dismissed the old adr011 notice sees the message and the trued list', () => {
     localStorage.setItem('bv_physicsNotice', 'adr011');
-    const r = makeCustomRecord({ name: '175gr SMK (trued)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+    storeBullets('First (trued)', 'Second (trued-BC)', 'Sierra 175 (Trued)', 'my bullet (trued) v2', 'Plain handload');
     mod.init();
-    expect(document.getElementById('physicsNotice').hidden).toBe(true);
+    expect(notice().hidden).toBe(false);
+    expect(paragraphs()).toEqual([MAIN_MSG, TRUED_MSG]);
+    expect(listed()).toEqual(['First (trued)', 'Second (trued-BC)', 'Sierra 175 (Trued)', 'my bullet (trued) v2']);
   });
 
-  test('no trued records → sets key so future trued bullets never show notice', () => {
-    const r = makeCustomRecord({ name: '175gr SMK handload' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+  test('N2: lists ten trued bullets, then "…and N more"', () => {
+    storeBullets(...Array.from({ length: 12 }, (_, i) => `Bullet ${i} (trued)`));
     mod.init();
-    expect(document.getElementById('physicsNotice').hidden).toBe(true);
-    expect(localStorage.getItem('bv_physicsNotice')).toBe('adr011');
+    expect(listed()).toHaveLength(11);
+    expect(listed()[9]).toBe('Bullet 9 (trued)');
+    expect(listed()[10]).toBe('…and 2 more');
   });
 
-  test('shows contract notice text for one trued bullet', () => {
-    const r = makeCustomRecord({ name: 'Single (trued)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+  test('N2: exactly ten trued bullets have no overflow line', () => {
+    storeBullets(...Array.from({ length: 10 }, (_, i) => `Bullet ${i} (trued)`));
     mod.init();
-    expect(document.getElementById('physicsNotice').textContent).toContain('Drag physics were corrected');
+    expect(listed()).toHaveLength(10);
   });
 
-  test('shows contract notice text for two trued bullets', () => {
-    const r1 = makeCustomRecord({ id: 'usr-aaaaaaaaaaaaaaaa', name: 'First (trued)' });
-    const r2 = makeCustomRecord({ id: 'usr-bbbbbbbbbbbbbbbb', name: 'Second (trued-BC)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r1, r2]));
+  test('N2: a bullet name with markup renders as text', () => {
+    storeBullets('<img onerror=alert(1)> (trued)');
     mod.init();
-    expect(document.getElementById('physicsNotice').textContent).toContain('Drag physics were corrected');
-    const items = document.getElementById('physicsNotice').querySelectorAll('li');
-    expect(items).toHaveLength(2);
+    expect(notice().querySelector('img')).toBeNull();
+    expect(listed()).toEqual(['<img onerror=alert(1)> (trued)']);
   });
 
-  test('matches (Trued) with capital T (case-insensitive regex)', () => {
-    const r = makeCustomRecord({ name: 'Sierra 175 (Trued)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+  test('stays hidden once los1 is stored, even with trued bullets', () => {
+    localStorage.setItem('bv_physicsNotice', 'los1');
+    storeBullets('175gr SMK (trued)');
     mod.init();
-    expect(document.getElementById('physicsNotice').hidden).toBe(false);
-    expect(document.getElementById('physicsNotice').querySelector('li').textContent).toBe('Sierra 175 (Trued)');
+    expect(notice().hidden).toBe(true);
+    expect(notice().textContent).toBe('');
   });
 
-  test('matches (trued) mid-name with trailing text', () => {
-    const r = makeCustomRecord({ name: 'my bullet (trued) v2' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
+  test('N3: a new user sees no notice and los1 is stored', () => {
     mod.init();
-    expect(document.getElementById('physicsNotice').hidden).toBe(false);
-    expect(document.getElementById('physicsNotice').querySelector('li').textContent).toBe('my bullet (trued) v2');
+    expect(notice().hidden).toBe(true);
+    expect(localStorage.getItem('bv_physicsNotice')).toBe('los1');
   });
 
-  test('shows "…and N more" <li> when more than 10 trued bullets', () => {
-    const recs = Array.from({ length: 12 }, (_, i) => makeCustomRecord({
-      id: `usr-${String(i).padStart(16, '0')}`,
-      name: `Bullet ${i} (trued)`,
-    }));
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify(recs));
-    mod.init();
-    const items = [...document.getElementById('physicsNotice').querySelectorAll('li')];
-    expect(items).toHaveLength(11); // 10 shown + 1 "…and 2 more"
-    expect(items[10].textContent).toContain('2 more');
-  });
+  const blocked = () => { throw new DOMException('blocked', 'SecurityError'); };
 
-  test('bullet name with XSS payload renders as text, not HTML', () => {
-    const r = makeCustomRecord({ name: '<img onerror=alert(1)> (trued)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
-    mod.init();
-    expect(document.getElementById('physicsNotice').querySelector('img')).toBeNull();
-    const li = document.getElementById('physicsNotice').querySelector('li');
-    expect(li.textContent).toContain('<img');
-  });
-
-  test('localStorage.getItem throws → no notice shown, no error thrown', () => {
-    const r = makeCustomRecord({ name: '175gr SMK (trued)' });
-    localStorage.setItem(CUSTOM_BULLETS_KEY, JSON.stringify([r]));
-    const realGetItem = Storage.prototype.getItem.bind(localStorage);
-    jest.spyOn(Storage.prototype, 'getItem').mockImplementation((key) => {
-      if (key === 'bv_physicsNotice') throw new DOMException('blocked', 'SecurityError');
-      return realGetItem(key);
-    });
+  /** init must neither throw, show the notice nor store its key. */
+  function expectSilentInit() {
+    const setItem = jest.spyOn(Storage.prototype, 'setItem');
     expect(() => mod.init()).not.toThrow();
-    expect(document.getElementById('physicsNotice').hidden).toBe(true);
+    expect(notice().hidden).toBe(true);
+    expect(setItem.mock.calls.map(([key]) => key)).not.toContain('bv_physicsNotice');
+  }
+
+  test('N4: reading the notice key throws: no notice, no error, nothing stored', () => {
+    storeBullets('175gr SMK (trued)');
+    const realGetItem = Storage.prototype.getItem;
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(function getItem(key) {
+      if (key === 'bv_physicsNotice') blocked();
+      return realGetItem.call(this, key);
+    });
+    expectSilentInit();
+  });
+
+  test('N4: listing a key throws: no notice, even with trued bullets', () => {
+    storeBullets('175gr SMK (trued)');
+    jest.spyOn(Storage.prototype, 'key').mockImplementation(blocked);
+    expectSilentInit();
+  });
+
+  test('N4: reading the key count throws: no notice, even with trued bullets', () => {
+    storeBullets('175gr SMK (trued)');
+    jest.spyOn(Storage.prototype, 'length', 'get').mockImplementation(blocked);
+    expectSilentInit();
+  });
+
+  test('N4: a failing write does not throw, for a new user or on dismiss', () => {
+    const failWrites = () => jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    failWrites();
+    expect(() => mod.init()).not.toThrow();
+    expect(notice().hidden).toBe(true);
+
     jest.restoreAllMocks();
+    buildDOM();
+    mod._resetState();
+    localStorage.setItem('ballistics_units', 'metric');
+    failWrites();
+    mod.init();
+    expect(notice().hidden).toBe(false);
+    document.getElementById('physicsNoticeDismiss').click();
+    expect(notice().hidden).toBe(true);
   });
 });
 
@@ -2074,6 +2161,151 @@ describe('importResultsFromFile', () => {
     // Either succeeds (tableBody absence is handled) or the error is caught
     // The important thing is the page does not throw uncaught
     expect(typeof errorEl.textContent).toBe('string');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ELEV-2: #importNotice (contract §6.7, D5)
+// ─────────────────────────────────────────────────────────────────────────────
+describe('ELEV-2: import notice', () => {
+  const FIRST = 'Imported file from an older version of this app.';
+  const realFileReader = global.FileReader;
+  afterEach(() => { global.FileReader = realFileReader; });
+
+  const notice = () => document.getElementById('importNotice');
+  const lines = () => [...notice().querySelectorAll('p')].map(p => p.textContent);
+
+  /** A legacy (unversioned) result that converts cleanly: bore-line drops, zero 100 m. */
+  const legacy = (name = 'Round') => ({
+    bullet: { id: name, name },
+    request: { zeroRangeMeters: 100, windSpeedKph: 10, windDirectionDeg: 90, shootingAngleDegrees: 0 },
+    points: [
+      { rangeMeters: 0,   dropCm: 0,   windDriftCm: 0 },
+      { rangeMeters: 100, dropCm: -6,  windDriftCm: -3 },
+      { rangeMeters: 200, dropCm: -25, windDriftCm: -9 },
+    ],
+  });
+
+  async function importPayload(results) {
+    const text = JSON.stringify(results);
+    global.FileReader = jest.fn(() => {
+      const reader = { readAsText: () => reader.onload({ target: { result: text } }) };
+      return reader;
+    });
+    await mod.importResultsFromFile({ size: text.length });
+  }
+
+  test('lists what was converted, with the older-version line first and a Got it button', async () => {
+    await importPayload([legacy('Alpha')]);
+    expect(notice().hidden).toBe(false);
+    expect(lines()).toEqual([FIRST, 'Elevation converted to your line of sight for: Alpha.']);
+    const button = document.getElementById('importNoticeDismiss');
+    expect(button.textContent).toBe('Got it');
+    expect(button.type).toBe('button');
+  });
+
+  test('shows every kind of line, truncating names to three', async () => {
+    const reversedWind = legacy('Reversed');
+    reversedWind.points.forEach(p => { p.windDriftCm = -p.windDriftCm; });
+    const hidden = ['H1', 'H2', 'H3', 'H4', 'H5'].map(name => ({
+      bullet: { id: name, name },
+      points: [{ rangeMeters: 100, dropCm: -5, windDriftCm: 4 }],
+    }));
+    await importPayload([reversedWind, ...hidden]);
+    expect(lines()).toEqual([
+      FIRST,
+      'Elevation converted to your line of sight for: Reversed.',
+      'Wind direction corrected (the file predates the wind fix) for: Reversed.',
+      'Elevation hidden for: H1, H2, H3 and 2 more. The file does not record enough to convert it safely. Re-run the simulation to see drop and come-ups.',
+      'Wind direction unknown for: H1, H2, H3 and 2 more. Wind is shown as ± size only. Re-run the simulation to see the direction.',
+    ]);
+  });
+
+  test('a version-2 file with an unverified axis has no older-version line', async () => {
+    await importPayload([{
+      exportVersion: 2,
+      bullet: { id: 'v2', name: 'Newer' },
+      points: [{ rangeMeters: 100, dropCm: 0, windDriftCm: 0 }],
+      provenance: { elevation: 'unverified', wind: 'corrected' },
+    }]);
+    expect(lines()).toEqual([
+      'Elevation hidden for: Newer. The file does not record enough to convert it safely. Re-run the simulation to see drop and come-ups.',
+    ]);
+  });
+
+  test('a trusted version-2 file shows no notice', async () => {
+    await importPayload([{ exportVersion: 2, bullet: { id: 'v2', name: 'Newer' }, points: [] }]);
+    expect(notice().hidden).toBe(true);
+    expect(notice().childElementCount).toBe(0);
+  });
+
+  test('renders a bullet name containing markup as text', async () => {
+    await importPayload([legacy('<img src=x onerror=alert(1)>')]);
+    expect(notice().querySelector('img')).toBeNull();
+    expect(lines()[1]).toBe('Elevation converted to your line of sight for: <img src=x onerror=alert(1)>.');
+  });
+
+  test('Got it hides and empties the notice and returns focus to the import button', async () => {
+    await importPayload([legacy()]);
+    document.getElementById('importNoticeDismiss').click();
+    expect(notice().hidden).toBe(true);
+    expect(notice().childElementCount).toBe(0);
+    expect(document.activeElement).toBe(document.getElementById('importJsonBtn'));
+  });
+
+  test('Got it falls back to the body without an import button', async () => {
+    await importPayload([legacy()]);
+    document.getElementById('importJsonBtn').remove();
+    expect(() => document.getElementById('importNoticeDismiss').click()).not.toThrow();
+    expect(notice().hidden).toBe(true);
+  });
+
+  test('is cleared at the start of the next simulation', async () => {
+    mod._setBullets(mod.getBuiltInBullets());
+    await importPayload([legacy()]);
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    simulateAsync.mockImplementation(() => new Promise(() => {}));
+    mod.runSimulation();
+    expect(notice().hidden).toBe(true);
+    expect(notice().childElementCount).toBe(0);
+  });
+
+  test('stays when a simulation cannot start because nothing is selected', async () => {
+    await importPayload([legacy()]);
+    mod._setSelectedIds(new Set());
+    await mod.runSimulation();
+    expect(notice().hidden).toBe(false);
+  });
+
+  test('is cleared by the next import, even one that fails', async () => {
+    await importPayload([legacy()]);
+    await importPayload({ not: 'an array' });
+    expect(notice().hidden).toBe(true);
+    expect(notice().childElementCount).toBe(0);
+  });
+
+  test('a second legacy import replaces the lines rather than adding to them', async () => {
+    await importPayload([legacy('One')]);
+    await importPayload([legacy('Two')]);
+    expect(lines()).toEqual([FIRST, 'Elevation converted to your line of sight for: Two.']);
+    expect(notice().querySelectorAll('button')).toHaveLength(1);
+  });
+
+  test('a file from a newer version renders nothing and shows no notice (I3)', async () => {
+    await importPayload([{ ...legacy(), exportVersion: 3 }]);
+    expect(document.getElementById('simulationError').textContent).toBe(
+      'Import failed: this file was made by a newer version of the app. Reload the page to update, then try again.',
+    );
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(mod._getState().lastResults).toEqual([]);
+    expect(notice().hidden).toBe(true);
+  });
+
+  test('no notice when the imported data cannot be rendered', async () => {
+    document.getElementById('emptyState').remove();
+    await importPayload([legacy()]);
+    expect(document.getElementById('simulationError').textContent).toBe('Import failed: could not render the imported data.');
+    expect(notice().hidden).toBe(true);
   });
 });
 

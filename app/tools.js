@@ -7,6 +7,7 @@ import {
   GAME_PRESETS, J_PER_FTLB, ENGINE_ROUNDING, isValidThreshold, fineRequest, findEffectiveRange,
   floorDisplayRange, floorDisplayEnergy,
 } from './effective-range.js';
+import { isElevationTrusted, isWindTrusted, formatUnverified, formatUnverifiedClicks } from './provenance.js';
 
 // ── MOA / MRAD ────────────────────────────────────────────────────────────────
 
@@ -141,9 +142,13 @@ function _buildDopeTable(results, unitSystem) {
     const tds = results.map(r => {
       const drop = interpolateAt(r.points, distMeters, 'dropCm');
       if (drop == null) return '<td>–</td>'.repeat(colSpan);
-      const { moa, mrad } = computeAdjustments(drop, distMeters);
-      const elevSign   = drop < 0 ? 1 : (drop > 0 ? -1 : 0);
-      const rawElevMoa = elevSign * Math.atan2(Math.abs(drop) / 100, distMeters) * (180 / Math.PI) * 60;
+      let elevCells = '<td>–</td>'.repeat(3);
+      if (isElevationTrusted(r)) {
+        const { moa, mrad } = computeAdjustments(drop, distMeters);
+        const elevSign   = drop < 0 ? 1 : (drop > 0 ? -1 : 0);
+        const rawElevMoa = elevSign * Math.atan2(Math.abs(drop) / 100, distMeters) * (180 / Math.PI) * 60;
+        elevCells = `<td>${moa > 0 ? '+' : ''}${moa}</td><td>${mrad > 0 ? '+' : ''}${mrad}</td><td>${formatElevClicks(toClicks(rawElevMoa, click.moa))}</td>`;
+      }
       let windCells = '';
       if (hasWind) {
         const wind = interpolateAt(r.points, distMeters, 'windDriftCm');
@@ -154,13 +159,17 @@ function _buildDopeTable(results, unitSystem) {
           const rawWMoa = wRad * (180 / Math.PI) * 60;
           const wMoa    = Math.round(rawWMoa * 10) / 10 + 0;
           const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
+          // Without a known wind direction, angles are shown as ± size and corrections as L/R?.
+          const known   = isWindTrusted(r);
+          const angle   = v => (known ? `${v > 0 ? '+' : ''}${v}` : formatUnverified(v));
+          const correct = (v, decimals) => (known ? formatWindClicks(-v, decimals) : formatUnverifiedClicks(v, decimals));
           let holdCell = '';
           if (hasHold) {
             const hold = Math.round(rawWMoa / (holdSpeed(r) / 10) * 10) / 10;
-            holdCell = `<td>${formatWindClicks(-hold, 1)}</td>`;
+            holdCell = `<td>${correct(hold, 1)}</td>`;
           }
           // Hold and wind clicks are corrections: drift right (+) is corrected to the left.
-          windCells = `<td>${wMoa > 0 ? '+' : ''}${wMoa}</td><td>${wMrad > 0 ? '+' : ''}${wMrad}</td>${holdCell}<td>${formatWindClicks(-toClicks(rawWMoa, click.moa))}</td>`;
+          windCells = `<td>${angle(wMoa)}</td><td>${angle(wMrad)}</td>${holdCell}<td>${correct(toClicks(rawWMoa, click.moa), 0)}</td>`;
         }
       }
       let corCell = '';
@@ -179,7 +188,7 @@ function _buildDopeTable(results, unitSystem) {
           ? `<td>${eotDisp >= 0 ? '+' : ''}${eotDisp.toFixed(1)}</td>`
           : '<td>–</td>';
       }
-      return `<td>${moa > 0 ? '+' : ''}${moa}</td><td>${mrad > 0 ? '+' : ''}${mrad}</td><td>${formatElevClicks(toClicks(rawElevMoa, click.moa))}</td>${windCells}${corCell}${eotCell}`;
+      return `${elevCells}${windCells}${corCell}${eotCell}`;
     }).join('');
     return `<tr><td><strong>${dist}</strong></td>${tds}</tr>`;
   }).join('');
@@ -276,6 +285,8 @@ function renderDopeCard(results, _baseReq, unitSystem = 'metric') {
 
 // ── BC Back-Calculator (SH-2 + PERF-17) ───────────────────────────────────────
 let _bcSolveFn = null;
+/** Zero range the back-calculator's solver assumes (engine `solveBC`). */
+const BC_CALC_ZERO_M = 100;
 
 /**
  * Initialise the BC back-calculator card DOM and wire the CALCULATE button.
@@ -299,6 +310,11 @@ function initBcSolver(solveBCFn = null) {
 
     if (!(weightG > 0) || !(mvMps > 0) || dropCm === 0 || !(rangeM > 0)) {
       result.textContent = 'Fill all fields.';
+      return;
+    }
+    // Inside the solver's zero the drop does not determine the BC.
+    if (rangeM <= BC_CALC_ZERO_M) {
+      result.textContent = `Range must be beyond the ${BC_CALC_ZERO_M} m zero.`;
       return;
     }
 
@@ -451,7 +467,14 @@ function renderMpbrTool(results, unitSystem = 'metric') {
   const rawVital = vitalInput ? parseFloat(vitalInput.value) : NaN;
   const vitalCm = Number.isFinite(rawVital) && rawVital > 0 ? fromDisplay('vitalZone', rawVital, sys) : 20;
 
+  const entry = (r, value, extra = '') =>
+    `<div class="mpbr-entry" style="width:100%;font-family:'Share Tech Mono',monospace;font-size:11px;">` +
+    `<div class="tool-label">${escapeHtml(r.bullet.name)}</div>` +
+    `<div class="tool-value">${value}</div>` +
+    `${extra}</div>`;
+
   container.innerHTML = results.map(r => {
+    if (!isElevationTrusted(r)) return entry(r, 'MPBR: – · elevation unverified');
     const mpbr = calcMpbr(r.points, vitalCm);
     if (!mpbr) return '';
     const mpbrDisp         = toDisplay('range', mpbr.mpbrMeters, sys);
@@ -462,10 +485,7 @@ function renderMpbrTool(results, unitSystem = 'metric') {
     const warn = mpbr.exceedsVitalZone
       ? `<span class="mpbr-warning" style="display:inline-block;margin-top:4px;padding:1px 6px;border:1px solid var(--accent2,#ff6b00);color:var(--accent2,#ff6b00);font-size:10px;border-radius:2px;">Exceeds ±${radiusDisp} ${vUnit} vital zone</span>`
       : '';
-    return `<div class="mpbr-entry" style="width:100%;font-family:'Share Tech Mono',monospace;font-size:11px;">` +
-      `<div class="tool-label">${escapeHtml(r.bullet.name)}</div>` +
-      `<div class="tool-value">MPBR: ${mpbrDisp} ${rUnit}${trunc} · Max Rise: ${maxRiseDisp} ${dUnit} @ ${maxRiseRangeDisp} ${rUnit}</div>` +
-      `${warn}</div>`;
+    return entry(r, `MPBR: ${mpbrDisp} ${rUnit}${trunc} · Max Rise: ${maxRiseDisp} ${dUnit} @ ${maxRiseRangeDisp} ${rUnit}`, warn);
   }).join('');
 }
 
@@ -532,6 +552,19 @@ function validateTruingInput(rangeRaw, dropRaw, dropUnit, unitSystem = 'metric')
     ? Math.tan((drop / 60) * Math.PI / 180) * rangeM * 100
     : fromDisplay('drop', drop, sys);
   return { ok: true, rangeM, dropCm };
+}
+
+/**
+ * Error for an observation at or inside the zero range, where drop barely responds to
+ * MV or BC (or responds the wrong way); empty when the range can be used.
+ * @param {number} rangeM  observed range, metres
+ * @param {object} req     the last simulation request
+ * @param {'metric'|'imperial'} sys
+ * @returns {string}
+ */
+function _truingRangeError(rangeM, req, sys) {
+  if (!(rangeM <= req.zeroRangeMeters)) return '';
+  return `Observed range must be beyond your zero range (${_fmtRange(req.zeroRangeMeters, sys)} ${unitLabel('range', sys)}).`;
 }
 
 /** Name for a trued copy, truncated so it always fits the custom-bullet name limit. */
@@ -658,6 +691,8 @@ function initBcTruing({ getContext, loadSimulate, saveTrued }) {
     if (!parsed.ok) { setError(parsed.error); return; }
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
+    const rangeError = _truingRangeError(parsed.rangeM, ctx.req, _toolsUnitSystem);
+    if (rangeError) { setError(rangeError); return; }
     let simulate;
     try {
       simulate = await loadSimulate();
@@ -719,6 +754,8 @@ function initMvTruing({ getContext, loadSimulate, saveTrued }) {
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
 
     const { rangeM, dropCm } = parsed;
+    const rangeError = _truingRangeError(rangeM, ctx.req, sys);
+    if (rangeError) { setError(rangeError); return; }
     const steps = Math.ceil(rangeM / 500);
     let simulate;
     try {
