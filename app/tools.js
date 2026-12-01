@@ -109,7 +109,13 @@ function _saveDopeDistances() {
 
 function _buildDopeTable(results, unitSystem) {
   const table = document.getElementById('dopeTable');
-  if (!table || !results || results.length === 0) return;
+  if (!table) return;
+  const note = document.getElementById('dopeClickNote');
+  if (!results || results.length === 0) {
+    table.replaceChildren();
+    if (note) note.textContent = '';
+    return;
+  }
 
   const sys   = normalizeUnitSystem(unitSystem);
   const rUnit = unitLabel('range', sys);
@@ -200,7 +206,6 @@ function _buildDopeTable(results, unitSystem) {
     </thead>
     <tbody>${bodyRows}</tbody>
   `;
-  const note = document.getElementById('dopeClickNote');
   if (note) note.textContent = `${click.label} clicks`;
 }
 
@@ -260,7 +265,7 @@ function initDopeCard() {
 
   const onClickValueChange = () => {
     syncClickCustomVisibility();
-    _buildDopeTable(_lastDopeResults, _toolsUnitSystem); // no-ops until results exist
+    _buildDopeTable(_lastDopeResults, _toolsUnitSystem); // stays empty until results exist
   };
   document.getElementById('clickValue')?.addEventListener('change', onClickValueChange);
   document.getElementById('clickValueCustom')?.addEventListener('input', onClickValueChange);
@@ -273,7 +278,7 @@ function initDopeCard() {
 /**
  * Render (or re-render) the DOPE come-ups table from the latest simulation results.
  * Called by renderResults in ballistics.js after each simulation.
- * @param {object[]} results  - trajectory results array
+ * @param {object[]|null} results  - trajectory results array; none empties the card
  * @param {object}   _baseReq - base request (unused; reserved for future use)
  * @param {'metric'|'imperial'} [unitSystem='metric']
  */

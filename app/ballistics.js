@@ -126,7 +126,7 @@ function _rebuildBullets() {
 let lastResults = [];
 let _dopeDirty = false;
 let _pendingDopeReq = null;
-let _effRangeCleared = false; // every bullet deselected since the last render (S25-8)
+let _toolCardsCleared = false; // every bullet deselected since the last render
 
 // Sweep state (MH-4 — implementation lazy-loaded via app/sweep.js)
 let sweepMode    = false;
@@ -237,8 +237,8 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   if (_toolsInitialized) {
     const toolsMod = await _loadTools();
     toolsMod.setToolsUnitSystem(unitSystem);
-    // A sweep redraws only its own charts below, so redraw the range card here.
-    if (sweepMode && sweepResults) toolsMod.renderRangeCard(lastResults, _reqForResults(), unitSystem);
+    // A sweep redraws only its own charts below, so redraw the result cards here.
+    if (sweepMode && sweepResults) _renderToolCards(toolsMod, lastResults, _reqForResults(), unitSystem);
   }
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
@@ -629,15 +629,28 @@ function _syncAutoComputeAfterSelectionChange() {
       if (emptyEl) emptyEl.style.display = '';
       const rc = document.getElementById('resultsContainer');
       if (rc) rc.style.display = 'none';
-      _clearEffectiveRange();
+      _clearToolCards();
     }
   }
 }
 
-/** Empty the Effective Range card, including any render still deferred until the Tools tab opens. */
-function _clearEffectiveRange() {
-  _effRangeCleared = true;
-  if (_toolsInitialized) _loadTools().then(m => m.renderEffectiveRangeTool(null, unitSystem));
+/** Draw every Tools card that is built from simulation results; `null` results empty them. */
+function _renderToolCards(toolsMod, results, req, sys) {
+  toolsMod.renderDopeCard(results, req, sys);
+  toolsMod.renderRangeCard(results, req, sys);
+  toolsMod.renderMpbrTool(results, sys);
+  toolsMod.renderFrhpTool(results, req, sys);
+  toolsMod.renderEffectiveRangeTool(results, sys);
+}
+
+/** Empty those cards, including any render still deferred until the Tools tab opens. */
+function _clearToolCards() {
+  _toolCardsCleared = true;
+  if (!_toolsInitialized) return;
+  _loadTools().then(m => {
+    _renderToolCards(m, null, {}, unitSystem);
+    m.refreshBcTruing();
+  });
 }
 
 function _syncSingleBulletCard(id) {
@@ -924,13 +937,14 @@ function closeSidebar() {
 // ── Results & tab switching ───────────────────────────────────────────────────
 async function renderResults(rawResults, req, activeUnits = unitSystem) {
   const sys     = normalizeUnitSystem(activeUnits);
+  // Reset before the first await, so a deselection made while this render runs still wins.
+  _toolCardsCleared = false;
   const results = await renderCharts(rawResults, req, { onExportPNG: exportPNG, unitSystem: sys });
 
   // PERF-22: defer hidden-tab Data Table and DOPE card renders until their tab activates
   setTablePendingResults(results, sys);
   _pendingDopeReq = req;
   _dopeDirty = true;
-  _effRangeCleared = false;
 
   if (document.getElementById('dataPanel')?.classList.contains('active')) {
     clearTableDirty();
@@ -940,11 +954,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
     try {
       const toolsMod = await _ensureToolsLoaded();
       _dopeDirty = false;
-      toolsMod.renderDopeCard(results, req, sys);
-      toolsMod.renderRangeCard(results, req, sys);
-      toolsMod.renderMpbrTool(results, sys);
-      toolsMod.renderFrhpTool(results, req, sys);
-      toolsMod.renderEffectiveRangeTool(results, sys);
+      _renderToolCards(toolsMod, _toolCardsCleared ? null : results, req, sys);
       toolsMod.refreshBcTruing();
     } catch (_) {
       _setSimulationError(TOOLS_LOAD_ERROR_MSG);
@@ -966,11 +976,9 @@ async function switchTab(name, el) {
       const pendingResults = getTableResults();
       if (_dopeDirty && pendingResults) {
         _dopeDirty = false;
-        toolsMod.renderDopeCard(pendingResults, _pendingDopeReq, unitSystem);
-        toolsMod.renderRangeCard(pendingResults, _pendingDopeReq, unitSystem);
-        toolsMod.renderMpbrTool(pendingResults, unitSystem);
-        toolsMod.renderFrhpTool(pendingResults, _pendingDopeReq, unitSystem);
-        toolsMod.renderEffectiveRangeTool(_effRangeCleared ? null : pendingResults, unitSystem);
+        _renderToolCards(
+          toolsMod, _toolCardsCleared ? null : pendingResults, _pendingDopeReq, unitSystem,
+        );
       }
       toolsMod.refreshBcTruing();
     } catch (_) {
@@ -2155,7 +2163,7 @@ function _resetState() {
   _focusedBulletIdx = 0;
   _teardownBulletListDelegation();
   bullets = []; _syncBulletIndex(bullets); selectedIds = new Set(); lastResults = [];
-  _dopeDirty = false; _pendingDopeReq = null; _effRangeCleared = false;
+  _dopeDirty = false; _pendingDopeReq = null; _toolCardsCleared = false;
   sweepMode = false; sweepResults = null; lastReq = null; _resultsImported = false;
   unitSystem = UNIT_SYSTEMS.METRIC;
   setUnitSystemState(UNIT_SYSTEMS.METRIC);

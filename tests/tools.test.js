@@ -2027,3 +2027,26 @@ describe('initFrhpTool and renderFrhpTool (S25-14, Variant B)', () => {
     expect(document.querySelector('#frhpTable tbody')).not.toBeNull();
   });
 });
+
+describe('BUG-STALE-TOOLS: emptying the DOPE card', () => {
+  const { renderDopeCard } = require('../app/tools.js');
+
+  test('renderDopeCard without a table does nothing', () => {
+    document.body.innerHTML = '';
+    expect(() => renderDopeCard(null, {}, 'metric')).not.toThrow();
+  });
+
+  test.each([[null], [[]]])('renderDopeCard(%p) empties the table and the click note', results => {
+    document.body.innerHTML = '<table id="dopeTable"><tbody><tr><td>old</td></tr></tbody></table>'
+      + '<div id="dopeClickNote">old clicks</div>';
+    renderDopeCard(results, {}, 'metric');
+    expect(document.getElementById('dopeTable').textContent).toBe('');
+    expect(document.getElementById('dopeClickNote').textContent).toBe('');
+  });
+
+  test('renderDopeCard(null) works without a click note', () => {
+    document.body.innerHTML = '<table id="dopeTable"><tbody><tr><td>old</td></tr></tbody></table>';
+    renderDopeCard(null, {}, 'metric');
+    expect(document.getElementById('dopeTable').textContent).toBe('');
+  });
+});

@@ -3317,6 +3317,8 @@ Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bu
 
 With auto-compute on, deselecting every bullet empties only the Effective Range card; the DOPE, MPBR, hit probability and range cards keep showing, and can print, the old bullets. A unit toggle during a sweep updates the range card but leaves the DOPE, MPBR and hit probability cards in the old units. `clearSweep` also does not abort a sweep that is still running, so it can re-enter sweep mode after being cleared.
 
+**Progress:** both tool-card parts are fixed (cards empty on deselect-all; a unit toggle during a sweep redraws them). The `clearSweep` abort is being fixed separately.
+
 ---
 
 ### UX-DOPE-WIND-SIGN · DOPE card mixes drift direction and correction direction · FE · Size S [Should Have]

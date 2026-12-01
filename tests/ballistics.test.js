@@ -7468,3 +7468,177 @@ describe('BUG-LASTREQ', () => {
     expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-STALE-TOOLS: result cards follow the selection and the unit system
+// ─────────────────────────────────────────────────────────────────────────────
+describe('BUG-STALE-TOOLS: tool cards', () => {
+  const el = id => document.getElementById(id);
+  const openTools = () => mod.switchTab('tools', el('tab-tools'));
+  const openCharts = () => mod.switchTab('charts', el('tab-charts'));
+  const RANGE_EMPTY = 'Run a simulation to build the range card.';
+  const FRHP_EMPTY = 'Run a simulation to see hit probability.';
+  const POINTS = [0, 100, 200, 300].map(rangeMeters => ({
+    rangeMeters, dropCm: -rangeMeters / 10, velocityMps: 800 - rangeMeters,
+    energyJoules: 3500 - rangeMeters, windDriftCm: rangeMeters / 20, timeOfFlightSec: rangeMeters / 800,
+  }));
+
+  beforeEach(() => {
+    const shell = new DOMParser().parseFromString(
+      require('fs').readFileSync(require('path').resolve(__dirname, '../app/index.html'), 'utf-8'),
+      'text/html',
+    );
+    // Swap the stub cards for the real Tools panel.
+    for (const id of ['dopeCard', 'mpbrCard', 'frhpCard', 'mvTruingCard', 'bcTruingCard', 'bcCalcCard',
+      'clickValue', 'clickValueCustom', 'toolsPanel']) el(id).remove();
+    document.body.append(document.importNode(shell.getElementById('toolsPanel'), true));
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve({
+      bullet, request: params, points: POINTS,
+      maxOrdinateCm: 1, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 900,
+    }));
+    energyProfileAsync.mockReset();
+    energyProfileAsync.mockImplementation(() => new Promise(() => {}));
+    mod.init();
+    mod._setBullets(mod.getBuiltInBullets());
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    el('maxRange').value = '300';
+    el('step').value = '100';
+  });
+
+  async function run() {
+    await mod.runSimulation();
+    jest.runAllTimers();
+    await flushMicrotasks(30);
+  }
+
+  function expectFilled() {
+    expect(el('dopeTable').textContent).toContain('.308');
+    expect(el('dopeClickNote').textContent).not.toBe('');
+    expect(el('mpbrResults').textContent).toContain('MPBR');
+    expect(el('frhpTable').textContent).toContain('FRHP');
+    expect(el('rangeCardTable').textContent).toContain('.308');
+    expect(el('rangeCardPrintBtn').disabled).toBe(false);
+  }
+
+  function expectEmpty() {
+    expect(el('dopeTable').textContent).toBe('');
+    expect(el('dopeClickNote').textContent).toBe('');
+    expect(el('mpbrResults').textContent).toBe('');
+    expect(el('frhpTable').textContent).toBe('');
+    expect(el('frhpTableBullet').textContent).toBe('');
+    expect(el('frhpSummary').textContent).toBe(FRHP_EMPTY);
+    expect(el('rangeCardTable').textContent).toBe('');
+    expect(el('rangeCardEmpty').hidden).toBe(false);
+    expect(el('rangeCardEmpty').textContent).toBe(RANGE_EMPTY);
+    expect(el('rangeCardPrintBtn').disabled).toBe(true);
+    expect(el('effRangeResults').textContent).toBe('Run a simulation to see effective range.');
+  }
+
+  test.each([
+    ['clearing the selection', () => mod.clearSelection()],
+    ['deselecting the last bullet', () => mod.toggleBullet('308-win-168gr')],
+  ])('%s empties every result card', async (_label, deselect) => {
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    expectFilled();
+    expect(el('solveBcBtn').disabled).toBe(false);
+    deselect();
+    await flushMicrotasks(30);
+    expectEmpty();
+    expect(el('solveBcBtn').disabled).toBe(true);
+  });
+
+  test('cards behind a hidden Tools tab are emptied at once, so printing shows nothing old', async () => {
+    await openTools();
+    await run();
+    await openTools();
+    expectFilled();
+    await openCharts();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    expectEmpty();
+  });
+
+  test('changing the click value or a vital zone afterwards does not bring the old bullets back', async () => {
+    await openTools();
+    await run();
+    await openTools();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    el('clickValue').dispatchEvent(new Event('change'));
+    el('mpbrVitalCm').dispatchEvent(new Event('input'));
+    el('frhpTargetCm').dispatchEvent(new Event('input'));
+    expectEmpty();
+  });
+
+  test('a render still waiting for the Tools tab stays empty', async () => {
+    await run();
+    mod.clearSelection();
+    await openTools();
+    await flushMicrotasks(30);
+    expectEmpty();
+  });
+
+  test('a deselection made while a render is running wins', async () => {
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    const results = mod._getState().lastResults;
+    const rendering = mod.renderResults(results, {});
+    mod.clearSelection();
+    await rendering;
+    await flushMicrotasks(30);
+    expectEmpty();
+  });
+
+  test('the next run fills the cards again', async () => {
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    await run();
+    expectFilled();
+  });
+
+  test('with auto-compute off the cards stay, like the results they describe', async () => {
+    el('autoComputeToggle').checked = false;
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    expectFilled();
+  });
+
+  test('a unit toggle during a sweep redraws every result card in the new units', async () => {
+    await openTools();
+    await run();
+    await openTools();
+    await openCharts();
+    // Enter sweep mode through a stand-in: sweep.js has its own suite.
+    const renderSweepCharts = jest.fn();
+    jest.doMock('../app/sweep.js', () => ({
+      runSweep: ({ onSweepStateChange }) => onSweepStateChange(true, [{}]),
+      renderSweepCharts,
+    }));
+    try {
+      await mod.runSweep();
+      expect(el('dopeTable').textContent).toContain('Range (m)');
+
+      await mod.setUnitSystem('imperial');
+      await flushMicrotasks(30);
+    } finally {
+      jest.dontMock('../app/sweep.js');
+    }
+
+    expect(renderSweepCharts).toHaveBeenCalledTimes(1);
+    expect(el('dopeTable').textContent).toContain('Range (yd)');
+    expect(el('mpbrResults').textContent).toContain(' yd');
+    expect(el('frhpTable').textContent).toContain('Range (yd)');
+    expect(el('frhpSummary').textContent).toContain(' yd');
+    expect(el('rangeCardTable').textContent).toContain('Range (yd)');
+  });
+});
