@@ -1738,7 +1738,8 @@ describe('ADR 011: drag calibration', () => {
   // N1: §6.3 worked example rows within §6.4 bands
   test('N1: §6.3 worked example — every row within §6.4 acceptance bands', () => {
     const result = simulate(A011_BULLET, A011_PARAMS);
-    // expected rows from §6.3: [R, velMps, tof, dropCm, windDriftCm, energyJ]
+    // expected rows from §6.3: [R, velMps, tof, dropCm, windDrift magnitude cm, energyJ]
+    // Wind from 90° (the shooter's right) drifts left, so windDriftCm is negative.
     const rows = [
       [100, 744.5, 0.1290, -7.96, 2.3, 3018],
       [200, 684.7, 0.2691, -33.7, 9.4, 2553],
@@ -1766,8 +1767,8 @@ describe('ADR 011: drag calibration', () => {
       }
       // windDriftCm ±5% (skip 100m: lag method gives tiny value)
       if (R >= 200) {
-        expect(p.windDriftCm).toBeGreaterThanOrEqual(wind * 0.95);
-        expect(p.windDriftCm).toBeLessThanOrEqual(wind * 1.05);
+        expect(-p.windDriftCm).toBeGreaterThanOrEqual(wind * 0.95);
+        expect(-p.windDriftCm).toBeLessThanOrEqual(wind * 1.05);
       }
       // energyJoules ±2%
       expect(p.energyJoules).toBeGreaterThanOrEqual(energy * 0.98);

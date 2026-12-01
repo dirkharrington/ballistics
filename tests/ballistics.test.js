@@ -72,11 +72,11 @@ function buildDOM() {
     <select id="windDir">
       <option value="0">N (headwind)</option>
       <option value="45">NE</option>
-      <option value="90" selected>E (→ right)</option>
+      <option value="90" selected>E (from right)</option>
       <option value="135">SE</option>
       <option value="180">S (tailwind)</option>
       <option value="225">SW</option>
-      <option value="270">W (← left)</option>
+      <option value="270">W (from left)</option>
       <option value="315">NW</option>
     </select>
     <div class="atmo-presets-row">

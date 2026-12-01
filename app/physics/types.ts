@@ -38,7 +38,7 @@ export interface TrajectoryParams {
   readonly windSpeedKph: number;         // >= 0, total wind speed
   readonly altitudeMeters: number;       // >= 0
   readonly temperatureC: number;         // [-50, 60]
-  readonly windDirectionDeg?: number | null;       // [0, 360], meteorological "from"; default 90
+  readonly windDirectionDeg?: number | null;       // [0, 360], where wind comes FROM relative to line of fire (0 = headwind, 90 = from right); default 90
   readonly sightHeightMm?: number | null;          // <= 150; default 38.1
   readonly shootingAngleDegrees?: number | null;   // [-45, 45]; default 0
   readonly dragModel?: DragModel | null;           // default 'G1'
@@ -58,7 +58,7 @@ export interface TrajectoryPoint {
   dropCm: number;
   velocityMps: number;
   energyJoules: number;
-  windDriftCm: number;
+  windDriftCm: number;          // cm, positive = right. Wind from the right (0 < windDirectionDeg < 180) gives negative values.
   timeOfFlightSec: number;
   spinDriftCm: number;          // FEAT-1. Gyroscopic spin drift, cm, >= 0, positive = right (right-hand twist). 0 when twist rate is absent.
   coriolisDeflectionCm?: number; // FEAT-2. cm, positive = right. Key is ABSENT unless both latitudeDeg and azimuthDeg are set.
