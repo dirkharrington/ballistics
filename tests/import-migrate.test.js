@@ -584,7 +584,7 @@ describe('I17: untrusted file content', () => {
     expect(result).not.toHaveProperty('request');
     expect(Object.keys(result).sort()).toEqual([
       'bullet', 'maxOrdinateCm', 'maxOrdinateRangeMeters', 'maxRangeMeters', 'points',
-      'provenance', 'supersonicLimitMeters',
+      'provenance', 'supersonicLimitMeters', 'temperatureC',
     ]);
   });
 

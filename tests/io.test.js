@@ -277,6 +277,63 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
   });
 });
 
+describe('IO-IMPORT-TEMP: temperature survives export and import', () => {
+  const { resultSpeedOfSound, speedOfSound } = require('../app/mach.js');
+  const origBlob = global.Blob;
+  const origFileReader = global.FileReader;
+  let blobs;
+
+  beforeEach(() => {
+    blobs = [];
+    global.Blob = jest.fn(parts => { blobs.push(parts[0]); return { parts }; });
+    global.URL.createObjectURL = jest.fn(() => 'blob:mock-url');
+    global.URL.revokeObjectURL = jest.fn();
+    HTMLAnchorElement.prototype.click = jest.fn();
+  });
+
+  afterEach(() => {
+    global.Blob = origBlob;
+    global.FileReader = origFileReader;
+    delete HTMLAnchorElement.prototype.click;
+  });
+
+  async function reimport(text) {
+    global.FileReader = jest.fn(() => ({ readAsText() { this.onload({ target: { result: text } }); } }));
+    const onImported = jest.fn().mockResolvedValue(undefined);
+    await io.importResultsFromFile({ size: text.length }, {
+      hexColorRe: /^#[0-9a-f]{6}$/i, setError: jest.fn(), onImported,
+    });
+    return onImported.mock.calls[0][0];
+  }
+
+  test('Mach values are the same before export, after import and after a second round trip', async () => {
+    const computed = {
+      bullet: { id: 'a', name: 'A' },
+      request: { temperatureC: 38, maxRangeMeters: 100 },
+      points: [0, 100].map(rangeMeters => ({
+        rangeMeters, dropCm: 0, velocityMps: 400 - rangeMeters, energyJoules: 1, windDriftCm: 0, timeOfFlightSec: 0,
+      })),
+    };
+    const mach = results => {
+      io.exportCSV(results, () => ({ moa: 0, mrad: 0 }));
+      return blobs.at(-1).split('\n').slice(1).map(row => row.split(',').at(-1));
+    };
+    const expected = mach([computed]);
+    // The test is only meaningful if 38 °C and the 15 °C fallback differ at this resolution.
+    expect(mach([{ ...computed, request: undefined }])).not.toEqual(expected);
+
+    let results = [computed];
+    for (let trip = 0; trip < 2; trip++) {
+      io.exportJSON(results);
+      results = await reimport(blobs.at(-1));
+      expect(results[0]).not.toHaveProperty('request');
+      expect(results[0].temperatureC).toBe(38);
+      expect(resultSpeedOfSound(results[0])).toBe(speedOfSound(38));
+      expect(mach(results)).toEqual(expected);
+    }
+  });
+});
+
 describe('importResultsFromFile', () => {
   const origFileReader = global.FileReader;
 
@@ -393,7 +450,7 @@ describe('importResultsFromFile', () => {
     }], expect.any(Set));
   });
 
-  describe('max range', () => {
+  describe('max range and temperature', () => {
     /** Import one result whose extra JSON members are given as raw text. */
     async function importMembers(members) {
       const payload = `[{"bullet":{"id":"x","name":"Test"},"points":[]${members}}]`;
@@ -413,11 +470,35 @@ describe('importResultsFromFile', () => {
       provenance: { elevation: 'unverified', wind: 'verified' },
     };
 
-    test.each(['0.5', '914.44', '5000'])('keeps %s from request and nothing else of the request', async value => {
-      const result = await importMembers(
-        `,"request":{"maxRangeMeters":${value},"zeroRangeMeters":100,"temperatureC":-40}`,
-      );
-      expect(result).toStrictEqual({ ...bare, maxRangeMeters: Number(value) });
+    test.each(['0.5', '914.44', '5000'])(
+      'keeps max range %s and the temperature from request, and nothing else of it', async value => {
+        const result = await importMembers(
+          `,"request":{"maxRangeMeters":${value},"zeroRangeMeters":100,"temperatureC":-40}`,
+        );
+        expect(result).toStrictEqual({ ...bare, maxRangeMeters: Number(value), temperatureC: -40 });
+      });
+
+    test.each(['-50', '0', '15.5', '60'])('keeps the temperature %s from request or the top level', async value => {
+      const expected = { ...bare, temperatureC: Number(value) };
+      expect(await importMembers(`,"request":{"temperatureC":${value}}`)).toStrictEqual(expected);
+      expect(await importMembers(`,"temperatureC":${value}`)).toStrictEqual(expected);
+    });
+
+    test('prefers the request temperature over a top-level one', async () => {
+      const result = await importMembers(',"request":{"temperatureC":30},"temperatureC":-10');
+      expect(result.temperatureC).toBe(30);
+    });
+
+    test.each([
+      '"30"', '""', 'true', 'null', '[30]', '{}', '{"valueOf":30}',
+      '-50.01', '60.01', '-273.15', '1e999', '-1e999',
+    ])('ignores the unusable temperature %s without failing the import', async value => {
+      expect(await importMembers(`,"request":{"temperatureC":${value}}`)).toStrictEqual(bare);
+      expect(await importMembers(`,"temperatureC":${value}`)).toStrictEqual(bare);
+    });
+
+    test('ignores a temperature reached only through __proto__', async () => {
+      expect(await importMembers(',"request":{"__proto__":{"temperatureC":30}}')).toStrictEqual(bare);
     });
 
     test('keeps the top-level value written when an import is exported again', async () => {

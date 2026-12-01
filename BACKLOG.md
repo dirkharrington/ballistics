@@ -3369,9 +3369,9 @@ At most about 0.005 mrad (`contracts/elevation-line-of-sight.md` Q6). Interpolat
 
 ---
 
-### IO-IMPORT-TEMP · Imported results assume 15 °C for Mach values · FE · Size XS [Could Have]
+### ~~IO-IMPORT-TEMP · Imported results assume 15 °C for Mach values · FE · Size XS [Could Have]~~ ✅ Done
 
-Import drops the request, so `resultSpeedOfSound` (`app/mach.js`) falls back to 15 °C for Mach columns and lines. Keep a validated temperature on import, as is done for `maxRangeMeters`.
+Import keeps a validated top-level `temperatureC` (−50 to 60 °C), as is done for `maxRangeMeters`, and `resultSpeedOfSound` (`app/mach.js`) reads it. Architect: add the field to the result format in `contracts/elevation-line-of-sight.md` §6.1.
 
 ---
 
