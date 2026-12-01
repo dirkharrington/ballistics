@@ -310,6 +310,52 @@ describe('importResultsFromFile', () => {
     }]);
   });
 
+  describe('max range', () => {
+    /** Import one result whose extra JSON members are given as raw text. */
+    async function importMembers(members) {
+      const payload = `[{"bullet":{"id":"x","name":"Test"},"points":[]${members}}]`;
+      mockReaderWithText(payload);
+      const setError = jest.fn();
+      const onImported = jest.fn().mockResolvedValue(undefined);
+      await io.importResultsFromFile({ size: payload.length }, {
+        hexColorRe: HEX_COLOR_RE, setError, onImported,
+      });
+      expect(setError.mock.calls).toEqual([[null]]);
+      return onImported.mock.calls[0][0][0];
+    }
+    const bare = { bullet: { id: 'x', name: 'Test' }, points: [] };
+
+    test.each(['0.5', '914.44', '5000'])('keeps %s from request and nothing else of the request', async value => {
+      const result = await importMembers(
+        `,"request":{"maxRangeMeters":${value},"zeroRangeMeters":100,"temperatureC":-40}`,
+      );
+      expect(result).toStrictEqual({ ...bare, maxRangeMeters: Number(value) });
+    });
+
+    test('keeps the top-level value written when an import is exported again', async () => {
+      expect(await importMembers(',"maxRangeMeters":1200')).toStrictEqual({ ...bare, maxRangeMeters: 1200 });
+    });
+
+    test('prefers the request value over a top-level one', async () => {
+      const result = await importMembers(',"request":{"maxRangeMeters":800},"maxRangeMeters":1200');
+      expect(result.maxRangeMeters).toBe(800);
+    });
+
+    test.each([
+      '"1000"', '""', 'true', 'null', '[1000]', '{}', '{"valueOf":1000}',
+      '0', '-1', '-1e999', '5000.01', '1e999',
+    ])('ignores the unusable value %s without failing the import', async value => {
+      expect(await importMembers(`,"request":{"maxRangeMeters":${value}}`)).toStrictEqual(bare);
+      expect(await importMembers(`,"maxRangeMeters":${value}`)).toStrictEqual(bare);
+    });
+
+    test.each([
+      'null', '"1000"', '1000', 'true', '[1000]', '{}', '{"__proto__":{"maxRangeMeters":1000}}',
+    ])('ignores the request %s', async request => {
+      expect(await importMembers(`,"request":${request}`)).toStrictEqual(bare);
+    });
+  });
+
   test('preserves valid hexColor and reports error if onImported rejects', async () => {
     const payload = JSON.stringify(sampleResults);
     mockReaderWithText(payload);

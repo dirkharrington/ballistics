@@ -23,6 +23,8 @@ const MAX_IMPORT_BYTES   = 5 * 1024 * 1024;
 const MAX_IMPORT_RESULTS = 10;
 const MAX_IMPORT_POINTS  = 2000;
 const MAX_BULLET_STR_LEN = 200;
+/** Upper bound on max range, as enforced by the engine, share URLs and profiles. */
+const MAX_IMPORT_RANGE_METERS = 5000;
 
 /**
  * Escape a CSV cell per RFC 4180 and neutralize spreadsheet formula triggers.
@@ -209,6 +211,20 @@ function _sanitizeBullet(rawBullet, hexColorRe) {
   return { bullet };
 }
 
+/**
+ * The one value kept from an imported result's request: its max range, read from
+ * `request` in an exported computation or from the top level in a re-exported import.
+ * Kept as `maxRangeMeters` so that no partial `request` is created; unusable values
+ * are ignored.
+ * @returns {{ maxRangeMeters?: number }}
+ */
+function _importedMaxRange(item) {
+  const val = item.request?.maxRangeMeters ?? item.maxRangeMeters;
+  return Number.isFinite(val) && val > 0 && val <= MAX_IMPORT_RANGE_METERS
+    ? { maxRangeMeters: val }
+    : {};
+}
+
 function _sanitizeResult(item, hexColorRe) {
   if (!item || typeof item !== 'object' || !item.bullet || !item.points) {
     return { error: 'Import failed: each result must have a "bullet" and "points" property.' };
@@ -241,6 +257,7 @@ function _sanitizeResult(item, hexColorRe) {
       bullet: bulletRes.bullet,
       points,
       ...resultNumeric.fields,
+      ..._importedMaxRange(item),
     },
   };
 }

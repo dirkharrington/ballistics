@@ -982,6 +982,7 @@ tr:hover td { background: var(--bg3); }
 @media (max-width: 500px) {
   .stats-grid { grid-template-columns: 1fr; }
   .chart-wrap { height: var(--chart-h-sm); }
+  .chart-wrap.chart-wrap-compare { height: var(--chart-h); } /* room for "Trans." labels */
   .chart-panel { contain-intrinsic-block-size: auto 320px; }
   .header-status { display: none; }
   header { padding: 10px 12px; gap: 12px; }

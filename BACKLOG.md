@@ -3111,7 +3111,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-4 — Per-bullet supersonic limit annotations in multi-bullet compare mode · FE · Size XS [Should Have]
+### S25-4 — Per-bullet supersonic limit annotations in multi-bullet compare mode · FE · Size XS [Should Have] ✓ Done (PR #243)
 
 **As a** shooter comparing two bullets with different transonic thresholds, **I want** each bullet's supersonic limit annotated on the drop and velocity charts, **so that** I can see at a glance which comparison round is still supersonic at my intended engagement distance.
 
