@@ -956,7 +956,7 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
     expect(names.some(t => t.includes('(trued-BC)'))).toBe(true);
   });
 
-  it('S25-1-4: re-truing notice is hidden on a clean first visit with no trued bullets', async () => {
+  it('S25-1-4: physics notice is hidden on a clean first visit', async () => {
     // Clear all persisted state
     await page.evaluate(() => {
       localStorage.clear();
@@ -971,7 +971,77 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
     // Verify the acknowledgement key was written, proving the notice init code actually ran
     // (a deleted #physicsNotice element would still pass the hidden check above)
     const noticeKey = await page.evaluate(() => localStorage.getItem('bv_physicsNotice'));
-    expect(noticeKey).toBe('adr011');
+    expect(noticeKey).toBe('los1');
+  });
+});
+
+// ── ELEV: line-of-sight drop (contracts/elevation-line-of-sight.md §9.4) ──────
+//
+// X1 and X2 REQUIRE THE ELEV-1 ENGINE. They fail on a branch whose engine still
+// reports bore-line drop (muzzle drop 0, about +1.9 MOA at the zero). That is
+// intended: they stay enabled so that this UI cannot ship ahead of the engine.
+// Merge order into chore/elev-integration: ELEV-1, then ELEV-2 (contract §10.3).
+// X3 covers file import only and does not depend on the engine.
+
+describe('ELEV line of sight', () => {
+  /** [range, drop] cell text of every Data table row. */
+  async function tableRangeAndDrop() {
+    await page.click('#tab-data');
+    await page.waitForFunction(
+      () =>
+        document.getElementById('dataPanel')?.classList.contains('active') &&
+        document.querySelectorAll('#tableBody tr').length > 5,
+      { timeout: 10000 },
+    );
+    return page.$$eval('#tableBody tr', rows => rows.map(row => {
+      const cells = row.querySelectorAll('td');
+      return [cells[1].textContent.trim(), cells[2].textContent.trim()];
+    }));
+  }
+
+  it('X1 (needs ELEV-1): the muzzle row is the sight height and drop is zero at the zero', async () => {
+    await loadApp(true);
+    await waitForResults(1);
+
+    const rows = await tableRangeAndDrop();
+    expect(rows.find(([range]) => Number(range) === 0)[1]).toBe('-3.8 cm');
+    const atZero = rows.reduce((best, row) =>
+      (Math.abs(Number(row[0]) - 100) < Math.abs(Number(best[0]) - 100) ? row : best));
+    expect(Math.abs(Number(atZero[0]) - 100)).toBeLessThan(1);
+    expect(Math.abs(parseFloat(atZero[1]))).toBeLessThanOrEqual(0.2);
+  });
+
+  it('X2 (needs ELEV-1): the DOPE card asks for no come-up at the zero', async () => {
+    await loadApp(true);
+    await waitForResults(1);
+    await page.click('#tab-tools');
+    await page.waitForFunction(
+      () => document.getElementById('toolsPanel')?.classList.contains('active')
+        && document.querySelectorAll('#dopeTable tbody tr').length > 0,
+      { timeout: 10000 },
+    );
+
+    const moa = await page.$$eval('#dopeTable tbody tr', rows => {
+      const row = rows.find(r => r.querySelector('td').textContent.trim() === '100');
+      return row.querySelectorAll('td')[1].textContent.trim();
+    });
+    expect(Number(moa)).toBeGreaterThanOrEqual(-0.1);
+    expect(Number(moa)).toBeLessThanOrEqual(0.1);
+  });
+
+  it('X3: importing an older export converts its elevation and says so', async () => {
+    const path = require('path');
+    await loadApp(true);
+    await waitForResults(1);
+
+    const input = await page.$('#importJsonFile');
+    await input.uploadFile(path.resolve(__dirname, '../fixtures/legacy-export-v1.json'));
+    await page.waitForSelector('#importNotice:not([hidden])', { timeout: 10000 });
+
+    const lines = await page.$$eval('#importNotice p', items => items.map(p => p.textContent));
+    expect(lines).toContain('Elevation converted to your line of sight for: .223 Rem 55gr FMJ.');
+    const rows = await tableRangeAndDrop();
+    expect(rows.find(([range]) => range === '300.1')[1]).toBe('-38.6 cm');
   });
 });
 

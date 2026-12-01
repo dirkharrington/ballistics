@@ -30,6 +30,8 @@
       "app/drag-tables.js",
       "app/effective-range.js",
       "app/frhp.js",
+      "app/import-migrate.js",
+      "app/provenance.js",
       "app/ballistics.js",
       "app/clicks.js",
       "app/mach.js",

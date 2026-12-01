@@ -220,7 +220,7 @@ export class TrajectoryInputError extends RangeError {
 ### 4.5 Output semantics (must match today exactly)
 
 The algorithm, constants, operation order, and rounding are a **verbatim port** of `ballistics.js` lines 56–300 at commit `a63f361`:
-- RK4 with `DT_S = 0.0005`
+- RK4 with `DT_S = 0.0005` (velocity only; position used the updated velocity, which is first order. **Superseded by `elevation-line-of-sight.md` 1.3.0 §2.2a on merge:** position by classic RK4 too)
 - 64-step bisection zero on `[-0.05, 0.05]` rad
 - `SOUND_FPS = 1125`
 - early exit at `MIN_VEL_FPS = 100`, and at 50 fps in the zero solver

@@ -1,6 +1,10 @@
 # Contract: Printable step-interval range card (S25-12)
 
-**Version:** 1.2.0 · **Date:** 2026-11-30 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking; Q3 is resolved; Q4 is new and non-blocking.
+**Version:** 1.3.0 · **Date:** 2026-12-01 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking; Q3 is resolved; Q4 is new and non-blocking.
+
+**1.3.0 amendments (PR #249 head 90e3419). Two code changes:**
+- **A9 No `lastReq` fallback (devsecops Medium).** After compute → import → unit toggle, `setUnitSystem` passes the stale `lastReq` with the imported results. The 1.1.0 fallback then printed the previous run's zero, wind and max range over imported rows and cut them at the old cap. Conditions now come **only** from `results[0].request` when it has a usable zero; otherwise there are none. The row cap for a result without a request comes from the imported top-level `maxRangeMeters`. `req` is no longer read. §4.2 step 3, RC17 rewritten, new RC29. The alternative, resetting `lastReq` on import, was rejected: sweep and truing read `lastReq`, and the card should not depend on that global.
+- **A10 Fail-closed withholding.** The card withheld only an exact `'unverified'`. It now uses `isElevationTrusted`/`isWindTrusted` from `provenance.js`, the single fail-closed rule in `elevation-line-of-sight.md` §6.6 (1.3.0): a value is trusted only if provenance is absent, or the axis is exactly `'verified'` or `'corrected'`. §3.2, RC25. This needs PR #252 (ELEV-2) underneath, which the integration-branch order already provides.
 
 **1.2.0 amendments (PR #249 rework, head 996a309). The contract catches up with three review fixes:**
 - **A6 Fourth call site.** `setUnitSystem` re-renders the card during a sweep (§4.4). Already implemented; add test B-RC5.
@@ -98,7 +102,7 @@ export function initRangeCard();
 /**
  * Render (or re-render) #rangeCardTable from the latest results.
  * @param {object[]|null} results
- * @param {object|null}   req        fallback request (lastReq), used only when results[0] has no usable request (§4.2 step 3); may be {} after a JSON import
+ * @param {object|null}   _req       ignored since 1.3.0 (kept so call sites don't change); conditions come only from results[0].request (§4.2 step 3)
  * @param {'metric'|'imperial'} [unitSystem='metric']
  */
 export function renderRangeCard(results, req, unitSystem = 'metric');
@@ -169,9 +173,9 @@ rows = points
   }))
 ```
 
-- **Provenance (1.1.0).** `buildRangeCardRows` receives `result.provenance` (only imported results have one; see `elevation-line-of-sight.md` §6). Read it with optional chaining; don't import `provenance.js`.
-  - `provenance?.elevation === 'unverified'` → `drop` and `elevMoa` are `'–'` on every row.
-  - `provenance?.wind === 'unverified'` → `wind` and `windMoa` are `fmtAbs(v)`: `'–'` if not finite; otherwise `r = Math.round(Math.abs(v) * 10) / 10`, and the text is `r.toFixed(1)` when `r === 0`, else `'±' + r.toFixed(1)` (U+00B1). `v` is the same display value the signed path uses.
+- **Provenance (1.1.0; fail-closed since 1.3.0).** `buildRangeCardRows` receives `result.provenance` (only imported results have one; see `elevation-line-of-sight.md` §6). It decides trust with `isElevationTrusted({ provenance })` and `isWindTrusted({ provenance })` imported from `./provenance.js`. It does **not** compare strings itself, so the card can't drift from the other surfaces.
+  - Elevation not trusted → `drop` and `elevMoa` are `'–'` on every row.
+  - Wind not trusted → `wind` and `windMoa` are `fmtAbs(v)`: `'–'` if not finite; otherwise `r = Math.round(Math.abs(v) * 10) / 10`, and the text is `r.toFixed(1)` when `r === 0`, else `'±' + r.toFixed(1)` (U+00B1). `v` is the same display value the signed path uses.
   - Any other value, or no provenance: the signed values above.
 - Keep the input order. Engine points are already ascending.
 - `toDisplay` returns non-numbers unchanged, so `fmt1` and `fmtInt` must check `Number.isFinite` on their argument. A missing or `NaN` field renders `–` (U+2013).
@@ -255,7 +259,8 @@ Zero {zero} {rUnit} · Sight {sh} {shUnit} · Angle {ang}° · Wind {ws} {wsUnit
    - hide `#rangeCardConditions` and empty its text
    - set `#rangeCardPrintBtn.disabled = true`
    - return.
-3. **(Changed in 1.1.0.)** `hasZero = o => o != null && typeof o === 'object' && Number.isFinite(o.zeroRangeMeters) && o.zeroRangeMeters > 0`. `effReq = hasZero(results[0].request) ? results[0].request : (hasZero(req) ? req : null)`. `maxM = effReq?.maxRangeMeters` (non-finite means no cap).
+3. **(Changed again in 1.3.0.)** `hasZero = o => o != null && typeof o === 'object' && Number.isFinite(o.zeroRangeMeters) && o.zeroRangeMeters > 0`. `effReq = hasZero(results[0].request) ? results[0].request : null`. **The `req` argument is not read.** `maxM = effReq ? effReq.maxRangeMeters : results[0].maxRangeMeters`: the second is the top-level value `io.js` keeps on imported results. Non-finite or ≤ 0 means no cap.
+   - Why 1.3.0: the only case where `results[0]` lacks a request is an import, and for an import the `req` the card receives is either `{}` (render on import) or a **stale** `lastReq` (any later re-render, e.g. a unit toggle). A stale one printed the previous run's conditions over imported rows and cut them at the previous cap. There is no case where the fallback is both used and right.
    - Why: `results[0].request` is the exact object the displayed rows were computed from (`engine-async.ts` returns the caller's `params`). `lastReq` is assigned before a run succeeds (`ballistics.js` line 767), so after a failed run it describes inputs that produced no results. JSON imports have no `request`, so they still fall back to `req` (`{}` today, so no conditions line and no cap).
    - 1.0.0 had the opposite order (`req` first).
 4. Build into a `DocumentFragment`, then `table.replaceChildren(fragment)` **once**. This makes re-renders idempotent, with no duplicate `thead`/`tbody` on a unit toggle or rerun.
@@ -414,7 +419,7 @@ window 'afterprint' →
 | Case | Behaviour |
 |---|---|
 | No results, `[]`, `null`, or every result has `points: []` | Empty state (§4.2 step 2); Print is disabled |
-| JSON import (`req = {}`) | Imported results have no `request`, and `req` has no zero, so there is no conditions line and no row cap (1.1.0). |
+| JSON import, any later re-render (1.3.0) | Imported results have no `request`: no conditions line, and the cap is the imported `maxRangeMeters` (if any). A stale `lastReq` passed as `req` is ignored. |
 | Failed run, then a unit toggle (1.1.0) | The card re-renders the previous results with **their own** request's conditions, not the failed inputs |
 | Imported result with `provenance.elevation === 'unverified'` (1.1.0) | `Drop` and `MOA↑` show `–` |
 | Imported result with `provenance.wind === 'unverified'` (1.1.0) | `Wind` and `Wind MOA` show `±` and the size, e.g. `±30.0` |
@@ -463,6 +468,8 @@ REQ  = { zeroRangeMeters: 200, maxRangeMeters: 500, sightHeightMm: 38.1, shootin
          windSpeedKph: 16, windDirectionDeg: 90, temperatureC: 15, altitudeMeters: 0 }
 OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's lastReq
 ```
+1.3.0: because `req` is no longer read (§4.2 step 3), every test result that expects a conditions line or a REQ cap (RC12, RC13, RC16, RC18, RC26) carries `request: REQ` on the result object itself. Passing REQ only as the second argument now gives no conditions, and RC17(c) asserts exactly that.
+
 1.1.0: P500's drift is negative because wind from 90° comes from the right (PR #247). REQ's zero moves to 200 m so that P100 (above the line of sight, before the zero) and P500 are physically consistent with it.
 
 | Name | Assertion |
@@ -483,7 +490,7 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 | RC14 heading suffix | `dragModel` of `'custom'` gives `· CUSTOM`. A missing `dragModel` gives the name only. `'G1'` gives `· G1`. |
 | RC15 XSS | Bullet name `<img src=x onerror=alert(1)>` appears as literal heading text, and `document.querySelector('#rangeCard img')` is `null` |
 | RC16 trajectory ends early | Points up to 300 with REQ max 500 → the last row is `.range-card-note-row` with text `Trajectory ends at 300 m.`. A result with `points: []` next to a normal one shows `No trajectory data.` |
-| RC17 request precedence (rewritten in 1.1.0) | (a) `results[0].request = REQ`, `req = {}` → conditions from REQ (`Zero 200 m`), cap 500. (b) `results[0].request = REQ`, `req = OTHER` → still REQ (`Zero 200 m`), never `Zero 300 m`. (c) `results[0]` has no `request`, `req = REQ` → REQ. (d) neither has a zero → conditions hidden, no cap. (e) `results[0].request = { zeroRangeMeters: 0 }`, `req = REQ` → REQ |
+| RC17 request source (rewritten in 1.3.0) | (a) `results[0].request = REQ`, `req = {}` → conditions from REQ (`Zero 200 m`), cap 500. (b) `results[0].request = REQ`, `req = OTHER` → still REQ, never `Zero 300 m`. (c) `results[0]` has no `request`, `req = REQ` → **no** conditions line, print title row exactly `RANGE CARD`, and no cap unless `results[0].maxRangeMeters` is set. (d) neither has a zero → conditions hidden, no cap. (e) `results[0].request = { zeroRangeMeters: 0 }`, `req = REQ` → no conditions |
 | RC18 idempotent re-render | Rendering twice (metric, then imperial) leaves exactly one `thead`, and the first header is `Range (yd)` |
 | RC19 print sets the class | After `initRangeCard()` and a render, `window.print` is mocked to record `documentElement.classList.contains('print-range-card')`. Clicking `#rangeCardPrintBtn` records `true`. Dispatching `beforeprint` keeps it; dispatching `afterprint` removes it. |
 | RC20 stale-class self-heal | Add the class manually, then dispatch `beforeprint` with no click: the class is removed |
@@ -491,7 +498,8 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 | RC22 disabled before results | After `initRangeCard()` and before any render, `#rangeCardPrintBtn.disabled === true`, and `btn.click()` does not call `window.print` (native disabled semantics) |
 | RC23 no HTML sinks (source guard) | Reading `app/range-card.js` as text: it does not match `/innerHTML\|insertAdjacentHTML\|outerHTML/` |
 | RC24 missing DOM | `initRangeCard()` without the button does not throw and adds no window listeners. `renderRangeCard(...)` with `#rangeCardTable` removed returns without throwing. |
-| RC25 provenance (1.1.0) | `buildRangeCardRows([P0, P500], 500, 'metric', { elevation: 'unverified', wind: 'verified' })`: P500 `drop '–'`, `elevMoa '–'`, `wind '-30.0'`. With `{ elevation: 'verified', wind: 'unverified' }`: P500 `drop '-150.0'`, `wind '±30.0'`, `windMoa '±2.1'`; P0 `wind '0.0'`, `windMoa '–'`. Imperial wind unverified: `'±11.8'`. `{ elevation: 'corrected' }` and `undefined` behave as trusted. `renderRangeCard` passes `r.provenance` through |
+| RC25 provenance (1.1.0) | `buildRangeCardRows([P0, P500], 500, 'metric', { elevation: 'unverified', wind: 'verified' })`: P500 `drop '–'`, `elevMoa '–'`, `wind '-30.0'`. With `{ elevation: 'verified', wind: 'unverified' }`: P500 `drop '-150.0'`, `wind '±30.0'`, `windMoa '±2.1'`; P0 `wind '0.0'`, `windMoa '–'`. Imperial wind unverified: `'±11.8'`. **Fail-closed (1.3.0):** `undefined` and `{ elevation: 'corrected', wind: 'verified' }` → both trusted. `{ elevation: 'corrected' }` → elevation trusted, **wind withheld** (missing axis). `{ elevation: 'bogus', wind: 'verified' }` → elevation withheld. `null`, `'verified'` and `[]` as the provenance → both withheld. `renderRangeCard` passes `r.provenance` through. With `provenance.js` mocked to distrust everything, both axes are withheld, which proves the card delegates |
+| RC29 compute → import → unit toggle (1.3.0, the devsecops Medium) | `renderRangeCard([computed with request REQ], REQ, 'metric')`. Then `renderRangeCard([imported: no request, maxRangeMeters 1000, points to 1000 m], {}, 'metric')`. Then the same imported results with `req = REQ` (the stale `lastReq`) in `'imperial'`. After the last render: `#rangeCardConditions` hidden and empty; the print title row is exactly `RANGE CARD`; the last data row is the 1000 m point (≈ `1094` yd), not cut at REQ's 500 m; no text in the card contains `Zero` |
 | RC27 print title row (1.2.0) | After RC12's render, the first `thead tr` is `.range-card-print-only` with one `td[colspan="7"]` whose text is `RANGE CARD · ` + the exact §3.3 metric string. With `req = {}` and no `results[0].request`, it is exactly `RANGE CARD`. The column row is the second `thead tr` |
 | RC28 continuation rows (1.2.0) | 41 data points: no `.range-card-continued-row`, no `--long` class, 42 body rows. 81 points: 1 continuation row, placed before data row 40, text `{name} · G1 (continued)`, and the `tbody` has `range-card-section--long`. 82 points: 2 (before rows 40 and 80). 80 points: 1 (row 80 doesn't exist). Bullet name `<b>x</b> (continued)` stays literal text |
 | RC26 failed-run scenario (1.1.0) | Render with `results[0].request = REQ` and `req = REQ`, then re-render the same `results` with `req = OTHER` in imperial: conditions read `Zero 219 yd`, not `Zero 328 yd` |
@@ -550,6 +558,7 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 | F6 | BACKLOG: S25-12 marked done | Included in the same PR |
 | F7 (1.1.0) | Rework PR #249 for A1–A4: fixtures and RC3/RC4/RC10/RC17, `effReq` precedence, conditions tokens, provenance parameter | RC1–RC26 pass at 100 % coverage |
 | F8 (1.1.0) | Merge only after ELEV-1, through `chore/elev-integration` (`elevation-line-of-sight.md` §10.3) | Not on `main` before ELEV-1 |
+| F10 (1.3.0) | **Code changes:** §4.2 step 3 (no `req` fallback; imported `maxRangeMeters` as cap) and §3.2 (trust via `provenance.js`). Rebase on ELEV-2. Update RC17 and RC25; add RC29 | RC1–RC29 pass at 100 % coverage; knip clean |
 | F9 (1.2.0) | Code already at 996a309: the fourth call site and the print continuation. **Change required:** `.range-card-note-row td` to `color: var(--text); font-style: italic;`. Add tests B-RC5, RC27, RC28, CSS-RC3, CSS-RC4 where missing; run the §5.1a manual print check | Tests pass at 100 % coverage; manual check recorded in the PR |
 
 **Backend tasks:** none.

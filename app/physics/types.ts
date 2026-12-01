@@ -40,7 +40,7 @@ export interface TrajectoryParams {
   readonly temperatureC: number;         // [-50, 60]
   readonly windDirectionDeg?: number | null;       // [0, 360], where wind comes FROM relative to line of fire (0 = headwind, 90 = from right); default 90
   readonly sightHeightMm?: number | null;          // <= 150; default 38.1
-  readonly shootingAngleDegrees?: number | null;   // [-45, 45]; default 0
+  readonly shootingAngleDegrees?: number | null;   // [-45, 45]; line-of-sight angle, positive = uphill; default 0. The rifle is zeroed on level ground.
   readonly dragModel?: DragModel | null;           // default 'G1'
   readonly twistRateInchesPerTurn?: number | null; // [1, 100]; absent = spin drift disabled (FEAT-1)
   readonly latitudeDeg?: number | null;  // [-90, 90], north positive. Coriolis needs BOTH latitudeDeg and azimuthDeg (FEAT-2)
@@ -54,8 +54,8 @@ export interface TrajectoryParams {
 
 /** One output sample. Every value is rounded as specified in §4.5. */
 export interface TrajectoryPoint {
-  rangeMeters: number;
-  dropCm: number;
+  rangeMeters: number;          // distance along the line of sight (slant range)
+  dropCm: number;               // path relative to the line of sight, cm, perpendicular to it; negative = below; −sightHeight at range 0 (ELEV-1)
   velocityMps: number;
   energyJoules: number;
   windDriftCm: number;          // cm, positive = right. Wind from the right (0 < windDirectionDeg < 180) gives negative values.
@@ -70,7 +70,7 @@ export interface TrajectoryResult {
   readonly bullet: Bullet;            // the SAME object reference passed in
   readonly request: TrajectoryParams; // the SAME object reference passed in
   readonly points: TrajectoryPoint[];
-  readonly maxOrdinateCm: number;
+  readonly maxOrdinateCm: number;     // highest path above the line of sight within maxRange, cm (ELEV-1)
   readonly maxOrdinateRangeMeters: number;
   readonly supersonicLimitMeters: number;
   readonly densityAltitudeMeters: number;
@@ -81,7 +81,7 @@ export interface TrajectoryResult {
 export interface SolveBCParams {
   readonly weightG: number;
   readonly mvMps: number;
-  readonly measuredDropCm: number;
+  readonly measuredDropCm: number;    // path relative to the line of sight at rangeM, negative = below; 100 m zero, 38.1 mm sight; rangeM must exceed 100
   readonly rangeM: number;
   readonly altM: number;
   readonly tempC: number;

@@ -179,6 +179,87 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
     expect(parsed[0].points[1].rangeMeters).toBe(100);
   });
 
+  describe('ELEV-2 export format (I18, I19)', () => {
+    const FOOTER = '_Drop is measured from the line of sight (negative = below). Wind drift: positive = right. Format version 2._';
+    const points = [
+      { rangeMeters: 0,   dropCm: -3.8, velocityMps: 800, energyJoules: 3500, windDriftCm: 0,    timeOfFlightSec: 0 },
+      { rangeMeters: 100, dropCm: -5,   velocityMps: 750, energyJoules: 3000, windDriftCm: -3.5, timeOfFlightSec: 0.13 },
+    ];
+    const result = (name, provenance) => ({ bullet: { name }, points, ...(provenance ? { provenance } : {}) });
+    const noElevation = { elevation: 'unverified', wind: 'verified' };
+    const noWind = { elevation: 'corrected', wind: 'unverified' };
+    const output = () => global.Blob.mock.calls[global.Blob.mock.calls.length - 1][0][0];
+    /** Data rows of a CSV or Markdown export, split into cells. */
+    const csvRows = () => output().split('\n').slice(1).map(row => row.split(','));
+    const mdRows = () => output().split('\n').filter(l => /^\| \d/.test(l))
+      .map(row => row.split('|').slice(1, -1).map(c => c.trim()));
+
+    test('I18: every JSON result starts with exportVersion 2 and keeps only its own provenance', () => {
+      const computed = { ...result('A'), request: { zeroRangeMeters: 100 } };
+      const imported = { ...result('B', noElevation), maxRangeMeters: 500 };
+      io.exportJSON([computed, imported]);
+      const exported = JSON.parse(output());
+      expect(exported.map(r => Object.keys(r)[0])).toEqual(['exportVersion', 'exportVersion']);
+      expect(exported.map(r => r.exportVersion)).toEqual([2, 2]);
+      expect(exported[0]).not.toHaveProperty('provenance');
+      expect(exported[0].request).toEqual({ zeroRangeMeters: 100 });
+      expect(exported[1].provenance).toEqual(noElevation);
+      expect(exported[1].maxRangeMeters).toBe(500);
+      // Values are re-exported as stored
+      expect(exported[1].points.map(p => [p.dropCm, p.windDriftCm])).toEqual([[-3.8, 0], [-5, -3.5]]);
+      expect(computed).not.toHaveProperty('exportVersion');
+    });
+
+    test('I19: trajectory CSV leaves unverified drop empty', () => {
+      io.exportTrajectoryCSV([result('A'), result('E', noElevation), result('W', noWind)]);
+      expect(csvRows().map(r => r[3])).toEqual(['-0.038', '-0.05', '', '', '-0.038', '-0.05']);
+    });
+
+    test('I19: trajectory CSV leaves unverified drop empty in imperial units', () => {
+      io.exportTrajectoryCSV([result('E', noElevation)], 'imperial');
+      expect(csvRows().map(r => r[3])).toEqual(['', '']);
+    });
+
+    test('I19: full CSV empties unverified cells and the muzzle angles', () => {
+      io.exportCSV([result('A'), result('E', noElevation), result('W', noWind)], computeAdjustments);
+      // Drop, Wind Drift, MOA, MRAD
+      expect(csvRows().map(r => [r[2], r[5], r[7], r[8]])).toEqual([
+        ['-3.8', '0',    '',    ''],
+        ['-5',   '-3.5', '1.7', '0.5'],
+        ['',     '0',    '',    ''],
+        ['',     '-3.5', '',    ''],
+        ['-3.8', '',     '',    ''],
+        ['-5',   '',     '1.7', '0.5'],
+      ]);
+    });
+
+    test('I19: Markdown dashes unverified cells and the muzzle angles', () => {
+      io.exportMarkdown([result('A'), result('E', noElevation), result('W', noWind)], { computeAdjustments, escapeHtml });
+      // Drop, Wind Drift, MOA, MRAD
+      expect(mdRows().map(r => [r[1], r[4], r[5], r[6]])).toEqual([
+        ['-3.8', '0',    '–',   '–'],
+        ['-5',   '-3.5', '1.7', '0.5'],
+        ['–',    '0',    '–',   '–'],
+        ['–',    '-3.5', '–',   '–'],
+        ['-3.8', '0',    '–',   '–'],
+        ['-5',   '±3.5', '1.7', '0.5'],
+      ]);
+    });
+
+    test.each([['computed', undefined], ['imported', noElevation]])(
+      'I19: the Markdown footer ends every export (%s)', (_label, provenance) => {
+        io.exportMarkdown([result('A', provenance)], { computeAdjustments, escapeHtml });
+        expect(output().endsWith(`\n\n${FOOTER}`)).toBe(true);
+        expect(output().split(FOOTER)).toHaveLength(2);
+      },
+    );
+
+    test('CSV and Markdown keep their columns', () => {
+      io.exportCSV([result('E', noElevation)], computeAdjustments);
+      for (const row of output().split('\n')) expect(row.split(',')).toHaveLength(10);
+    });
+  });
+
   test('exportPNG skips missing canvas and downloads dataURL when canvas exists', () => {
     const toDataURL = jest.fn(() => 'data:image/png;base64,abc');
     HTMLCanvasElement.prototype.toDataURL = toDataURL;
@@ -289,7 +370,8 @@ describe('importResultsFromFile', () => {
       bullet: { id: 'x', name: 'Test', muzzleVelocityMps: 800, ballisticCoefficientG7: 0.224 },
       points: [{ rangeMeters: 0, dropCm: 0, coriolisVerticalCm: 1.2 }],
       maxOrdinateCm: 5,
-    }]);
+      provenance: { elevation: 'unverified', wind: 'verified' },
+    }], expect.any(Set));
   });
 
   test('accepts null for optional BC fields (G5/G7) and omits them from imported bullet', async () => {
@@ -307,7 +389,8 @@ describe('importResultsFromFile', () => {
     expect(onImported).toHaveBeenCalledWith([{
       bullet: { id: 'x', name: 'Test', muzzleVelocityMps: 800 },
       points: [],
-    }]);
+      provenance: { elevation: 'unverified', wind: 'verified' },
+    }], expect.any(Set));
   });
 
   describe('max range', () => {
@@ -323,7 +406,12 @@ describe('importResultsFromFile', () => {
       expect(setError.mock.calls).toEqual([[null]]);
       return onImported.mock.calls[0][0][0];
     }
-    const bare = { bullet: { id: 'x', name: 'Test' }, points: [] };
+    // A file without exportVersion is legacy; with no points its elevation cannot be converted.
+    const bare = {
+      bullet: { id: 'x', name: 'Test' },
+      points: [],
+      provenance: { elevation: 'unverified', wind: 'verified' },
+    };
 
     test.each(['0.5', '914.44', '5000'])('keeps %s from request and nothing else of the request', async value => {
       const result = await importMembers(
