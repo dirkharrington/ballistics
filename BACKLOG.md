@@ -3224,7 +3224,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-12 — Printable step-interval range card · FE · Size M [Should Have]
+### S25-12 — Printable step-interval range card · FE · Size M [Should Have] ✅ Done (PR #249)
 
 **As a** shooter heading to the range, **I want** to print a clean single-page data card at every step interval, **so that** I have drop, drift, and energy without manually entering individual distances in the DOPE tool.
 
@@ -3272,6 +3272,32 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 ### ~~BUG-WIND-DIR · Wind drift and DOPE wind clicks reversed · FE / Physics · Size XS [Must Have, safety]~~ ✅ Done (PR #247)
 
 Wind direction is where the wind comes from, but wind from the right produced rightward drift and "dial L". The engine sign is flipped (positive drift = right), the E/W menu labels and tooltip are corrected, and direction is pinned by `tests/wind-direction.test.js`.
+
+---
+
+### ~~ELEV-2 · Line-of-sight elevation: versioned result files and interface · FE · Size M [Must Have, safety]~~ ✅ Done (PR #252)
+
+UI and file half of the line-of-sight fix (contract `contracts/elevation-line-of-sight.md` §6–§10, ADR 012); ships together with ELEV-1 (engine). JSON exports carry `exportVersion: 2`; older files are corrected only under the contract's rules and are otherwise hidden; a one-time notice tells returning users to discard old DOPE cards; truing and the BC back-calculator require a range beyond the zero; the muzzle row shows no angles.
+
+**Follow-up:** set `lastReq` only after a successful run (§10.3).
+
+---
+
+### ~~ELEV-1 · Drop measured from the line of sight (engine) · Physics · Size M [Must Have, safety]~~ ✅ Done (PR #253)
+
+The engine reported bore-line drop as line-of-sight drop, so elevation corrections made shots land about 2–4 MOA high. `dropCm` and the maximum ordinate are now measured from the line of sight, the rifle is zeroed on level ground with inclined shots integrated in the line-of-sight frame, `solveBC` uses the same frame (range beyond 100 m), and position is integrated by full RK4. Contract: `contracts/elevation-line-of-sight.md`. Ships to `main` together with the ELEV-2 files and UI work.
+
+---
+
+### ENG-TRAIL-ROW · Phase-dependent extra row past maximum range · Physics · Size XS [Could Have, low priority]
+
+`integrateTrajectoryFps` sometimes emits one extra row at `maxRange + step`: only when an integration step lands within 0.01 yd of the loop's exit. The row reaches the table, chart and exports. Suggested fix (contract `elevation-line-of-sight.md` Q7): emit sample rows only while `nextYd ≤ maxRangeYd + 0.01`, keeping the loop bound so max-ordinate and supersonic tracking do not change. Check every consumer of the last point; the golden fixture needs a structural re-baseline.
+
+---
+
+### RANGE-IMPORT-CAP · Range card caps every imported bullet at the first one's max range · FE · Size XS [Could Have, low priority]
+
+An imported file whose results have different max ranges (hand-edited or merged; the app writes one per file) cuts later bullets' rows at the first result's limit, with no note. Rows shown are correct. Found in the PR #249 review and accepted by the user as a follow-up. Fix: cap per result (`r.request?.maxRangeMeters ?? r.maxRangeMeters`, as the charts do), add a mixed-range test, and have the architect amend `contracts/s25-12-range-card.md` §4.2 step 3, including its stale "fall back to `req`" text and the stale `s25-12` 1.1.0 references in `contracts/elevation-line-of-sight.md`.
 
 ---
 

@@ -2,16 +2,21 @@ import { escapeHtml, formatNumber, computeAdjustments } from './prefs.js';
 import { colorFor } from './charts.js';
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { resultSpeedOfSound, formatMach } from './mach.js';
+import { isElevationTrusted, isWindTrusted, formatUnverified } from './provenance.js';
 
 export const TABLE_CHUNK_THRESHOLD = 500;
 export const TABLE_CHUNK_SIZE      = 250;
 
+/** Adjustments of a row that has no angle to show; NaN sorts last. */
+const NO_ADJUSTMENT = Object.freeze({ moa: NaN, mrad: NaN });
+
+/** Sort keys. A withheld value sorts last (drop) or by size only (wind of unknown direction). */
 export const SORTABLE_COLUMNS = Object.freeze({
   range:     (p, _adj) => p.rangeMeters,
-  drop:      (p, _adj) => p.dropCm,
+  drop:      (p, _adj, trust) => (trust?.elevation === false ? NaN : p.dropCm),
   velocity:  (p, _adj) => p.velocityMps,
   energy:    (p, _adj) => p.energyJoules,
-  windDrift: (p, _adj) => p.windDriftCm,
+  windDrift: (p, _adj, trust) => (trust?.wind === false ? Math.abs(p.windDriftCm) : p.windDriftCm),
   time:      (p, _adj) => p.timeOfFlightSec,
   moa:       (_p, adj) => adj.moa,
   mrad:      (_p, adj) => adj.mrad,
@@ -41,7 +46,13 @@ function _updateTableHeaders(unitSystem) {
   });
 }
 
-function _formatTableRow({ p, adj, color, escapedName, sos }, showSpinDrift, showCoriolis, showEotvos, unitSystem) {
+/** `+` before positive values; a dash when there is no angle (NaN). */
+function _signedAngle(value) {
+  if (Number.isNaN(value)) return '–';
+  return `${value > 0 ? '+' : ''}${value}`;
+}
+
+function _formatTableRow({ p, adj, trust, color, escapedName, sos }, showSpinDrift, showCoriolis, showEotvos, unitSystem) {
   const dUnit  = unitLabel('drop', unitSystem);
   const drUnit = unitLabel('drift', unitSystem);
   const rangeVal = toDisplay('range', p.rangeMeters, unitSystem);
@@ -52,17 +63,19 @@ function _formatTableRow({ p, adj, color, escapedName, sos }, showSpinDrift, sho
   const spinVal  = toDisplay('drift', p.spinDriftCm ?? 0, unitSystem);
   const corVal   = toDisplay('drift', p.coriolisDeflectionCm ?? 0, unitSystem);
   const eotVal   = toDisplay('drop', p.coriolisVerticalCm ?? 0, unitSystem);
+  const dropText = trust.elevation ? `${dropVal > 0 ? '+' : ''}${dropVal} ${dUnit}` : '–';
+  const windText = trust.wind ? `${windVal > 0 ? '+' : ''}${windVal}` : formatUnverified(windVal);
   return `
         <tr>
           <td><span class="bullet-tag" style="background:${color}"></span>${escapedName}</td>
           <td>${rangeVal}</td>
-          <td>${dropVal > 0 ? '+' : ''}${dropVal} ${dUnit}</td>
+          <td>${dropText}</td>
           <td>${formatNumber(velVal)}</td>
           <td>${formatNumber(enVal)}</td>
-          <td>${windVal > 0 ? '+' : ''}${windVal} ${drUnit}</td>
+          <td>${windText} ${drUnit}</td>
           <td>${p.timeOfFlightSec}s</td>
-          <td>${adj.moa > 0 ? '+' : ''}${adj.moa}</td>
-          <td>${adj.mrad > 0 ? '+' : ''}${adj.mrad}</td>
+          <td>${_signedAngle(adj.moa)}</td>
+          <td>${_signedAngle(adj.mrad)}</td>
           <td>${formatMach(p.velocityMps, sos)}</td>
           ${showSpinDrift ? `<td>${spinVal.toFixed(1)} ${drUnit}</td>` : ''}
           ${showCoriolis ? `<td>${corVal >= 0 ? '+' : ''}${corVal.toFixed(1)} ${drUnit}</td>` : ''}
@@ -101,9 +114,12 @@ export function renderTable(results, unitSystem = _tableUnitSystem) {
       const color       = colorFor(r.bullet);
       const escapedName = escapeHtml(r.bullet.name);
       const sos         = resultSpeedOfSound(r);
+      const trust       = { elevation: isElevationTrusted(r), wind: isWindTrusted(r) };
       r.points.forEach(p => {
-        const adj = computeAdjustments(p.dropCm, p.rangeMeters);
-        _cachedTableRows.push({ r, p, adj, color, escapedName, sos });
+        const adj = trust.elevation && p.rangeMeters !== 0
+          ? computeAdjustments(p.dropCm, p.rangeMeters)
+          : NO_ADJUSTMENT;
+        _cachedTableRows.push({ r, p, adj, trust, color, escapedName, sos });
       });
     });
   }
@@ -114,8 +130,8 @@ export function renderTable(results, unitSystem = _tableUnitSystem) {
     const getValue = SORTABLE_COLUMNS[sortColumn];
     const dir = sortDirection === 'asc' ? 1 : -1;
     rows.sort((a, b) => {
-      const va = getValue(a.p, a.adj);
-      const vb = getValue(b.p, b.adj);
+      const va = getValue(a.p, a.adj, a.trust);
+      const vb = getValue(b.p, b.adj, b.trust);
       const aFin = Number.isFinite(va);
       const bFin = Number.isFinite(vb);
       if (!aFin && !bFin) return 0;

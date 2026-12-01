@@ -84,6 +84,111 @@ describe('CSS compositor & paint hygiene (PERF-25)', () => {
   });
 });
 
+describe('Range card print isolation (S25-12)', () => {
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  // Bodies of every `@media print { ... }` block, found by brace matching.
+  const printBlocks = [];
+  for (const m of cssNoComments.matchAll(/@media\s+print\s*\{/g)) {
+    const start = m.index + m[0].length;
+    let depth = 1;
+    let i = start;
+    for (; i < cssNoComments.length && depth > 0; i++) {
+      if (cssNoComments[i] === '{') depth++;
+      else if (cssNoComments[i] === '}') depth--;
+    }
+    printBlocks.push(cssNoComments.slice(start, i - 1));
+  }
+  const rangeCardBlock = printBlocks.find(b => b.includes('html.print-range-card')) ?? '';
+
+  test('CSS-RC1: a print block shows #rangeCard and hides every other card under the class', () => {
+    expect(rangeCardBlock).toMatch(/html\.print-range-card\s+#rangeCard\s*\{[^}]*display\s*:\s*block\s*!important/);
+    expect(rangeCardBlock).toMatch(
+      /html\.print-range-card\s+\.tool-card:not\(#rangeCard\)\s*\{[^}]*display\s*:\s*none\s*!important/);
+  });
+
+  test('CSS-RC1: every selector in the range card print block is scoped to the class', () => {
+    const selectors = [...rangeCardBlock.matchAll(/([^{}]+)\{[^}]*\}/g)]
+      .flatMap(m => m[1].split(','))
+      .map(s => s.trim());
+    expect(selectors.length).toBeGreaterThan(0);
+    expect(selectors.filter(s => !s.startsWith('html.print-range-card '))).toEqual([]);
+  });
+
+  test('range card print repeats the header, keeps rows whole and lifts the scroll cap', () => {
+    expect(rangeCardBlock).toMatch(/#rangeCardTable\s+thead\s*\{[^}]*display\s*:\s*table-header-group/);
+    expect(rangeCardBlock).toMatch(/#rangeCardTable\s+tr\s*\{[^}]*break-inside\s*:\s*avoid/);
+    expect(rangeCardBlock).toMatch(/#rangeCardTableWrap\s*\{[^}]*max-height\s*:\s*none\s*!important/);
+  });
+
+  test('CSS-RC2: the default DOPE print rule is still present', () => {
+    expect(printBlocks.some(b =>
+      /\.tool-card:not\(#dopeCard\)\s*\{\s*display\s*:\s*none\s*!important/.test(b))).toBe(true);
+  });
+
+  test('CSS-RC3: print-only rows are hidden on screen and shown in the range card print', () => {
+    expect(blockFor('.range-card-table .range-card-print-only')).toMatch(/display\s*:\s*none/);
+    expect(rangeCardBlock).toMatch(
+      /#rangeCardTable\s+\.range-card-print-only\s*\{[^}]*display\s*:\s*table-row/);
+  });
+
+  test('CSS-RC3: print replaces the standalone title and conditions with the repeating header row', () => {
+    expect(rangeCardBlock).toMatch(
+      /#rangeCardTitle,\s*html\.print-range-card\s+#rangeCardConditions\s*\{\s*display\s*:\s*none\s*!important/);
+  });
+
+  test('CSS-RC3: long sections and their continuation rows start a new printed page', () => {
+    expect(rangeCardBlock).toMatch(
+      /\.range-card-continued-row,\s*html\.print-range-card\s+#rangeCardTable\s+\.range-card-section--long:not\(\[data-bullet-index="0"\]\)\s*\{\s*break-before\s*:\s*page/);
+  });
+
+  test('CSS-RC4: note rows are full-contrast italics and no range card rule uses the dim colour', () => {
+    const note = blockFor('.range-card-note-row td');
+    expect(note).toMatch(/(^|;)\s*color\s*:\s*var\(--text\)\s*(;|$)/);
+    expect(note).toMatch(/font-style\s*:\s*italic/);
+    const rules = [...cssNoComments.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(m => /\.range-card|#rangeCard/.test(m[1]));
+    expect(rules.length).toBeGreaterThan(10);
+    expect(rules.filter(m => m[2].includes('var(--text-dim)')).map(m => m[1].trim())).toEqual([]);
+  });
+
+  test('printed headings and print-only rows wrap instead of widening the table', () => {
+    expect(rangeCardBlock).toMatch(
+      /\.range-card-print-only\s+td,\s*html\.print-range-card\s+#rangeCardTable\s+\.range-card-bullet-row\s+th\s*\{[^}]*white-space\s*:\s*normal/);
+  });
+
+  test('only the column header sticks, and range cells and headings are not letter-spaced', () => {
+    const block = blockFor('.range-card-table tbody th');
+    expect(block).toMatch(/position\s*:\s*static/);
+    expect(block).toMatch(/letter-spacing\s*:\s*normal/);
+    expect(blockFor('.range-card-table thead th')).toMatch(/position\s*:\s*sticky/);
+  });
+
+  // WCAG 2.x relative luminance contrast of two #rrggbb colours.
+  function contrast(a, b) {
+    const lum = hex => [1, 3, 5]
+      .map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  test.each([
+    ['dark', /:root\s*\{([^}]*)\}/],
+    ['light', /\[data-theme=["']?light["']?\]\s*\{([^}]*)\}/],
+  ])('range card text colours reach 4.5:1 on the %s panel', (_theme, themeRe) => {
+    const tokens = themeRe.exec(cssNoComments)[1];
+    const colour = name => new RegExp(`${name}\\s*:\\s*(#[0-9a-fA-F]{6})`).exec(tokens)[1];
+    expect(cssNoComments).toMatch(
+      /\.range-card-table thead th,\s*\.range-card-table tbody th\[scope="row"\],\s*#rangeCard \.tool-note\s*\{\s*color\s*:\s*var\(--text\)/);
+    expect(blockFor('.range-card-bullet-row th')).toMatch(/color\s*:\s*var\(--accent\)/);
+    for (const name of ['--text', '--accent']) {
+      expect(contrast(colour(name), colour('--panel'))).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+});
+
 describe('CSS token & rule hygiene (CLN-4)', () => {
   const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
   // Inline custom properties set via element style attributes in JS

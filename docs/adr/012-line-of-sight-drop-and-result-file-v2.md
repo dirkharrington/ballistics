@@ -33,7 +33,8 @@ Option 1 with file format B:
 
 ## Consequences
 
-- Every elevation number in the app, the exports and the golden fixture changes. Level-fire trajectories stay bit-identical in every other field, which gives the re-baseline a strong gate.
+- Every elevation number in the app, the exports and the golden fixture changes.
+- Amended 2026-12-01: the user also chose to fix the engine's first-order position update in the same story (contract 1.3.0 §2.2a), so every other field shifts slightly too. Bit-identity is replaced by a two-stage verification. Stage 1, the frame change on the old integrator, was bit-identical in level fire. Stage 2, the integrator, is checked against an independent full-RK4 reference.
 - Previously trued custom bullets become visibly wrong under the corrected engine. They can't be fixed automatically (the observation was never stored), so a one-time notice lists them.
 - Old printed DOPE cards are wrong. The same notice tells returning users to discard them.
 - Readers of exported JSON outside this app must read `exportVersion`. Files without it are bore-relative.

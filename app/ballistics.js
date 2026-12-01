@@ -33,6 +33,7 @@ import {
   writeMetricInputValue, readMetricInputValue,
 } from './units.js';
 import { loadProfiles, saveProfile, deleteProfile, isValidProfile } from './profiles.js';
+import { importNoticeLines } from './provenance.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
 import { ATMOSPHERIC_PRESETS } from './presets.js';
@@ -46,6 +47,15 @@ const TOOLS_LOAD_ERROR_MSG    = "Couldn't load the tools module. Check your conn
 const DRAG_CSV_LOAD_ERROR_MSG = "Couldn't load CSV parser. Check your connection and try again.";
 const SWEEP_LOAD_ERROR_MSG    = "Couldn't load parameter sweep tools. Check your connection and try again.";
 const DRAG_PREVIEW_LOAD_ERROR_MSG = "Couldn't load the drag curve preview. Check your connection and try again.";
+
+// One-time physics correction notice (ELEV-2, contract §7.1)
+const PHYSICS_NOTICE_KEY   = 'bv_physicsNotice';
+const PHYSICS_NOTICE_VALUE = 'los1';
+/** A stored key with one of these prefixes means the visitor has used an earlier version. */
+const APP_STORAGE_PREFIXES = Object.freeze(['bv_', 'ballistics']);
+const PHYSICS_NOTICE_MSG = 'Important: elevation was wrong in earlier versions of this app. Drop and come-ups were measured from the bore instead of your line of sight, so the DOPE card told you to dial about 2 to 4 MOA too much elevation. This version fixes that. Throw away DOPE cards and exported tables made before this update.';
+const PHYSICS_NOTICE_TRUED_MSG = 'These trued bullets were calculated from the wrong values. Re-run MV or BC truing with your own observed drops before you use them:';
+const MAX_NOTICE_BULLETS = 10;
 
 // ── Debounce utility with flush/cancel (PERF-23) ──────────────────────────────
 function debounce(fn, delayMs) {
@@ -226,6 +236,8 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   if (_toolsInitialized) {
     const toolsMod = await _loadTools();
     toolsMod.setToolsUnitSystem(unitSystem);
+    // A sweep redraws only its own charts below, so redraw the range card here.
+    if (sweepMode && sweepResults) toolsMod.renderRangeCard(lastResults, lastReq ?? {}, unitSystem);
   }
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
@@ -322,6 +334,7 @@ async function _ensureToolsLoaded() {
     _toolsInitialized = true;
     toolsMod.initTools();
     toolsMod.initDopeCard();
+    toolsMod.initRangeCard();
     toolsMod.initBcSolver(solveBCAsync);
     toolsMod.initMpbrTool();
     toolsMod.initFrhpTool();
@@ -732,6 +745,7 @@ function _readEnvExtras() {
 
 async function runSimulation() {
   if (selectedIds.size === 0) { return; }
+  _clearImportNotice();
   _scheduleAutoCompute.cancel();
   _persistInputs.flush();
   _setSimulationError(null);
@@ -816,11 +830,47 @@ function exportJSON() {
   return _withIo(io => io.exportJSON(lastResults));
 }
 
+/** Hide #importNotice and drop what it said. */
+function _clearImportNotice() {
+  const noticeEl = document.getElementById('importNotice');
+  /* istanbul ignore next -- #importNotice is always present in the app shell */
+  if (!noticeEl) return;
+  noticeEl.hidden = true;
+  noticeEl.textContent = '';
+}
+
+/** Say what an import corrected or hid. Lines carry file-supplied names: textContent only. */
+function _showImportNotice(results, correctedThisImport) {
+  const lines = importNoticeLines(results, correctedThisImport);
+  const noticeEl = document.getElementById('importNotice');
+  /* istanbul ignore next -- #importNotice is always present in the app shell */
+  if (!noticeEl) return;
+  if (lines.length === 0) return;
+  // Unhide first so the live region is exposed when its text arrives.
+  noticeEl.hidden = false;
+  for (const line of lines) {
+    const lineEl = document.createElement('p');
+    lineEl.textContent = line;
+    noticeEl.appendChild(lineEl);
+  }
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.id = 'importNoticeDismiss';
+  dismissBtn.textContent = 'Got it';
+  dismissBtn.addEventListener('click', () => {
+    _clearImportNotice();
+    const focusTarget = document.getElementById('importJsonBtn') ?? document.body;
+    focusTarget.focus();
+  });
+  noticeEl.appendChild(dismissBtn);
+}
+
 function importResultsFromFile(file) {
+  _clearImportNotice();
   return _withIo(io => io.importResultsFromFile(file, {
     hexColorRe: HEX_COLOR_RE,
     setError: _setSimulationError,
-    onImported: async (sanitized) => {
+    onImported: async (sanitized, correctedThisImport) => {
       lastResults = sanitized;
       try {
         await renderResults(sanitized, {});
@@ -828,6 +878,7 @@ function importResultsFromFile(file) {
         lastResults = [];
         throw err;
       }
+      _showImportNotice(sanitized, correctedThisImport);
       const exportBtn = document.getElementById('exportCsvBtn');
       /* istanbul ignore else -- #exportCsvBtn is always present in the app shell */
       if (exportBtn) exportBtn.style.display = '';
@@ -882,6 +933,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
       const toolsMod = await _ensureToolsLoaded();
       _dopeDirty = false;
       toolsMod.renderDopeCard(results, req, sys);
+      toolsMod.renderRangeCard(results, req, sys);
       toolsMod.renderMpbrTool(results, sys);
       toolsMod.renderFrhpTool(results, req, sys);
       toolsMod.renderEffectiveRangeTool(results, sys);
@@ -907,6 +959,7 @@ async function switchTab(name, el) {
       if (_dopeDirty && pendingResults) {
         _dopeDirty = false;
         toolsMod.renderDopeCard(pendingResults, _pendingDopeReq, unitSystem);
+        toolsMod.renderRangeCard(pendingResults, _pendingDopeReq, unitSystem);
         toolsMod.renderMpbrTool(pendingResults, unitSystem);
         toolsMod.renderFrhpTool(pendingResults, _pendingDopeReq, unitSystem);
         toolsMod.renderEffectiveRangeTool(_effRangeCleared ? null : pendingResults, unitSystem);
@@ -1184,7 +1237,85 @@ function _renderRecentPanel() {
   }
 }
 
+function _acknowledgePhysicsNotice() {
+  try { localStorage.setItem(PHYSICS_NOTICE_KEY, PHYSICS_NOTICE_VALUE); } catch (_) { /* ignore */ }
+}
+
+/**
+ * Whether storage holds anything of this app's; null when it cannot be read. Only a
+ * snapshot taken before this page load writes anything tells a returning visitor
+ * from a new one.
+ * @returns {boolean|null}
+ */
+function _readStoredAppState() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (APP_STORAGE_PREFIXES.some(prefix => key.startsWith(prefix))) return true;
+    }
+    return false;
+  } catch (_) {
+    return null;
+  }
+}
+
+/**
+ * Tell returning users, once, that earlier elevation values were wrong, and list the
+ * trued bullets calculated from them. New users get no notice. Silent if storage fails.
+ * @param {boolean|null} hadStoredStateAtLoad  `_readStoredAppState()` from the start of init
+ * @param {AbortSignal}  signal
+ */
+function _initPhysicsNotice(hadStoredStateAtLoad, signal) {
+  if (hadStoredStateAtLoad === null) return;
+  try {
+    if (localStorage.getItem(PHYSICS_NOTICE_KEY) === PHYSICS_NOTICE_VALUE) return;
+  } catch (_) {
+    return;
+  }
+  const truedRecords = customRecords.filter(r => /\(trued(?:-BC)?\)/i.test(r.name));
+  if (!hadStoredStateAtLoad && truedRecords.length === 0) {
+    _acknowledgePhysicsNotice();
+    return;
+  }
+
+  const noticeEl = document.getElementById('physicsNotice');
+  /* istanbul ignore next -- #physicsNotice is always present in the app shell */
+  if (!noticeEl) return;
+  const paragraph = text => {
+    const el = document.createElement('p');
+    el.textContent = text;
+    return el;
+  };
+  const parts = [paragraph(PHYSICS_NOTICE_MSG)];
+  if (truedRecords.length > 0) {
+    const listEl = document.createElement('ul');
+    const names = truedRecords.slice(0, MAX_NOTICE_BULLETS).map(r => r.name);
+    const overflow = truedRecords.length - names.length;
+    if (overflow > 0) names.push(`…and ${overflow} more`);
+    for (const name of names) {
+      const li = document.createElement('li');
+      li.textContent = name;
+      listEl.appendChild(li);
+    }
+    parts.push(paragraph(PHYSICS_NOTICE_TRUED_MSG), listEl);
+  }
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.id = 'physicsNoticeDismiss';
+  dismissBtn.textContent = 'Got it';
+  dismissBtn.addEventListener('click', () => {
+    _acknowledgePhysicsNotice();
+    noticeEl.hidden = true;
+    const focusTarget = document.getElementById('addCustomBulletBtn') ?? document.body;
+    focusTarget.focus();
+  }, { signal });
+  noticeEl.replaceChildren(...parts, dismissBtn);
+  noticeEl.hidden = false;
+}
+
 function init() {
+  // Must stay first: later steps write to storage, which would make every visitor look returning.
+  const _hadStoredStateAtLoad = _readStoredAppState();
   if (_initListenerController) _initListenerController.abort();
   _initListenerController = new AbortController();
   const { signal } = _initListenerController;
@@ -1294,52 +1425,7 @@ function init() {
   }
   _syncBulletIndex(bullets);
 
-  // F5: one-time re-truing notice for (trued) and (trued-BC) bullets
-  {
-    let noticeKey;
-    try { noticeKey = localStorage.getItem('bv_physicsNotice'); } catch (_) { noticeKey = 'adr011'; }
-    if (noticeKey !== 'adr011') {
-      const truedRecords = customRecords.filter(r => /\(trued(?:-BC)?\)/i.test(r.name));
-      if (truedRecords.length === 0) {
-        try { localStorage.setItem('bv_physicsNotice', 'adr011'); } catch (_) { /* ignore */ }
-      } else {
-        const noticeEl = document.getElementById('physicsNotice');
-        /* istanbul ignore else -- #physicsNotice is always present in the app shell */
-        if (noticeEl) {
-          const shown = truedRecords.slice(0, 10);
-          const overflow = truedRecords.length - shown.length;
-          const msgEl = document.createElement('span');
-          msgEl.textContent = 'Drag physics were corrected in this version. These trued bullets were calculated with the old model — re-run MV/BC truing to update them:';
-          const listEl = document.createElement('ul');
-          shown.forEach(r => {
-            const li = document.createElement('li');
-            li.textContent = r.name;
-            listEl.appendChild(li);
-          });
-          if (overflow > 0) {
-            const li = document.createElement('li');
-            li.textContent = `…and ${overflow} more`;
-            listEl.appendChild(li);
-          }
-          const dismissBtn = document.createElement('button');
-          dismissBtn.type = 'button';
-          dismissBtn.id = 'physicsNoticeDismiss';
-          dismissBtn.textContent = 'Got it';
-          dismissBtn.addEventListener('click', () => {
-            try { localStorage.setItem('bv_physicsNotice', 'adr011'); } catch (_) { /* ignore */ }
-            noticeEl.hidden = true;
-            const focusTarget = document.getElementById('addCustomBulletBtn') ?? document.body;
-            focusTarget.focus();
-          }, { signal });
-          noticeEl.textContent = '';
-          noticeEl.appendChild(msgEl);
-          noticeEl.appendChild(listEl);
-          noticeEl.appendChild(dismissBtn);
-          noticeEl.hidden = false;
-        }
-      }
-    }
-  }
+  _initPhysicsNotice(_hadStoredStateAtLoad, signal);
 
   // Restore bullet selection: URL params take precedence over saved prefs (capped at MAX_SELECTED_BULLETS)
   {

@@ -166,7 +166,7 @@
           <input type="number" id="sightHeight" value="38.1" min="10" max="100" step="0.1">
         </div>
         <div class="param-group">
-          <label>Angle (°) <span title="Positive = uphill, negative = downhill. Rifleman's rule cosine correction applied.">ℹ</span></label>
+          <label for="shootingAngle">Angle (°) <span title="Line-of-sight angle to the target. Positive = uphill, negative = downhill. Ranges are measured along the line of sight; the rifle is assumed zeroed on level ground.">ℹ</span></label>
           <input type="number" id="shootingAngle" value="0" min="-45" max="45" step="1">
         </div>
       </div>
@@ -365,8 +365,10 @@
       <div class="tab" id="tab-tools">Tools</div>
     </div>
 
-    <!-- Physics re-truing notice (F5) -->
+    <!-- One-time physics correction notice (ELEV-2) -->
     <div class="notice" role="status" id="physicsNotice" hidden></div>
+    <!-- What an imported file had corrected or hidden (ELEV-2) -->
+    <div class="notice" role="status" id="importNotice" hidden></div>
 
     <!-- CHARTS PANEL -->
     <div id="chartsPanel" class="charts-panel active">
@@ -485,12 +487,12 @@
             <input type="number" id="bcCalcMvMps" step="1" placeholder="807">
           </div>
           <div class="tool-row">
-            <label for="bcCalcDropCm">Drop (<span data-unit-kind="drop">cm</span>)</label>
-            <input type="number" id="bcCalcDropCm" step="0.1" placeholder="-45.0">
+            <label for="bcCalcDropCm">Drop vs line of sight (<span data-unit-kind="drop">cm</span>)</label>
+            <input type="number" id="bcCalcDropCm" step="0.1" placeholder="-45.0" aria-describedby="bcCalcNote">
           </div>
           <div class="tool-row">
             <label for="bcCalcRangeM">Range (<span data-unit-kind="range">m</span>)</label>
-            <input type="number" id="bcCalcRangeM" step="1" placeholder="500">
+            <input type="number" id="bcCalcRangeM" step="1" placeholder="500" aria-describedby="bcCalcNote">
           </div>
           <div class="tool-row">
             <label for="bcCalcAltM">Altitude (<span data-unit-kind="altitude">m</span>)</label>
@@ -500,8 +502,9 @@
             <label for="bcCalcTempC">Temp (<span data-unit-kind="temp">°C</span>)</label>
             <input type="number" id="bcCalcTempC" step="1" value="15">
           </div>
+          <p class="tool-note" id="bcCalcNote">Assumes a 100 m zero and 38.1 mm sight height. Enter drop below the line of sight as a negative number. Range must be beyond 100 m.</p>
           <button class="tool-calc-btn" id="bcCalcBtn">CALCULATE</button>
-          <div class="tool-results" id="bcCalcResult"></div>
+          <div class="tool-results" id="bcCalcResult" aria-live="polite"></div>
         </div>
 
         <!-- MV Truing -->
@@ -669,6 +672,18 @@
           <button class="tool-calc-btn" id="unitCalcBtn">Convert</button>
           <div class="tool-results" id="unitResults"></div>
         </div>
+
+        <!-- Range Card (S25-12) -->
+        <section class="tool-card" id="rangeCard" aria-labelledby="rangeCardTitle">
+          <h3 class="tool-title" id="rangeCardTitle">RANGE CARD</h3>
+          <p class="tool-note" id="rangeCardConditions" hidden></p>
+          <p class="tool-note" id="rangeCardEmpty">Run a simulation to build the range card.</p>
+          <div id="rangeCardTableWrap" class="range-card-table-wrap" role="region"
+               aria-labelledby="rangeCardTitle" tabindex="0">
+            <table id="rangeCardTable" class="range-card-table"></table>
+          </div>
+          <button type="button" class="tool-calc-btn" id="rangeCardPrintBtn" disabled>PRINT RANGE CARD</button>
+        </section>
 
       </div>
     </div>

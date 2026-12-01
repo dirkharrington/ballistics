@@ -42,7 +42,17 @@ A physics-accurate external ballistics calculator and trajectory visualizer. Com
 
 ## Physics Model
 
-The trajectory solver uses a zero-allocation **4th-order Runge-Kutta (RK4)** integrator at 0.5 ms timesteps, implemented in TypeScript at `app/physics/engine.ts` and executed off the main thread in a Web Worker pool.
+The trajectory solver uses a zero-allocation **4th-order Runge-Kutta (RK4)** integrator (velocity and position) at 0.5 ms timesteps, implemented in TypeScript at `app/physics/engine.ts` and executed off the main thread in a Web Worker pool.
+
+### Drop and the line of sight
+
+The engine's drop value (`dropCm`) is the bullet's **path relative to the line of sight**, measured perpendicular to it. **Negative means below** the line of sight. At the muzzle it equals minus the sight height (−3.8 cm for the default 38.1 mm), and on level fire it is zero at the zero range, apart from rounding. The maximum ordinate is the highest point of that path above the line of sight, within the maximum range.
+
+The BC back-calculator takes drop in the same sense. It assumes a 100 m zero and a 38.1 mm sight height, and needs a range beyond 100 m.
+
+### Uphill and downhill shots
+
+The rifle is zeroed once, on **level ground**, in the atmosphere of the run. For an inclined shot (positive angle = uphill) the same bore-to-sight angle is used and the trajectory is integrated in the line-of-sight frame, with gravity split into a part along the line of sight (`g·sin φ`) and a part across it (`g·cos φ`). Ranges are distances **along the line of sight** (rangefinder distance), not horizontal distances.
 
 ### Drag
 
@@ -66,7 +76,7 @@ tempRatio     = (459.67 + T_std_at_alt) / (459.67 + T_actual)
 
 ### Zero-angle solver
 
-A safeguarded bracketed secant solver converges the launch angle until the bullet crosses the line-of-sight at the zero range, accounting for sight height (default 38.1 mm / 1.5 in).
+A safeguarded bracketed secant solver converges the launch angle until the bullet crosses the line-of-sight at the zero range on level ground, accounting for sight height (default 38.1 mm / 1.5 in). The height is read at the first integration step at or past the zero range (within about 0.4 m).
 
 ### Wind drift, spin drift & Coriolis / Eötvös
 
@@ -233,6 +243,7 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/physics-engine.test.js` | RK4 physics, zero-angle secant solver, G1/G7 tables, atmosphere model, spin drift, Coriolis, custom drag, `solveBC` |
 | `tests/physics/engine-async.test.ts` | Bounded Web Worker pool, `AbortSignal` cancellation, LRU cache, `solveBCAsync` |
 | `tests/physics/packed-points.test.ts` | Zero-copy `Float64Array` trajectory point packing and unpacking |
+| `tests/physics/los-reference.js` | Test helper: independent full-RK4 reference integrator used by the line-of-sight tests |
 | `tests/ballistics.test.js` | UI orchestration, delegated sidebar events, profiles, auto-compute, roving nav, lazy loaders |
 | `tests/charts.test.js` | Chart rendering & in-place reuse, viewport crosshair sync, readout & stat cards |
 | `tests/table.test.js` | Data table formatting, sorting, chunked rendering, Eötvös/spin/Coriolis columns |
