@@ -3224,7 +3224,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-12 — Printable step-interval range card · FE · Size M [Should Have]
+### S25-12 — Printable step-interval range card · FE · Size M [Should Have] ✅ Done (PR #249)
 
 **As a** shooter heading to the range, **I want** to print a clean single-page data card at every step interval, **so that** I have drop, drift, and energy without manually entering individual distances in the DOPE tool.
 

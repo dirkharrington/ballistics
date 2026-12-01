@@ -236,6 +236,8 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   if (_toolsInitialized) {
     const toolsMod = await _loadTools();
     toolsMod.setToolsUnitSystem(unitSystem);
+    // A sweep redraws only its own charts below, so redraw the range card here.
+    if (sweepMode && sweepResults) toolsMod.renderRangeCard(lastResults, lastReq ?? {}, unitSystem);
   }
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
@@ -332,6 +334,7 @@ async function _ensureToolsLoaded() {
     _toolsInitialized = true;
     toolsMod.initTools();
     toolsMod.initDopeCard();
+    toolsMod.initRangeCard();
     toolsMod.initBcSolver(solveBCAsync);
     toolsMod.initMpbrTool();
     toolsMod.initFrhpTool();
@@ -930,6 +933,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
       const toolsMod = await _ensureToolsLoaded();
       _dopeDirty = false;
       toolsMod.renderDopeCard(results, req, sys);
+      toolsMod.renderRangeCard(results, req, sys);
       toolsMod.renderMpbrTool(results, sys);
       toolsMod.renderFrhpTool(results, req, sys);
       toolsMod.renderEffectiveRangeTool(results, sys);
@@ -955,6 +959,7 @@ async function switchTab(name, el) {
       if (_dopeDirty && pendingResults) {
         _dopeDirty = false;
         toolsMod.renderDopeCard(pendingResults, _pendingDopeReq, unitSystem);
+        toolsMod.renderRangeCard(pendingResults, _pendingDopeReq, unitSystem);
         toolsMod.renderMpbrTool(pendingResults, unitSystem);
         toolsMod.renderFrhpTool(pendingResults, _pendingDopeReq, unitSystem);
         toolsMod.renderEffectiveRangeTool(_effRangeCleared ? null : pendingResults, unitSystem);

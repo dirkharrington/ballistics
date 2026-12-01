@@ -6900,6 +6900,140 @@ describe('S25-14: FRHP card integration', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
+// S25-12: range card wiring
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-12: range card wiring', () => {
+  let isoMod;
+  let initRangeCard;
+  let renderRangeCard;
+
+  const req = { zeroRangeMeters: 100, windSpeedKph: 0 };
+  const results = [{
+    bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
+              muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89 },
+    request: {},
+    points: [{ rangeMeters: 0, dropCm: 0, velocityMps: 807, energyJoules: 3552, windDriftCm: 0, timeOfFlightSec: 0 }],
+    maxOrdinateCm: 5, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 800,
+  }];
+  const toolsTab = () => document.getElementById('tab-tools');
+  const chartsTab = () => document.getElementById('tab-charts');
+
+  beforeEach(() => {
+    initRangeCard = jest.fn();
+    renderRangeCard = jest.fn();
+    document.body.innerHTML = '';
+    // Mocking range-card.js (not tools.js) also covers the re-export in tools.js.
+    // The registry is reset so the lazy tools import cannot reuse a cached tools.js.
+    jest.resetModules();
+    jest.doMock('../app/range-card.js', () => ({ initRangeCard, renderRangeCard }));
+    isoMod = require('../app/ballistics.js');
+    buildDOM();
+    isoMod._resetState();
+  });
+
+  afterEach(() => {
+    jest.dontMock('../app/range-card.js');
+    jest.dontMock('../app/sweep.js');
+  });
+
+  // Puts ballistics.js into sweep mode without running a real sweep.
+  async function startSweep() {
+    jest.doMock('../app/sweep.js', () => ({
+      runSweep: ({ onSweepStateChange }) => onSweepStateChange('single', [{}]),
+      renderSweepCharts: jest.fn(),
+    }));
+    await isoMod.runSweep();
+  }
+
+  test('B-RC5: a unit toggle during a sweep re-renders the range card once, with {} for no request', async () => {
+    await isoMod.switchTab('tools', toolsTab());
+    isoMod._setLastResults(results);
+    await startSweep();
+    expect(renderRangeCard).not.toHaveBeenCalled();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, {}, 'imperial');
+  });
+
+  test('B-RC5: a unit toggle during a sweep passes lastResults and lastReq', async () => {
+    const { simulateAsync: isoSimulate } = require('../app/physics/engine-async.ts');
+    isoSimulate.mockImplementation((bullet, request) => Promise.resolve({ ...results[0], bullet, request }));
+    isoMod.init();
+    await isoMod.runSimulation();
+    jest.runAllTimers();
+    await flushMicrotasks();
+    await isoMod.switchTab('tools', toolsTab());
+    await startSweep();
+    const { lastResults, lastReq } = isoMod._getState();
+    expect(lastResults.length).toBeGreaterThan(0);
+    expect(lastReq.zeroRangeMeters).toBe(100);
+    renderRangeCard.mockClear();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard.mock.calls[0][0]).toBe(lastResults);
+    expect(renderRangeCard.mock.calls[0][1]).toBe(lastReq);
+    expect(renderRangeCard.mock.calls[0][2]).toBe('imperial');
+  });
+
+  test('B-RC5: before the tools chunk is initialised, a sweep unit toggle does not render', async () => {
+    isoMod._setLastResults(results);
+    await startSweep();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).not.toHaveBeenCalled();
+  });
+
+  test('B-RC5: outside a sweep, a unit toggle with Tools hidden stays deferred', async () => {
+    await isoMod.switchTab('tools', toolsTab());
+    await isoMod.switchTab('charts', chartsTab());
+    isoMod._setLastResults(results);
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).not.toHaveBeenCalled();
+  });
+
+  test('B-RC5: outside a sweep, a unit toggle with Tools active renders only through renderResults', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await isoMod.switchTab('tools', toolsTab());
+    isoMod._setLastResults(results);
+    renderRangeCard.mockClear();
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+  });
+
+  test('B-RC1: initRangeCard runs once across two tool-tab activations', async () => {
+    await isoMod.switchTab('tools', toolsTab());
+    await isoMod.switchTab('charts', chartsTab());
+    await isoMod.switchTab('tools', toolsTab());
+    expect(initRangeCard).toHaveBeenCalledTimes(1);
+  });
+
+  test('B-RC2: renderResults with the Tools panel active renders the range card', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    await isoMod.renderResults(results, req);
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, req, 'metric');
+  });
+
+  test('B-RC3: switchTab(tools) flushes a deferred render once', async () => {
+    await isoMod.renderResults(results, req);
+    expect(renderRangeCard).not.toHaveBeenCalled();
+    await isoMod.switchTab('tools', toolsTab());
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, req, 'metric');
+    await isoMod.switchTab('charts', chartsTab());
+    await isoMod.switchTab('tools', toolsTab());
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+  });
+
+  test('B-RC4: a unit toggle with the Tools panel active re-renders in imperial', async () => {
+    document.getElementById('toolsPanel').classList.add('active');
+    isoMod._setLastResults(results);
+    await isoMod.setUnitSystem('imperial');
+    expect(renderRangeCard).toHaveBeenCalledTimes(1);
+    expect(renderRangeCard).toHaveBeenCalledWith(results, {}, 'imperial');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
 // S25-13: drag curve preview wiring (contract s25-13-drag-preview.md §8.3)
 // ─────────────────────────────────────────────────────────────────────────────
 describe('S25-13: drag curve preview wiring', () => {
