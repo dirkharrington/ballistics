@@ -483,10 +483,16 @@ describe('S25-12: renderRangeCard', () => {
     expect(ranges()).toEqual(['0', '500']);
   });
 
-  test('RC17b a request with no max leaves the rows uncapped, whatever the top level says', () => {
+  test('RC17b a request with no max falls back to the result\'s maxRangeMeters', () => {
     const request = { ...REQ, maxRangeMeters: undefined };
-    rc.renderRangeCard([result('A', { request, maxRangeMeters: 100, points: longPoints })], null, 'metric');
+    rc.renderRangeCard([result('A', { request, maxRangeMeters: 500, points: longPoints })], null, 'metric');
     expect($('rangeCardConditions').textContent).toBe(METRIC_CONDITIONS);
+    expect(ranges()).toEqual(['0', '500']);
+  });
+
+  test('RC17b with neither max, the rows are uncapped', () => {
+    const request = { ...REQ, maxRangeMeters: undefined };
+    rc.renderRangeCard([result('A', { request, points: longPoints })], null, 'metric');
     expect(ranges()).toEqual(['0', '500', '9000']);
   });
 
@@ -527,16 +533,60 @@ describe('S25-12: renderRangeCard', () => {
     });
 
   test.each([
-    ['a zero of 0', { ...REQ, zeroRangeMeters: 0, maxRangeMeters: 100 }],
-    ['a string zero', { ...REQ, zeroRangeMeters: '300', maxRangeMeters: 100 }],
-    ['an infinite zero', { ...REQ, zeroRangeMeters: Infinity, maxRangeMeters: 100 }],
-    ['a function', Object.assign(() => {}, OTHER, { maxRangeMeters: 100 })],
-    ['null', null],
-  ])('RC17e a results[0].request that is %s gives no conditions and no cap of its own', (_label, request) => {
-    rc.renderRangeCard([result('A', { request, maxRangeMeters: 500, points: [P0, P100, P500, at(9000)] })],
-      REQ, 'metric');
-    expectNoConditions();
-    expect(ranges()).toEqual(['0', '100', '500']);
+    ['a zero of 0', { ...REQ, zeroRangeMeters: 0, maxRangeMeters: 100 }, ['0', '100']],
+    ['a string zero', { ...REQ, zeroRangeMeters: '300', maxRangeMeters: 100 }, ['0', '100']],
+    ['an infinite zero', { ...REQ, zeroRangeMeters: Infinity, maxRangeMeters: 100 }, ['0', '100']],
+    ['a function', Object.assign(() => {}, OTHER, { maxRangeMeters: 100 }), ['0', '100']],
+    ['null', null, ['0', '100', '500']],
+  ])('RC17e a results[0].request that is %s gives no conditions; the cap rule still applies',
+    (_label, request, expected) => {
+      rc.renderRangeCard([result('A', { request, maxRangeMeters: 500, points: [P0, P100, P500, at(9000)] })],
+        REQ, 'metric');
+      expectNoConditions();
+      expect(ranges()).toEqual(expected);
+    });
+
+  describe('RANGE-IMPORT-CAP: each result is cut at its own max range', () => {
+    const points = [at(0), at(500), at(750), at(1000), at(1500)];
+    const rowsBySection = () => all('.range-card-section')
+      .map(section => [...section.querySelectorAll('th[scope="row"]')].map(th => th.textContent));
+    const notesBySection = () => all('.range-card-section')
+      .map(section => section.querySelector('.range-card-note-row')?.textContent ?? '');
+
+    test.each([
+      ['shorter first', [500, 1000], [['0', '500'], ['0', '500', '750', '1000']]],
+      ['longer first', [1000, 500], [['0', '500', '750', '1000'], ['0', '500']]],
+    ])('imported results with mixed ranges, %s', (_label, ranges_, expected) => {
+      rc.renderRangeCard(ranges_.map((maxRangeMeters, i) => imported(`R${i}`, { maxRangeMeters, points })),
+        {}, 'metric');
+      expect(rowsBySection()).toEqual(expected);
+      expect(notesBySection()).toEqual(['', '']);
+    });
+
+    test('a result without a usable max is uncapped, whatever its neighbours say', () => {
+      rc.renderRangeCard([
+        imported('A', { maxRangeMeters: 500, points }),
+        imported('B', { points }),
+      ], {}, 'metric');
+      expect(rowsBySection()[1]).toEqual(['0', '500', '750', '1000', '1500']);
+    });
+
+    test('a later computed result is capped by its own request, over its top-level value', () => {
+      const request = { ...REQ, maxRangeMeters: 750 };
+      rc.renderRangeCard([
+        result('A', { request: { ...REQ, maxRangeMeters: 1500 }, points }),
+        result('B', { request, maxRangeMeters: 500, points }),
+      ], REQ, 'metric');
+      expect(rowsBySection()).toEqual([['0', '500', '750', '1000', '1500'], ['0', '500', '750']]);
+    });
+
+    test('the early-end note is measured against each result\'s own max', () => {
+      rc.renderRangeCard([
+        imported('A', { maxRangeMeters: 1500, points }),
+        imported('B', { maxRangeMeters: 2000, points }),
+      ], {}, 'metric');
+      expect(notesBySection()).toEqual(['', 'Trajectory ends at 1500 m.']);
+    });
   });
 
   test('RC26 after a failed run, a re-render keeps the conditions of the displayed results', () => {

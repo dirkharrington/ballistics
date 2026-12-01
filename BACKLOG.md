@@ -3295,9 +3295,9 @@ The engine reported bore-line drop as line-of-sight drop, so elevation correctio
 
 ---
 
-### RANGE-IMPORT-CAP · Range card caps every imported bullet at the first one's max range · FE · Size XS [Could Have, low priority]
+### ~~RANGE-IMPORT-CAP · Range card caps every imported bullet at the first one's max range · FE · Size XS [Could Have, low priority]~~ ✅ Done
 
-An imported file whose results have different max ranges (hand-edited or merged; the app writes one per file) cuts later bullets' rows at the first result's limit, with no note. Rows shown are correct. Found in the PR #249 review and accepted by the user as a follow-up. Fix: cap per result (`r.request?.maxRangeMeters ?? r.maxRangeMeters`, as the charts do), add a mixed-range test, and have the architect amend `contracts/s25-12-range-card.md` §4.2 step 3, including its stale "fall back to `req`" text and the stale `s25-12` 1.1.0 references in `contracts/elevation-line-of-sight.md`.
+An imported file whose results have different max ranges (hand-edited or merged; the app writes one per file) cut later bullets' rows at the first result's limit. The card now caps each result at `r.request?.maxRangeMeters ?? r.maxRangeMeters`, as the charts do, with mixed-range tests. The contract text is amended separately by the architect: `contracts/s25-12-range-card.md` §4.2 step 3 (including its stale "fall back to `req`" text) and the stale `s25-12` 1.1.0 references in `contracts/elevation-line-of-sight.md`.
 
 ---
 
