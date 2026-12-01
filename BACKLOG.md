@@ -3275,6 +3275,18 @@ Wind direction is where the wind comes from, but wind from the right produced ri
 
 ---
 
+### ~~ELEV-1 · Drop measured from the line of sight (engine) · Physics · Size M [Must Have, safety]~~ ✅ Done
+
+The engine reported bore-line drop as line-of-sight drop, so elevation corrections made shots land about 2–4 MOA high. `dropCm` and the maximum ordinate are now measured from the line of sight, the rifle is zeroed on level ground with inclined shots integrated in the line-of-sight frame, `solveBC` uses the same frame (range beyond 100 m), and position is integrated by full RK4. Contract: `contracts/elevation-line-of-sight.md`. Ships to `main` together with the ELEV-2 files and UI work.
+
+---
+
+### ENG-TRAIL-ROW · Phase-dependent extra row past maximum range · Physics · Size XS [Could Have, low priority]
+
+`integrateTrajectoryFps` sometimes emits one extra row at `maxRange + step`: only when an integration step lands within 0.01 yd of the loop's exit. The row reaches the table, chart and exports. Suggested fix (contract `elevation-line-of-sight.md` Q7): emit sample rows only while `nextYd ≤ maxRangeYd + 0.01`, keeping the loop bound so max-ordinate and supersonic tracking do not change. Check every consumer of the last point; the golden fixture needs a structural re-baseline.
+
+---
+
 ## Sprint 26 — App Experience Optimization
 
 **Sprint Goal:** Eliminate mobile, layout, light-theme, keyboard-accessibility, and daily workflow friction across the SPA so desktop and field-mobile shooters get scrollable panels at every viewport, legible charts in both themes, actionable hover/tap holdovers, organized parameters, frictionless DOPE/truing tools, and clear visual feedback — while preserving 100/100/100/100 Jest coverage, `knip` cleanliness, and strict CSP compliance.

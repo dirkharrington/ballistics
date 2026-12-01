@@ -1657,16 +1657,16 @@ describe('ENH-2: validation for pressureHpa, humidityPercent, and includeEotvos'
 describe('ENH-2: station pressure & humidity effects in simulate()', () => {
   const DRAG_BULLET = { ...B308, ballisticCoefficient: 0.3 };
   const LONG_COND   = { ...COND_A, maxRangeMeters: 2000, stepMeters: 100 };
+  // compare at the same range: a run may or may not emit one extra sample past maxRange
+  const at2000 = r => r.points.find(p => Math.abs(p.rangeMeters - 2000) < 1);
 
   test('lower station pressure yields flatter trajectory, higher downrange velocity, and higher density altitude', () => {
     const highPress = simulate(DRAG_BULLET, { ...LONG_COND, pressureHpa: 1050, humidityPercent: 0 });
     const stdPress  = simulate(B308,        { ...COND_A,    pressureHpa: 1013.25, humidityPercent: 0 });
     const lowPress  = simulate(DRAG_BULLET, { ...LONG_COND, pressureHpa: 850, humidityPercent: 0 });
 
-    const lastHigh = highPress.points[highPress.points.length - 1];
-    const lastLow  = lowPress.points[lowPress.points.length - 1];
-    expect(lastLow.velocityMps).toBeGreaterThan(lastHigh.velocityMps);
-    expect(lastLow.dropCm).toBeGreaterThan(lastHigh.dropCm);
+    expect(at2000(lowPress).velocityMps).toBeGreaterThan(at2000(highPress).velocityMps);
+    expect(at2000(lowPress).dropCm).toBeGreaterThan(at2000(highPress).dropCm);
 
     expect(stdPress.densityAltitudeMeters).toBe(0);
     expect(lowPress.densityAltitudeMeters).toBeGreaterThan(1000);
@@ -1676,8 +1676,6 @@ describe('ENH-2: station pressure & humidity effects in simulate()', () => {
   test('high humidity yields lower air density, higher retained velocity, and higher density altitude', () => {
     const dry   = simulate(DRAG_BULLET, { ...LONG_COND, temperatureC: 35, pressureHpa: 1013.25, humidityPercent: 0 });
     const humid = simulate(DRAG_BULLET, { ...LONG_COND, temperatureC: 35, pressureHpa: 1013.25, humidityPercent: 100 });
-    // compare at the same range: a run may or may not emit one extra sample past maxRange
-    const at2000 = r => r.points.find(p => Math.abs(p.rangeMeters - 2000) < 1);
     expect(at2000(humid).velocityMps).toBeGreaterThan(at2000(dry).velocityMps);
     expect(humid.densityAltitudeMeters).toBeGreaterThan(dry.densityAltitudeMeters);
   });
