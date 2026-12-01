@@ -3375,9 +3375,11 @@ Import keeps a validated top-level `temperatureC` (−50 to 60 °C), as is done 
 
 ---
 
-### UX-SHARE-COPY · Shared bullet badge and messages differ from the contract · FE · Size XS [Could Have]
+### ~~UX-SHARE-COPY · Shared bullet badge and messages differ from the contract · FE · Size XS [Could Have]~~ ✅ Done
 
-The "Shared" badge sits in the card actions rather than between name and specs, and sets `aria-label` on a plain span; save toasts use straight quotes where `contracts/s25-10-share-url-custom-bullets.md` §6.2 uses curly ones; and no test covers the newer invisible code points stripped from shared names.
+The badge sits between name and specs with no `aria-label`, the round filter matches it, the Save button carries the contract's accessible name, save toasts use curly quotes, and tests cover the invisible code points stripped from shared names (`contracts/s25-10-share-url-custom-bullets.md` §6.1, §6.2).
+
+**Follow-up (outside this story):** the code still differs from §6.1 in card order (shared cards render after saved ones) and in the blocked-storage state (the Save button is not disabled and has no title); §6.2 step 2 and the §6.2 step 8 roving-tabindex sync are also absent.
 
 ---
 

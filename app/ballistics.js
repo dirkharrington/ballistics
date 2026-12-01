@@ -481,7 +481,8 @@ function _cardSearchText(card) {
   const b = _bulletById.get(id);
   const name = card.querySelector('.bullet-name')?.textContent ?? '';
   const specs = card.querySelector('.bullet-specs')?.textContent ?? '';
-  return [b?.name, b?.shortName, name, specs].filter(Boolean).join(' ').toLowerCase();
+  const badge = card.querySelector('.bullet-badge')?.textContent ?? '';
+  return [b?.name, b?.shortName, name, badge, specs].filter(Boolean).join(' ').toLowerCase();
 }
 
 function filterBulletList() {
@@ -1984,7 +1985,7 @@ export function saveSharedBullet(id) {
   // Med 3: reject duplicate names (case-insensitive)
   const recNameLc = rec.name.toLowerCase();
   if (customRecords.some(r => r.name.toLowerCase() === recNameLc)) {
-    showToast('You already have a custom bullet named "' + rec.name + '". Rename or delete it, then save again.');
+    showToast('You already have a custom bullet named “' + rec.name + '”. Rename or delete it, then save again.');
     return;
   }
 
@@ -2000,7 +2001,7 @@ export function saveSharedBullet(id) {
   bullets        = _rebuildBullets();
   _syncBulletIndex(bullets);
   renderBulletList();
-  showToast('Saved "' + rec.name + '" to your custom bullets');
+  showToast('Saved “' + rec.name + '” to your custom bullets');
 
   // Move focus to the saved card
   const card = document.getElementById('card-' + id);

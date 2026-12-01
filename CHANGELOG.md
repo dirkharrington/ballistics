@@ -59,6 +59,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 - Printed DOPE cards with two or more bullets are no longer cut off on A5 or Letter: each bullet prints as its own table, one under another (up to two bullets on one page). Column headings wrap in print, so a card with the Coriolis and Eötvös columns also fits A5. The on-screen table and COPY TEXT are unchanged. (UX-DOPE-PRINT)
 - Dark theme contrast now meets WCAG AA: secondary text and input placeholders (at least 5.4:1 on every dark background, was about 3.2:1), chart tick labels and axis titles (5.5:1, was 2.0:1) and chart axis lines (3.9:1). Chart axes, including the drag curve preview, follow a theme change; light theme tick labels and titles are unchanged. (A11Y-DARK-CONTRAST)
 - JSON import keeps each result's temperature (−50 to 60 °C), so Mach columns, stat cards, exports and the Mach 1.2 line use it instead of 15 °C. It is saved again when the import is re-exported. Files without a usable temperature still use 15 °C. (IO-IMPORT-TEMP)
+- Shared bullets: the "Shared" badge now sits between the name and the specs, where screen readers read it as part of the card's name and the round filter finds it by "shared". The Save button is named "Save {name} to my custom bullets", and the save messages quote the name with curly quotes. (UX-SHARE-COPY)
 
 ## [3.0.0] — 2026-11-19
 

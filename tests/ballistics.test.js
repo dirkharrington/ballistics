@@ -6593,7 +6593,7 @@ describe('S25-10: saveSharedBullet', () => {
     const rec = makeSharedRecord();
     mod._setSharedRecords([rec]);
     mod.saveSharedBullet(rec.id);
-    expect(document.getElementById('toast').textContent).toBe('Saved "Shared Load" to your custom bullets');
+    expect(document.getElementById('toast').textContent).toBe('Saved “Shared Load” to your custom bullets');
   });
 
   test('shows toast on storage failure and does not update state', () => {
@@ -6760,7 +6760,7 @@ describe('S25-10 fix: Med 3 — saveSharedBullet duplicate-name guard', () => {
     const rec = makeSharedRecord({ name: 'shared load' });
     mod._setSharedRecords([rec]);
     mod.saveSharedBullet(rec.id);
-    expect(document.getElementById('toast').textContent).toBe('You already have a custom bullet named "shared load". Rename or delete it, then save again.');
+    expect(document.getElementById('toast').textContent).toBe('You already have a custom bullet named “shared load”. Rename or delete it, then save again.');
     expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
   });
 });
@@ -6788,6 +6788,60 @@ describe('S25-10 fix: Med 2 — Unicode anti-spoof normalization', () => {
     mod.init();
     expect(mod._getState().sharedRecords).toHaveLength(0);
     history.replaceState(null, '', '/');
+  });
+});
+
+describe('UX-SHARE-COPY: invisible code points cannot disguise a built-in name', () => {
+  // Default-ignorable characters beyond the older zero-width and direction-mark list.
+  test.each([
+    ['U+034F combining grapheme joiner', 0x034F],
+    ['U+115F Hangul choseong filler', 0x115F],
+    ['U+17B4 Khmer inherent vowel', 0x17B4],
+    ['U+180E Mongolian vowel separator', 0x180E],
+    ['U+2061 function application', 0x2061],
+    ['U+2062 invisible times', 0x2062],
+    ['U+2063 invisible separator', 0x2063],
+    ['U+2064 invisible plus', 0x2064],
+    ['U+206A inhibit symmetric swapping', 0x206A],
+    ['U+3164 Hangul filler', 0x3164],
+    ['U+FE0F variation selector 16', 0xFE0F],
+    ['U+FFA0 halfwidth Hangul filler', 0xFFA0],
+    ['U+1D173 musical begin beam', 0x1D173],
+    ['U+E0001 language tag', 0xE0001],
+    ['U+E0041 tag capital A', 0xE0041],
+    ['U+E0100 variation selector 17', 0xE0100],
+  ])('a shared name hiding %s is rejected as a built-in lookalike', (_label, codePoint) => {
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    const hidden = String.fromCodePoint(codePoint);
+    const spoofName = builtInName.slice(0, 2) + hidden + builtInName.slice(2);
+    expect(mod._normalizeName(spoofName)).toBe(mod._normalizeName(builtInName));
+
+    const rec = makeSharedRecord({ name: spoofName });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+  });
+
+  test('two shared names differing only by an invisible character count as one', () => {
+    const records = [
+      makeSharedRecord({ id: 'usr-aabb112233445566', name: 'My Load' }),
+      makeSharedRecord({ id: 'usr-bbcc334455667788', name: `My${String.fromCodePoint(0x2063)} Load` }),
+    ];
+    history.replaceState(null, '', '/?' + records.map(r => 'cb=' + encodeURIComponent(encodeCb(r))).join('&'));
+    mod.init();
+    expect(mod._getState().sharedRecords.map(r => r.name)).toEqual(['My Load']);
+  });
+});
+
+describe('UX-SHARE-COPY: searching for shared bullets', () => {
+  test('the badge text matches the round filter', () => {
+    const rec = makeSharedRecord({ name: 'Borrowed Load', shortName: 'BL' });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    document.getElementById('bulletSearch').value = 'shared';
+    mod.filterBulletList();
+    const visible = [...document.querySelectorAll('.bullet-card')].filter(card => !card.hidden);
+    expect(visible.map(card => card.querySelector('.bullet-name').textContent)).toEqual(['Borrowed Load']);
   });
 });
 
