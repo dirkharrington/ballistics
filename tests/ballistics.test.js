@@ -23,9 +23,15 @@ async function flushMicrotasks(ticks = 6) {
 function buildDOM() {
   document.body.innerHTML = `
   <main class="main">
+    <div id="computeProgress" class="compute-progress" aria-hidden="true"></div>
     <div class="bullet-search-wrap">
       <input type="search" id="bulletSearch" placeholder="Filter rounds..." aria-label="Filter rounds" autocomplete="off">
       <button type="button" id="bulletSearchClear" aria-label="Clear filter" hidden>&times;</button>
+    </div>
+    <div class="bullet-filter-chips" id="bulletFilterChips" role="toolbar" aria-label="Quick filter rounds">
+      <button type="button" class="filter-chip active" id="filterChipAll" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="filter-chip" id="filterChipSelected" data-filter="selected" aria-pressed="false">Selected (0)</button>
+      <button type="button" class="filter-chip" id="filterChipCustom" data-filter="custom" aria-pressed="false" hidden>Custom</button>
     </div>
     <div class="selection-meta">
       <span id="selectedCount">0 / 5 selected</span>
@@ -41,13 +47,23 @@ function buildDOM() {
       <button type="button" id="addCustomBulletBtn" aria-controls="customBulletForm" aria-expanded="false">+ ADD CUSTOM BULLET</button>
       <form id="customBulletForm" hidden novalidate>
         <div id="customBulletFormTitle">Add custom bullet</div>
+        <div id="cbTemplateWrap">
+          <select id="cbTemplateSelect"><option value="">— Start blank or copy from round —</option></select>
+        </div>
+        <div id="cbUnitModeToggle" role="group">
+          <button type="button" class="cb-unit-btn active" data-cb-unit="imperial" aria-pressed="true">gr · in · fps</button>
+          <button type="button" class="cb-unit-btn" data-cb-unit="metric" aria-pressed="false">g · mm · m/s</button>
+        </div>
         <input id="cbName" /><small id="cbName-error" class="field-error"></small>
         <input id="cbShortName" /><small id="cbShortName-error" class="field-error"></small>
+        <label for="cbBulletWeightGrains">Mass (<span id="cbWeightUnit">gr</span>)</label>
         <input id="cbBulletWeightGrains" /><small id="cbBulletWeightGrains-error" class="field-error"></small>
         <input id="cbBcG1" /><small id="cbBcG1-error" class="field-error"></small>
         <input id="cbBcG7" /><small id="cbBcG7-error" class="field-error"></small>
         <input id="cbBcG5" /><small id="cbBcG5-error" class="field-error"></small>
+        <label for="cbBulletDiameterInches">Diameter (<span id="cbDiamUnit">in</span>)</label>
         <input id="cbBulletDiameterInches" /><small id="cbBulletDiameterInches-error" class="field-error"></small>
+        <label for="cbMuzzleVelocityFps">MV (<span id="cbMvUnit">fps</span>)</label>
         <input id="cbMuzzleVelocityFps" /><small id="cbMuzzleVelocityFps-error" class="field-error"></small>
         <input type="file" id="cbDragCsv" accept=".csv,text/csv" />
         <div id="cbDragCsvStatus" hidden><span id="cbDragCsvName"></span><button type="button" id="cbDragCsvClearBtn">Clear</button></div>
@@ -63,6 +79,7 @@ function buildDOM() {
       <button type="button" id="saveProfileBtn">SAVE</button>
       <button type="button" id="deleteProfileBtn" disabled>DEL</button>
     </div>
+    <button type="button" id="resetParamsBtn" class="clear-btn">Reset</button>
     <input id="zeroRange"   value="100" />
     <input id="maxRange"    value="500" />
     <input id="windSpeed"   value="0"   />
@@ -77,19 +94,36 @@ function buildDOM() {
       <option value="315">NW</option>
     </select>
     <input id="altitude"    value="0"   />
-    <input id="pressureHpa" value=""    />
     <input id="temperature" value="59"  />
-    <input id="humidityPercent" value="" />
     <input id="step"        value="25"  />
     <input id="sightHeight"    value="38.1" />
     <input id="shootingAngle" value="0"    />
+    <button type="button" class="info-tip" id="testInfoTip1" data-tip="Tip 1">ℹ</button>
+    <button type="button" class="info-tip" id="testInfoTip2" data-tip="Tip 2">ℹ</button>
     <select id="dragModel">
       <option value="G1" selected>G1 (standard)</option>
       <option value="G5">G5 (VLD long boattail)</option>
       <option value="G7">G7 (long-range)</option>
     </select>
-    <aside class="sidebar" id="sidebar"></aside>
-    <button id="paramsToggle" class="fab-params">☰ PARAMS</button>
+    <details id="atmoAdvancedGroup">
+      <summary><span>Atmosphere &amp; Powder</span><span id="atmoActiveBadge" hidden>active</span></summary>
+      <input id="pressureHpa" value="" />
+      <input id="humidityPercent" value="" />
+      <input type="number" id="mvSens" value="0" /><small id="mvSens-error" class="field-error"></small>
+    </details>
+    <details id="coriolisAdvancedGroup">
+      <summary><span>Spin Drift &amp; Coriolis</span><span id="coriolisActiveBadge" hidden>active</span></summary>
+      <input id="twistRate" value="" />
+      <input id="latitudeDeg" value="" />
+      <input id="azimuthDeg"  value="" />
+      <input type="checkbox" id="includeEotvos" />
+    </details>
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-drawer-header">
+        <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn">✕ DONE</button>
+      </div>
+    </aside>
+    <button type="button" id="paramsToggle" class="fab-params" aria-controls="sidebar" aria-expanded="false">☰ PARAMS</button>
     <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
     <label class="auto-compute-label">
       <input type="checkbox" id="autoComputeToggle" checked>
@@ -97,9 +131,9 @@ function buildDOM() {
     </label>
     <div id="simulationError" class="simulation-error" hidden aria-live="assertive" role="alert"></div>
     <div class="notice" id="physicsNotice" hidden></div>
-    <div id="chartsPanel" class="charts-panel active"></div>
-    <div id="dataPanel"   class="data-panel"></div>
-    <div id="emptyState"  style="display:block"></div>
+    <div id="chartsPanel" class="charts-panel active" role="tabpanel" aria-labelledby="tab-charts"></div>
+    <div id="dataPanel"   class="data-panel" role="tabpanel" aria-labelledby="tab-data"></div>
+    <div id="emptyState"  style="display:block"><p>Select rounds to compute trajectories</p></div>
     <div id="resultsContainer" style="display:none"></div>
     <div id="chartContainer"></div>
     <div id="rangeReadout" style="display:none">
@@ -127,10 +161,12 @@ function buildDOM() {
       </thead>
       <tbody id="tableBody"><tr><td colspan="9">NO DATA</td></tr></tbody>
     </table>
-    <div class="tab active" id="tab-charts"></div>
-    <div class="tab"        id="tab-data"></div>
-    <div class="tab"        id="tab-tools"></div>
-    <div id="toolsPanel" class="tools-panel"></div>
+    <div class="tabs" role="tablist" aria-label="Workspace views">
+      <button type="button" class="tab active" id="tab-charts" role="tab" aria-selected="true" aria-controls="chartsPanel" tabindex="0"></button>
+      <button type="button" class="tab"        id="tab-data"   role="tab" aria-selected="false" aria-controls="dataPanel" tabindex="-1"></button>
+      <button type="button" class="tab"        id="tab-tools"  role="tab" aria-selected="false" aria-controls="toolsPanel" tabindex="-1"></button>
+    </div>
+    <div id="toolsPanel" class="tools-panel" role="tabpanel" aria-labelledby="tab-tools"></div>
     <button type="button" id="unitToggle" class="unit-toggle" aria-pressed="false">METRIC</button>
     <button id="themeToggle" aria-label="Switch to light mode">&#x1F319;</button>
     <span class="status-pill" id="modelStatus">MODEL: G1</span>
@@ -144,11 +180,6 @@ function buildDOM() {
       <option value="0.1mrad">0.1 MRAD</option><option value="0.05mrad">0.05 MRAD</option><option value="custom">Custom…</option>
     </select>
     <input type="number" id="clickValueCustom" style="display:none" value="0.25">
-    <input type="number" id="mvSens" value="0" /><small id="mvSens-error" class="field-error"></small>
-    <input id="twistRate" value="" />
-    <input id="latitudeDeg" value="" />
-    <input id="azimuthDeg"  value="" />
-    <input type="checkbox" id="includeEotvos" />
     <div id="sweepControls" style="display:none">
       <select id="sweepParam">
         <option value="wind" data-unit-label="windSpeed" data-label-prefix="Wind" selected>Wind (km/h)</option>
@@ -2106,33 +2137,92 @@ describe('exportMarkdown', () => {
 // export dropdown wiring
 // ─────────────────────────────────────────────────────────────────────────────
 describe('export dropdown toggle', () => {
+  let anchorClick, origBlob;
+
   beforeEach(() => {
     buildDOM();
-    // Append the export dropdown elements to the existing DOM
     const dropdown = document.createElement('div');
     dropdown.className = 'export-dropdown';
     dropdown.innerHTML = `
-      <button class="export-toggle">EXPORT ▾</button>
-      <div class="export-menu">
-        <button class="export-csv-btn">CSV</button>
-        <button class="export-json-btn">JSON</button>
-        <button class="export-md-btn">Markdown</button>
+      <button type="button" class="export-toggle" aria-haspopup="menu" aria-expanded="false" disabled>EXPORT ▾</button>
+      <div class="export-menu" role="menu">
+        <button type="button" class="export-csv-btn" role="menuitem">CSV</button>
+        <button type="button" class="export-json-btn" role="menuitem">JSON</button>
+        <button type="button" class="export-md-btn" role="menuitem">Markdown</button>
       </div>`;
     document.body.appendChild(dropdown);
+    global.URL.createObjectURL = jest.fn(() => 'blob:mock-url');
+    global.URL.revokeObjectURL = jest.fn();
+    origBlob = global.Blob;
+    global.Blob = jest.fn(parts => ({ parts }));
+    anchorClick = jest.fn();
+    HTMLAnchorElement.prototype.click = anchorClick;
   });
 
-  test('clicking .export-toggle adds "open" class to .export-dropdown', () => {
-    mod.init();
-    document.querySelector('.export-toggle').click();
-    expect(document.querySelector('.export-dropdown').classList.contains('open')).toBe(true);
+  afterEach(() => {
+    global.Blob = origBlob;
+    delete HTMLAnchorElement.prototype.click;
   });
 
-  test('clicking outside the dropdown removes "open" class', () => {
+  test('is disabled until results exist, syncs aria-expanded, and closes on outside click or Escape', async () => {
     mod.init();
-    document.querySelector('.export-toggle').click();
-    expect(document.querySelector('.export-dropdown').classList.contains('open')).toBe(true);
+    const toggle = document.querySelector('.export-toggle');
+    const dropdown = document.querySelector('.export-dropdown');
+    expect(toggle.disabled).toBe(true);
+
+    // Clicking disabled toggle stays closed
+    toggle.click();
+    expect(dropdown.classList.contains('open')).toBe(false);
+
+    // Enable after simulation populates results
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    mod._setBullets(mod.getBuiltInBullets());
+    await mod.runSimulation();
+    jest.runAllTimers();
+    expect(toggle.disabled).toBe(false);
+
+    toggle.click();
+    expect(dropdown.classList.contains('open')).toBe(true);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+
+    // Escape closes dropdown and returns focus to toggle
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(dropdown.classList.contains('open')).toBe(false);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(toggle);
+
+    // Outside click closes dropdown
+    toggle.click();
+    expect(dropdown.classList.contains('open')).toBe(true);
     document.getElementById('copyLinkBtn').click();
-    expect(document.querySelector('.export-dropdown').classList.contains('open')).toBe(false);
+    expect(dropdown.classList.contains('open')).toBe(false);
+  });
+
+  test('menu item selection closes dropdown and shows export toast', async () => {
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    mod._setBullets(mod.getBuiltInBullets());
+    mod.init();
+    await mod.runSimulation();
+    jest.runAllTimers();
+
+    const toggle = document.querySelector('.export-toggle');
+    const dropdown = document.querySelector('.export-dropdown');
+
+    toggle.click();
+    document.querySelector('.export-csv-btn').click();
+    await flushMicrotasks();
+    expect(dropdown.classList.contains('open')).toBe(false);
+    expect(document.getElementById('toast').textContent).toBe('Exported CSV');
+
+    toggle.click();
+    document.querySelector('.export-json-btn').click();
+    await flushMicrotasks();
+    expect(document.getElementById('toast').textContent).toBe('Exported JSON');
+
+    toggle.click();
+    document.querySelector('.export-md-btn').click();
+    await flushMicrotasks();
+    expect(document.getElementById('toast').textContent).toBe('Exported Markdown');
   });
 });
 
@@ -2547,39 +2637,60 @@ describe('G7 drag model — runSimulation and renderResults', () => {
 // Mobile: sidebar drawer (items 2 & 3)
 // ─────────────────────────────────────────────────────────────────────────────
 describe('openSidebar / closeSidebar', () => {
-  test('openSidebar adds .open to sidebar and backdrop', () => {
+  test('openSidebar adds .open, sets aria-expanded="true", and focuses #sidebarCloseBtn', () => {
     mod.openSidebar();
     expect(document.getElementById('sidebar').classList.contains('open')).toBe(true);
     expect(document.getElementById('sidebarBackdrop').classList.contains('open')).toBe(true);
+    expect(document.getElementById('paramsToggle').getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(document.getElementById('sidebarCloseBtn'));
   });
 
-  test('closeSidebar removes .open from sidebar and backdrop', () => {
+  test('closeSidebar removes .open, sets aria-expanded="false", and restores focus only if focus was inside sidebar', () => {
     document.getElementById('sidebar').classList.add('open');
     document.getElementById('sidebarBackdrop').classList.add('open');
+    document.getElementById('sidebarCloseBtn').focus();
     mod.closeSidebar();
     expect(document.getElementById('sidebar').classList.contains('open')).toBe(false);
     expect(document.getElementById('sidebarBackdrop').classList.contains('open')).toBe(false);
+    expect(document.getElementById('paramsToggle').getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(document.getElementById('paramsToggle'));
+
+    // When focus is outside sidebar, closeSidebar does not move focus
+    const outsideBtn = document.getElementById('themeToggle');
+    outsideBtn.focus();
+    document.getElementById('sidebar').classList.add('open');
+    mod.closeSidebar();
+    expect(document.activeElement).toBe(outsideBtn);
   });
 
-  test('init wires paramsToggle click to openSidebar', () => {
+  test('init wires paramsToggle, #sidebarCloseBtn, backdrop, and Escape key', () => {
     mod.init();
     mod.closeSidebar();
     document.getElementById('paramsToggle').click();
     expect(document.getElementById('sidebar').classList.contains('open')).toBe(true);
-  });
 
-  test('init wires sidebarBackdrop click to closeSidebar', () => {
-    mod.init();
+    // #sidebarCloseBtn closes drawer and restores focus
+    document.getElementById('sidebarCloseBtn').click();
+    expect(document.getElementById('sidebar').classList.contains('open')).toBe(false);
+    expect(document.activeElement).toBe(document.getElementById('paramsToggle'));
+
+    // Escape closes when open; ignores non-Escape and ignores Escape when already closed
+    mod.openSidebar();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(document.getElementById('sidebar').classList.contains('open')).toBe(true);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.getElementById('sidebar').classList.contains('open')).toBe(false);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(document.getElementById('sidebar').classList.contains('open')).toBe(false);
+
+    // Backdrop click closes open drawer
     mod.openSidebar();
     document.getElementById('sidebarBackdrop').click();
     expect(document.getElementById('sidebar').classList.contains('open')).toBe(false);
-  });
 
-  test('backdrop click closes sidebar', () => {
-    mod.init();
-    mod.openSidebar();
-    document.getElementById('sidebarBackdrop').click();
-    expect(document.getElementById('sidebar').classList.contains('open')).toBe(false);
+    // Missing #sidebar on Escape does not throw
+    document.getElementById('sidebar').remove();
+    expect(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))).not.toThrow();
   });
 });
 
@@ -3369,9 +3480,9 @@ describe('MH-4: sweep export button', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// UX-2: exportTrajectoryCSV
+// S26-5: unified CSV export via #exportCsvBtn
 // ─────────────────────────────────────────────────────────────────────────────
-describe('exportTrajectoryCSV', () => {
+describe('exportCsvBtn unified CSV export', () => {
   let createObjectURL, revokeObjectURL, anchorClick;
 
   beforeEach(() => {
@@ -3388,115 +3499,30 @@ describe('exportTrajectoryCSV', () => {
     delete HTMLAnchorElement.prototype.click;
   });
 
-  test('returns early without creating a Blob when lastResults is empty', async () => {
-    mod._resetState();
-    await mod.exportTrajectoryCSV();
+  test('clicking #exportCsvBtn with empty results does not download', async () => {
+    mod.init();
+    document.getElementById('exportCsvBtn').dispatchEvent(new MouseEvent('click'));
+    await flushMicrotasks();
     expect(createObjectURL).not.toHaveBeenCalled();
   });
 
-  test('single bullet: produces correct CSV header', async () => {
-    const result = {
-      bullet: { id: '308-win-168gr', name: '.308 Win 168gr BTHP' },
-      points: [
-        { rangeMeters: 0,   velocityMps: 807, energyJoules: 3552, dropCm: 0 },
-        { rangeMeters: 100, velocityMps: 760, energyJoules: 3100, dropCm: -3.5 },
-      ],
-    };
+  test('clicking #exportCsvBtn emits unified 10-column CSV and toast', async () => {
+    const bullet = mod.getBuiltInBullets()[0];
+    const result = simulate(bullet, {
+      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    });
+    mod.init();
     mod._setLastResults([result]);
-    await mod.exportTrajectoryCSV();
+
+    document.getElementById('exportCsvBtn').dispatchEvent(new MouseEvent('click'));
+    await flushMicrotasks();
 
     const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('Distance (m),Velocity (m/s),Energy (J),Drop (m),Bullet');
-  });
-
-  test('single bullet: produces correct data rows with Drop converted from cm to m', async () => {
-    const result = {
-      bullet: { id: '308-win-168gr', name: '.308 Win 168gr BTHP' },
-      points: [
-        { rangeMeters: 0,   velocityMps: 807, energyJoules: 3552, dropCm: 0 },
-        { rangeMeters: 100, velocityMps: 760, energyJoules: 3100, dropCm: -3.5 },
-      ],
-    };
-    mod._setLastResults([result]);
-    await mod.exportTrajectoryCSV();
-
-    const csv = global.Blob.mock.calls[0][0][0];
-    // dropCm -3.5 → -0.035 m
-    expect(csv).toContain('100,760,3100,-0.035,');
-    expect(csv).toContain('.308 Win 168gr BTHP');
+    expect(csv).toContain('Round,Range (m),Drop (cm),Velocity (m/s),Energy (J),Wind Drift (cm),Time (s),MOA,MRAD,Mach');
     expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
     expect(anchorClick).toHaveBeenCalledTimes(1);
-  });
-
-  test('two bullets in compare mode: rows present for both, distinguished by Bullet column', async () => {
-    const results = [
-      {
-        bullet: { id: '308-win-168gr', name: '.308 Win' },
-        points: [{ rangeMeters: 0, velocityMps: 807, energyJoules: 3552, dropCm: 0 }],
-      },
-      {
-        bullet: { id: '223-rem-55gr', name: '.223 Rem' },
-        points: [{ rangeMeters: 0, velocityMps: 975, energyJoules: 1748, dropCm: 0 }],
-      },
-    ];
-    mod._setLastResults(results);
-    await mod.exportTrajectoryCSV();
-
-    const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('".308 Win"');
-    expect(csv).toContain('".223 Rem"');
-    // Should have header + 2 data rows
-    const lines = csv.split('\n');
-    expect(lines.length).toBe(3);
-  });
-
-  test('bullet name containing a comma is wrapped in double-quotes (RFC 4180)', async () => {
-    const result = {
-      bullet: { id: 'custom', name: 'Sierra, 168gr' },
-      points: [{ rangeMeters: 0, velocityMps: 807, energyJoules: 3552, dropCm: 0 }],
-    };
-    mod._setLastResults([result]);
-    await mod.exportTrajectoryCSV();
-
-    const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('"Sierra, 168gr"');
-  });
-
-  test('bullet name containing double-quotes has them doubled (RFC 4180)', async () => {
-    const result = {
-      bullet: { id: 'custom', name: 'Match "King" 168gr' },
-      points: [{ rangeMeters: 0, velocityMps: 807, energyJoules: 3552, dropCm: 0 }],
-    };
-    mod._setLastResults([result]);
-    await mod.exportTrajectoryCSV();
-
-    const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('"Match ""King"" 168gr"');
-  });
-
-  test('Blob is created with text/csv MIME type', async () => {
-    const result = {
-      bullet: { id: '308-win-168gr', name: '.308 Win' },
-      points: [{ rangeMeters: 0, velocityMps: 807, energyJoules: 3552, dropCm: 0 }],
-    };
-    mod._setLastResults([result]);
-    await mod.exportTrajectoryCSV();
-
-    const blobArgs = global.Blob.mock.calls[0];
-    expect(blobArgs[1]).toEqual({ type: 'text/csv' });
-  });
-
-  test('formula-injection trigger in bullet name is prefixed with apostrophe', async () => {
-    const result = {
-      bullet: { id: 'custom', name: '=HYPERLINK("x")' },
-      points: [{ rangeMeters: 0, velocityMps: 807, energyJoules: 3552, dropCm: 0 }],
-    };
-    mod._setLastResults([result]);
-    await mod.exportTrajectoryCSV();
-
-    const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('"\'=HYPERLINK(""x"")"');
+    expect(document.getElementById('toast').textContent).toBe('Exported CSV');
   });
 });
 
@@ -3516,41 +3542,6 @@ describe('exportCsvBtn visibility', () => {
     jest.runAllTimers();
 
     expect(document.getElementById('exportCsvBtn').style.display).toBe('');
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// UX-2: exportCsvBtn click listener (wired by init)
-// ─────────────────────────────────────────────────────────────────────────────
-describe('exportCsvBtn click listener via init', () => {
-  let createObjectURL, revokeObjectURL, anchorClick;
-
-  beforeEach(() => {
-    createObjectURL = jest.fn(() => 'blob:mock-url');
-    revokeObjectURL = jest.fn();
-    global.URL.createObjectURL = createObjectURL;
-    global.URL.revokeObjectURL = revokeObjectURL;
-    global.Blob = jest.fn((parts) => ({ parts }));
-    anchorClick = jest.fn();
-    HTMLAnchorElement.prototype.click = anchorClick;
-  });
-
-  afterEach(() => {
-    delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('clicking exportCsvBtn triggers exportTrajectoryCSV when lastResults are set', async () => {
-    const result = {
-      bullet: { id: '308-win-168gr', name: '.308 Win' },
-      points: [{ rangeMeters: 0, velocityMps: 807, energyJoules: 3552, dropCm: 0 }],
-    };
-    mod._setLastResults([result]);
-    mod.init();
-
-    document.getElementById('exportCsvBtn').dispatchEvent(new MouseEvent('click'));
-    await flushMicrotasks();
-
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -5415,5 +5406,505 @@ describe('ENH-5: profiles, atmosphere/Eotvos controls, and custom bullet drag CS
     csvInput.dispatchEvent(new Event('change'));
     await flushMicrotasks();
     expect(document.getElementById('cbDragCsv-error').textContent).toBe('Error reading file.');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S26-5 & S26-6: WAI-ARIA tabs, URL tab sync & busy compute indicator
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S26-5: WAI-ARIA tabs keyboard navigation & URL tab persistence', () => {
+  test('ArrowRight/ArrowLeft/Home/End navigate tabs, sync aria-selected/tabindex/focus & URL', async () => {
+    mod.init();
+    const tablist = document.querySelector('.tabs');
+    const cTab = document.getElementById('tab-charts');
+    const dTab = document.getElementById('tab-data');
+    const tTab = document.getElementById('tab-tools');
+
+    // Non-tab target and non-navigation key are ignored
+    tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(cTab.getAttribute('aria-selected')).toBe('true');
+    cTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(cTab.getAttribute('aria-selected')).toBe('true');
+
+    // ArrowRight -> data
+    cTab.focus();
+    cTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(dTab.getAttribute('aria-selected')).toBe('true');
+    expect(dTab.getAttribute('tabindex')).toBe('0');
+    expect(cTab.getAttribute('aria-selected')).toBe('false');
+    expect(cTab.getAttribute('tabindex')).toBe('-1');
+    expect(document.activeElement).toBe(dTab);
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('data');
+
+    // ArrowRight -> tools, then ArrowRight wraps -> charts (omits tab from URL)
+    dTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await flushMicrotasks();
+    expect(tTab.getAttribute('aria-selected')).toBe('true');
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('tools');
+
+    tTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(cTab.getAttribute('aria-selected')).toBe('true');
+    expect(new URLSearchParams(window.location.search).has('tab')).toBe(false);
+
+    // ArrowLeft wraps charts -> tools, Home -> charts, End -> tools
+    cTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+    await flushMicrotasks();
+    expect(tTab.getAttribute('aria-selected')).toBe('true');
+    tTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(cTab.getAttribute('aria-selected')).toBe('true');
+    cTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    await flushMicrotasks();
+    expect(tTab.getAttribute('aria-selected')).toBe('true');
+  });
+
+  test('init restores non-default tab from URL ?tab=data and ?tab=tools, and switchTab works with omitted element', async () => {
+    history.replaceState(null, '', '/?tab=tools');
+    mod.init();
+    await flushMicrotasks();
+    expect(document.getElementById('tab-tools').getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById('toolsPanel').classList.contains('active')).toBe(true);
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('tools');
+
+    await mod.switchTab('data');
+    expect(document.getElementById('tab-data').getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById('dataPanel').classList.contains('active')).toBe(true);
+  });
+});
+
+describe('S26-6: non-blocking busy progress indicator', () => {
+  const validSimParams = {
+    zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
+    windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+  };
+
+  test('activates during in-flight runSimulation, survives superseded abort, and clears on finish', async () => {
+    mod.init();
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    mod._setBullets(mod.getBuiltInBullets());
+
+    let resolveFirst, resolveSecond;
+    simulateAsync
+      .mockImplementationOnce(() => new Promise(r => { resolveFirst = r; }))
+      .mockImplementationOnce(() => new Promise(r => { resolveSecond = r; }));
+
+    const bar = document.getElementById('computeProgress');
+    const pill = document.getElementById('modelStatus');
+    const emptyP = document.querySelector('#emptyState p');
+
+    const p1 = mod.runSimulation();
+    expect(bar.classList.contains('active')).toBe(true);
+    expect(pill.getAttribute('aria-busy')).toBe('true');
+    expect(pill.dataset.busy).toBe('true');
+    expect(emptyP.textContent).toBe('Computing trajectories…');
+
+    // Start a second run while first is in flight: aborting first must NOT clear busy indicator
+    const p2 = mod.runSimulation();
+    resolveFirst(simulate(mod.getBuiltInBullets()[0], validSimParams));
+    await p1;
+    expect(bar.classList.contains('active')).toBe(true);
+    expect(pill.getAttribute('aria-busy')).toBe('true');
+
+    // Finish second run and flush rAF + renderResults
+    resolveSecond(simulate(mod.getBuiltInBullets()[0], validSimParams));
+    await p2;
+    jest.runAllTimers();
+    await flushMicrotasks();
+    expect(bar.classList.contains('active')).toBe(false);
+    expect(pill.hasAttribute('aria-busy')).toBe(false);
+    expect(pill.dataset.busy).toBeUndefined();
+    expect(emptyP.textContent).toBe('Select rounds to compute trajectories');
+  });
+
+  test('clears busy state cleanly when simulation throws TrajectoryInputError or missing optional DOM', async () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    mod.init();
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    mod._setBullets(mod.getBuiltInBullets());
+
+    simulateAsync.mockRejectedValueOnce(new TrajectoryInputError('Bad input'));
+    await mod.runSimulation();
+    const bar = document.getElementById('computeProgress');
+    expect(bar.classList.contains('active')).toBe(false);
+
+    // Works cleanly when optional #computeProgress and #emptyState p are absent
+    bar.remove();
+    document.querySelector('#emptyState p').remove();
+    simulateAsync.mockImplementationOnce(() => Promise.resolve(simulate(mod.getBuiltInBullets()[0], validSimParams)));
+    await mod.runSimulation();
+    jest.runAllTimers();
+    await flushMicrotasks();
+    expect(document.getElementById('modelStatus').hasAttribute('aria-busy')).toBe(false);
+  });
+
+  test('runSweep toggles busy indicator and clears when finished', async () => {
+    mod.init();
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    await mod.runSweep();
+    expect(document.getElementById('computeProgress').classList.contains('active')).toBe(false);
+    expect(document.getElementById('modelStatus').hasAttribute('aria-busy')).toBe(false);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S26-7, S26-8, S26-9: Wave 3 sidebar, custom bullet form & tools wiring
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S26-7: sidebar reset, advanced groups, inline validation & info tips', () => {
+  test('advanced <details> groups show active badges and auto-expand on URL/profile load', async () => {
+    history.replaceState(null, '', '/?pressureHpa=990&includeEotvos=1&mvSens=1');
+    mod.init();
+    expect(document.getElementById('atmoAdvancedGroup').open).toBe(true);
+    expect(document.getElementById('coriolisAdvancedGroup').open).toBe(true);
+    expect(document.getElementById('atmoActiveBadge').hidden).toBe(false);
+    expect(document.getElementById('coriolisActiveBadge').hidden).toBe(false);
+
+    // Clearing all advanced values hides active badges again
+    const pressEl = document.getElementById('pressureHpa');
+    pressEl.value = '';
+    pressEl.dispatchEvent(new Event('input'));
+    const mvEl = document.getElementById('mvSens');
+    mvEl.value = '0';
+    mvEl.dispatchEvent(new Event('input'));
+    document.getElementById('includeEotvos').checked = false;
+    document.getElementById('includeEotvos').dispatchEvent(new Event('change'));
+    expect(document.getElementById('atmoActiveBadge').hidden).toBe(true);
+    expect(document.getElementById('coriolisActiveBadge').hidden).toBe(true);
+  });
+
+  test('#resetParamsBtn restores defaults, clears invalid/optional fields, and recomputes', async () => {
+    mod.init();
+    await mod.setUnitSystem('imperial', { persist: false });
+    document.getElementById('zeroRange').value = '250';
+    document.getElementById('zeroRange').setAttribute('aria-invalid', 'true');
+    document.getElementById('pressureHpa').value = '29.5';
+    document.getElementById('twistRate').value = '10';
+    document.getElementById('dragModel').value = 'G7';
+    document.getElementById('includeEotvos').checked = true;
+    document.getElementById('autoComputeToggle').checked = true;
+
+    document.getElementById('resetParamsBtn').click();
+    expect(document.getElementById('zeroRange').value).toBe('109');
+    expect(document.getElementById('zeroRange').hasAttribute('aria-invalid')).toBe(false);
+    expect(document.getElementById('pressureHpa').value).toBe('');
+    expect(document.getElementById('twistRate').value).toBe('');
+    expect(document.getElementById('dragModel').value).toBe('G1');
+    expect(document.getElementById('includeEotvos').checked).toBe(false);
+    expect(document.getElementById('atmoActiveBadge').hidden).toBe(true);
+    expect(document.getElementById('coriolisActiveBadge').hidden).toBe(true);
+    expect(document.getElementById('toast').textContent).toBe('Parameters reset to defaults');
+    jest.runAllTimers();
+
+    document.getElementById('autoComputeToggle').checked = false;
+    document.getElementById('resetParamsBtn').click();
+    expect(document.getElementById('toast').textContent).toBe('Parameters reset to defaults');
+  });
+
+  test('pre-dispatch core validation flags offending field aria-invalid and clears on edit', async () => {
+    mod.init();
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    document.getElementById('zeroRange').value = '0';
+    await mod.runSimulation();
+    expect(document.getElementById('zeroRange').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('simulationError').textContent).toMatch(/Zero range/);
+
+    // Fix zeroRange -> invalid maxRange < zeroRange
+    document.getElementById('zeroRange').value = '600';
+    document.getElementById('maxRange').value = '400';
+    await mod.runSimulation();
+    expect(document.getElementById('maxRange').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('simulationError').textContent).toMatch(/Max range must be greater/);
+
+    // Invalid step and sightHeight
+    document.getElementById('maxRange').value = '1000';
+    document.getElementById('step').value = '0';
+    await mod.runSimulation();
+    expect(document.getElementById('step').getAttribute('aria-invalid')).toBe('true');
+
+    document.getElementById('step').value = '25';
+    document.getElementById('sightHeight').value = '0';
+    await mod.runSimulation();
+    expect(document.getElementById('sightHeight').getAttribute('aria-invalid')).toBe('true');
+
+    // Editing clears aria-invalid
+    document.getElementById('sightHeight').value = '38.1';
+    document.getElementById('sightHeight').dispatchEvent(new Event('input'));
+    expect(document.getElementById('sightHeight').hasAttribute('aria-invalid')).toBe(false);
+  });
+
+  test('.info-tip buttons toggle open/closed on click, outside click, and Escape', () => {
+    mod.init();
+    const tip1 = document.getElementById('testInfoTip1');
+    const tip2 = document.getElementById('testInfoTip2');
+    tip1.click();
+    expect(tip1.classList.contains('tip-open')).toBe(true);
+    tip2.click();
+    expect(tip1.classList.contains('tip-open')).toBe(false);
+    expect(tip2.classList.contains('tip-open')).toBe(true);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    expect(tip2.classList.contains('tip-open')).toBe(false);
+
+    tip1.click();
+    document.getElementById('copyLinkBtn').click();
+    expect(tip1.classList.contains('tip-open')).toBe(false);
+  });
+});
+
+describe('S26-8 & S26-9: custom bullet cloning/metric mode & prefill wiring', () => {
+  test('#cbTemplateSelect clones catalog round and #cbUnitModeToggle switches units for submit', async () => {
+    mod.init();
+    mod.openCustomBulletAdd();
+    expect(document.getElementById('cbTemplateWrap').hidden).toBe(false);
+
+    const sel = document.getElementById('cbTemplateSelect');
+    const firstId = mod.getBuiltInBullets()[0].id;
+    sel.value = '';
+    sel.dispatchEvent(new Event('change'));
+    expect(document.getElementById('cbName').value).toBe('');
+
+    sel.value = firstId;
+    sel.dispatchEvent(new Event('change'));
+    expect(document.getElementById('cbName').value).toContain('(custom)');
+    expect(Number(document.getElementById('cbBulletWeightGrains').value)).toBeGreaterThan(0);
+
+    // Switch to metric, convert values, then submit
+    const metricBtn = document.querySelector('#cbUnitModeToggle [data-cb-unit="metric"]');
+    const impBtn = document.querySelector('#cbUnitModeToggle [data-cb-unit="imperial"]');
+    metricBtn.click();
+    expect(document.getElementById('cbWeightUnit').textContent).toBe('g');
+    expect(document.getElementById('cbDiamUnit').textContent).toBe('mm');
+    expect(document.getElementById('cbMvUnit').textContent).toBe('m/s');
+    expect(metricBtn.getAttribute('aria-pressed')).toBe('true');
+
+    // Toggle back to imperial and back to metric with non-numeric/blank edge cases
+    impBtn.click();
+    expect(document.getElementById('cbWeightUnit').textContent).toBe('gr');
+    document.getElementById('cbBulletDiameterInches').value = '';
+    document.getElementById('cbMuzzleVelocityFps').value = 'abc';
+    metricBtn.click();
+    expect(document.getElementById('cbBulletDiameterInches').value).toBe('');
+
+    // Re-apply template while already in metric mode (clones directly into g/mm/m/s)
+    sel.value = firstId;
+    sel.dispatchEvent(new Event('change'));
+    document.getElementById('cbName').value = 'Wave3 Metric Custom';
+    document.getElementById('cbShortName').value = 'W3M';
+    document.getElementById('customBulletForm').dispatchEvent(new Event('submit', { cancelable: true }));
+    const saved = mod._getState().customRecords[0];
+    expect(saved.name).toBe('Wave3 Metric Custom');
+
+    // Custom card switches displayed units cleanly on global unitSystem toggle
+    await mod.setUnitSystem('imperial', { persist: false });
+    expect(document.querySelector('.bullet-card--custom .bullet-specs').textContent).toContain('gr ·');
+    await mod.setUnitSystem('metric', { persist: false });
+    expect(document.querySelector('.bullet-card--custom .bullet-specs').textContent).toContain('g ·');
+
+    // Edit mode hides #cbTemplateWrap and resets unit mode to imperial
+    mod.openCustomBulletEdit(saved.id);
+    expect(document.getElementById('cbTemplateWrap').hidden).toBe(true);
+
+    // Clone the saved custom bullet (covers shortName & null G5 fallback branches)
+    mod.openCustomBulletAdd();
+    sel.value = saved.id;
+    sel.dispatchEvent(new Event('change'));
+    expect(document.getElementById('cbBcG7').value).toBe('0.124');
+    expect(document.getElementById('cbBcG5').value).toBe('');
+
+    // Clone a bullet with null G7 and defined G5 to cover both BC branches
+    mod._setBullets([...mod._getState().bullets, {
+      id: 'g5-only-round',
+      name: 'G5 Test Round',
+      bulletWeightGrams: 10.0,
+      bulletDiameterMm: 7.82,
+      muzzleVelocityMps: 800,
+      ballisticCoefficient: 0.45,
+      ballisticCoefficientG7: null,
+      ballisticCoefficientG5: 0.22,
+    }]);
+    mod.openCustomBulletAdd();
+    sel.value = 'g5-only-round';
+    sel.dispatchEvent(new Event('change'));
+    expect(document.getElementById('cbBcG7').value).toBe('');
+    expect(document.getElementById('cbBcG5').value).toBe('0.22');
+
+    // Clicking inside #cbUnitModeToggle outside a button is a no-op
+    document.getElementById('cbUnitModeToggle').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(document.getElementById('cbWeightUnit').textContent).toBe('gr');
+
+    // Missing optional DOM controls do not throw
+    ['atmoActiveBadge', 'atmoAdvancedGroup', 'coriolisActiveBadge', 'coriolisAdvancedGroup',
+     'cbWeightUnit', 'cbDiamUnit', 'cbMvUnit', 'cbBulletWeightGrains',
+     'cbTemplateWrap', 'cbTemplateSelect'].forEach(id => document.getElementById(id)?.remove());
+    expect(() => {
+      mod.resetParameters();
+      mod.openCustomBulletAdd();
+      mod.openCustomBulletEdit(saved.id);
+    }).not.toThrow();
+  });
+
+  test('initBcSolver receives _getBcPrefillContext and selection changes refresh truing state', async () => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <div id="dopeCard"><div id="dopeDistanceRow"></div><table id="dopeTable"></table></div>
+      <div id="bcCalcCard">
+        <button type="button" id="bcCalcPrefillBtn">Prefill</button>
+        <input id="bcCalcWeightG" /><input id="bcCalcMvMps" />
+        <input id="bcCalcDropCm" /><input id="bcCalcRangeM" />
+        <input id="bcCalcAltM" value="0" /><input id="bcCalcTempC" value="15" />
+        <button id="bcCalcBtn"></button><div id="bcCalcResult"></div>
+      </div>
+      <section id="mvTruingCard"><div id="mvTruingTarget"></div><button id="truingCalc"></button><small id="truingError"></small><div id="truingResult"></div></section>
+      <section id="bcTruingCard"><div id="bcTruingTarget"></div><button id="solveBcBtn"></button><small id="bcTruingError"></small><div id="bcTruingResult"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span><span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div></section>
+    `);
+    mod.init();
+    await mod.switchTab('tools');
+    await flushMicrotasks();
+
+    // Test prefill with active bullet and after clearing selection
+    document.getElementById('bcCalcPrefillBtn').click();
+    expect(Number(document.getElementById('bcCalcWeightG').value)).toBeGreaterThan(0);
+
+    // Selecting/toggling another bullet refreshes truing when _toolsInitialized is true
+    mod.toggleBullet(mod.getBuiltInBullets()[1].id);
+    await flushMicrotasks();
+
+    document.getElementById('clearSelectionBtn').click();
+    await flushMicrotasks();
+    document.getElementById('bcCalcPrefillBtn').click();
+    expect(document.getElementById('toast').textContent).toBe('Select a round first');
+  });
+});
+
+describe('S26-10: bullet selector quick-filter chips', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    localStorage.clear();
+    history.replaceState(null, '', '/');
+    buildDOM();
+    mod._resetState();
+  });
+
+  afterEach(() => {
+    mod._resetState();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  test('All/Selected/Custom chips filter rounds, track live counts, and handle fallbacks', () => {
+    mod.init();
+    const list = document.getElementById('bulletList');
+    const chips = document.getElementById('bulletFilterChips');
+    const chipAll = document.getElementById('filterChipAll');
+    const chipSelected = document.getElementById('filterChipSelected');
+    const chipCustom = document.getElementById('filterChipCustom');
+    const emptyEl = document.getElementById('bulletSearchEmpty');
+    const builtIns = mod.getBuiltInBullets();
+
+    // Default state: All active, Selected (1), Custom hidden
+    expect(chipAll.classList.contains('active')).toBe(true);
+    expect(chipAll.getAttribute('aria-pressed')).toBe('true');
+    expect(chipSelected.textContent).toBe('Selected (1)');
+    expect(chipCustom.hidden).toBe(true);
+
+    // Non-chip click inside toolbar does nothing
+    chips.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(chipAll.classList.contains('active')).toBe(true);
+
+    // Clicking Custom when no custom bullets exist falls back cleanly to All
+    chipCustom.click();
+    expect(chipAll.classList.contains('active')).toBe(true);
+
+    // Select a second bullet and activate Selected filter
+    mod.toggleBullet(builtIns[1].id);
+    expect(chipSelected.textContent).toBe('Selected (2)');
+    chipSelected.click();
+    expect(chipSelected.classList.contains('active')).toBe(true);
+    expect(chipSelected.getAttribute('aria-pressed')).toBe('true');
+    const visibleSelected = [...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden);
+    expect(visibleSelected).toHaveLength(2);
+    expect(document.getElementById('customBulletGroup').hidden).toBe(true);
+    expect(visibleSelected[0].getAttribute('tabindex')).toBe('0');
+
+    // Combine Selected filter with search query
+    const search = document.getElementById('bulletSearch');
+    search.value = builtIns[0].name.slice(0, 6);
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    const visibleAfterSearch = [...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden);
+    expect(visibleAfterSearch.length).toBeGreaterThanOrEqual(1);
+    search.value = '';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+
+    // Deselecting 1 of 2 keeps Selected active and hides deselected card
+    mod.toggleBullet(builtIns[1].id);
+    expect(chipSelected.textContent).toBe('Selected (1)');
+    expect(chipSelected.classList.contains('active')).toBe(true);
+    expect(document.getElementById('card-' + builtIns[1].id).hidden).toBe(true);
+
+    // Deselecting the last bullet while Selected is active automatically falls back to All
+    mod.toggleBullet(builtIns[0].id);
+    expect(chipAll.classList.contains('active')).toBe(true);
+    expect(chipSelected.textContent).toBe('Selected (0)');
+    expect([...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')].every(c => !c.hidden)).toBe(true);
+
+    // Clicking Selected while 0 bullets are selected shows "No rounds selected"
+    chipSelected.click();
+    expect(emptyEl.hidden).toBe(false);
+    expect(emptyEl.textContent).toBe('No rounds selected');
+
+    // Unknown filter value normalizes to 'all'
+    chipSelected.dataset.filter = 'unknown';
+    chipSelected.click();
+    expect(chipAll.classList.contains('active')).toBe(true);
+    chipSelected.dataset.filter = 'selected';
+
+    // Re-select and test #clearSelectionBtn automatic fallback from Selected to All
+    mod.toggleBullet(builtIns[0].id);
+    chipSelected.click();
+    expect(chipSelected.classList.contains('active')).toBe(true);
+    document.getElementById('clearSelectionBtn').click();
+    expect(chipAll.classList.contains('active')).toBe(true);
+    expect(emptyEl.hidden).toBe(true);
+
+    // Add a custom bullet -> Custom chip becomes visible and filters cleanly
+    document.getElementById('addCustomBulletBtn').click();
+    document.getElementById('cbName').value = 'Chip Test 168';
+    document.getElementById('cbShortName').value = 'CT168';
+    document.getElementById('cbBulletWeightGrains').value = '168';
+    document.getElementById('cbBcG1').value = '0.475';
+    document.getElementById('cbBulletDiameterInches').value = '0.308';
+    document.getElementById('cbMuzzleVelocityFps').value = '2650';
+    document.getElementById('customBulletForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+    expect(chipCustom.hidden).toBe(false);
+    chipCustom.click();
+    expect(chipCustom.classList.contains('active')).toBe(true);
+    expect([...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')].every(c => c.hidden)).toBe(true);
+    expect([...list.querySelectorAll('.bullet-card--custom')].every(c => !c.hidden)).toBe(true);
+
+    // Select custom bullet and check Selected filter displays it
+    const customCard = list.querySelector('.bullet-card--custom');
+    const customId = customCard.id.replace(/^card-/, '');
+    customCard.click();
+    chipSelected.click();
+    expect(customCard.hidden).toBe(false);
+
+    // Deselect custom bullet -> fallback to All, switch back to Custom, then delete last custom bullet
+    customCard.click();
+    expect(chipAll.classList.contains('active')).toBe(true);
+    chipCustom.click();
+    mod.renderBulletList(); // verify _bulletFilter stays 'custom' while customRecords.length > 0
+    expect(chipCustom.classList.contains('active')).toBe(true);
+
+    // Delete last custom bullet -> Custom chip hides and filter falls back to All
+    const delBtn = list.querySelector('.bullet-card--custom .bullet-delete-btn');
+    delBtn.click();
+    delBtn.click();
+    expect(chipCustom.hidden).toBe(true);
+    expect(chipAll.classList.contains('active')).toBe(true);
+    expect([...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')].every(c => !c.hidden)).toBe(true);
+
+    // Missing optional chip DOM elements do not throw
+    chipSelected.remove();
+    chipCustom.remove();
+    expect(() => mod.syncSelectionMeta()).not.toThrow();
+    expect(customId).toMatch(/^usr-/);
   });
 });

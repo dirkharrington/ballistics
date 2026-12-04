@@ -86,3 +86,53 @@ export interface SolveBCParams {
   readonly altM: number;
   readonly tempC: number;
 }
+
+/** Worker message request for a single trajectory simulation. */
+export interface WorkerSimulateRequest {
+  type?: 'simulate';
+  id: number;
+  bullet: Bullet;
+  params: TrajectoryParams;
+}
+
+/** Worker message request for G1 BC back-calculation. */
+export interface WorkerSolveBCRequest {
+  type: 'solveBC';
+  id: number;
+  bcParams: SolveBCParams;
+}
+
+/** Union of all Web Worker request messages. */
+export type WorkerRequest = WorkerSimulateRequest | WorkerSolveBCRequest;
+
+/** Worker response containing packed trajectory results. */
+export interface WorkerSuccessResponse {
+  id: number;
+  maxOrdinateCm: number;
+  maxOrdinateRangeMeters: number;
+  supersonicLimitMeters: number;
+  densityAltitudeMeters: number;
+  dragModel: EffectiveDragModel;
+  pointsBuffer: Float64Array;
+  hasCoriolis: boolean;
+  hasEotvos: boolean;
+}
+
+/** Worker response for G1 BC back-calculation. */
+export interface WorkerSolveBCResponse {
+  id: number;
+  bc: number | null;
+}
+
+/** Worker response for validation errors thrown inside the worker. */
+export interface WorkerErrorResponse {
+  id: number;
+  error: {
+    name: 'TrajectoryInputError';
+    field: string;
+    message: string;
+  };
+}
+
+/** Union of all Web Worker response messages. */
+export type WorkerResponse = WorkerSuccessResponse | WorkerSolveBCResponse | WorkerErrorResponse;

@@ -1,45 +1,18 @@
 // ── Named Rifle / Load Profiles (ENH-5 / DX-2) ────────────────────────────────
 
-import { CLICK_VALUE_IDS } from './clicks.js';
+import { FORBIDDEN_CHARS_RE } from './units.js';
+import {
+  REQUIRED_NUMERIC_PARAMS, OPTIONAL_NUMERIC_PARAMS,
+  isNumericParamValid, isParamValid,
+} from './param-schema.js';
 
 export const PROFILES_STORAGE_KEY = 'ballistics_profiles';
 export const MAX_PROFILES         = 20;
 export const PROFILE_NAME_MAX     = 64;
 const MAX_PROFILE_BULLETS         = 5;
 
-// Forbidden chars: C0/C1 controls and bidi overrides
-const FORBIDDEN_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
-
-const REQUIRED_NUMERIC_RULES = Object.freeze([
-  ['zero',        0,    3000,  true ],
-  ['maxRange',    0,    5000,  true ],
-  ['wind',        0,    200,   false],
-  ['windDir',     0,    360,   false],
-  ['altitude',    0,    10000, false],
-  ['temp',        -50,  60,    false],
-  ['step',        0,    500,   true ],
-  ['sightHeight', 0,    150,   true ],
-  ['angle',       -45,  45,    false],
-]);
-
-const OPTIONAL_NUMERIC_RULES = Object.freeze([
-  ['twistRate',       1,   100 ],
-  ['latitudeDeg',     -90, 90  ],
-  ['azimuthDeg',      0,   360 ],
-  ['pressureHpa',     500, 1100],
-  ['humidityPercent', 0,   100 ],
-  ['clickValueCustom', 0.001, 100],
-  ['mvSens',          -5.5, 5.5 ],
-]);
-
 function _isPlainObject(v) {
   return v !== null && typeof v === 'object' && !Array.isArray(v);
-}
-
-function _isFiniteInRange(v, min, max, strictMin) {
-  if (typeof v !== 'number' || !Number.isFinite(v)) return false;
-  if (strictMin ? !(v > min) : !(v >= min)) return false;
-  return v <= max;
 }
 
 function _sanitizeParams(raw) {
@@ -57,20 +30,20 @@ function _sanitizeParams(raw) {
     }
   }
 
-  if (raw.dragModel !== 'G1' && raw.dragModel !== 'G7' && raw.dragModel !== 'G5') return null;
+  if (!isParamValid('dragModel', raw.dragModel)) return null;
 
   const clean = { bulletIds: cleanIds, dragModel: raw.dragModel };
 
-  for (const [key, min, max, strictMin] of REQUIRED_NUMERIC_RULES) {
+  for (const key of Object.keys(REQUIRED_NUMERIC_PARAMS)) {
     const val = raw[key];
-    if (!_isFiniteInRange(val, min, max, strictMin)) return null;
+    if (!isNumericParamValid(key, val)) return null;
     clean[key] = val;
   }
 
-  for (const [key, min, max] of OPTIONAL_NUMERIC_RULES) {
+  for (const key of Object.keys(OPTIONAL_NUMERIC_PARAMS)) {
     const val = raw[key];
     if (val != null) {
-      if (!_isFiniteInRange(val, min, max, false)) return null;
+      if (!isNumericParamValid(key, val)) return null;
       clean[key] = val;
     }
   }
@@ -81,12 +54,12 @@ function _sanitizeParams(raw) {
   }
 
   if (raw.clickValue != null) {
-    if (!CLICK_VALUE_IDS.includes(raw.clickValue)) return null;
+    if (!isParamValid('clickValue', raw.clickValue)) return null;
     clean.clickValue = raw.clickValue;
   }
 
   if (raw.units != null) {
-    if (raw.units !== 'metric' && raw.units !== 'imperial') return null;
+    if (!isParamValid('units', raw.units)) return null;
     clean.units = raw.units;
   }
 

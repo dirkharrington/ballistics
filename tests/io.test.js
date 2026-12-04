@@ -108,26 +108,21 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
     document.body.innerHTML = '';
   });
 
-  test('exportTrajectoryCSV returns early when empty and builds trajectory CSV otherwise', () => {
-    io.exportTrajectoryCSV([]);
-    expect(createObjectURL).not.toHaveBeenCalled();
-
-    io.exportTrajectoryCSV(sampleResults);
-    expect(global.Blob).toHaveBeenCalledWith(
-      [expect.stringContaining('Distance (m),Velocity (m/s),Energy (J),Drop (m),Bullet')],
-      { type: 'text/csv' },
-    );
-    expect(global.Blob.mock.calls[0][0][0]).toContain('100,760,3100,-0.035,".308 Win 168gr BTHP"');
-    expect(anchorClick).toHaveBeenCalledTimes(1);
+  test('buildCsvFilename builds sanitized filename with round slug and zero range fallback', () => {
+    expect(io.buildCsvFilename(sampleResults, { zeroRangeMeters: 100 }, 'metric')).toBe('trajectory-308-win-168gr-bthp-100m.csv');
+    expect(io.buildCsvFilename(sampleResults, { zeroRangeMeters: 100 }, 'imperial')).toBe('trajectory-308-win-168gr-bthp-109yd.csv');
+    expect(io.buildCsvFilename([{ bullet: { id: 'usr-abc', name: '---' } }], null)).toBe('trajectory-ballistics.csv');
+    expect(io.buildCsvFilename([{ bullet: { id: 'usr-abc' } }], null)).toBe('trajectory-usr-abc.csv');
+    expect(io.buildCsvFilename([])).toBe('trajectory-ballistics.csv');
   });
 
   test('exportCSV returns early when empty and includes MOA/MRAD adjustments otherwise', () => {
     io.exportCSV([], computeAdjustments);
     expect(createObjectURL).not.toHaveBeenCalled();
 
-    io.exportCSV(sampleResults, computeAdjustments);
+    io.exportCSV(sampleResults, computeAdjustments, 'metric', { zeroRangeMeters: 100 });
     const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('Round,Range (m),Drop (cm),Velocity (m/s),Energy (J),Wind Drift (cm),Time (s),MOA,MRAD');
+    expect(csv).toContain('Round,Range (m),Drop (cm),Velocity (m/s),Energy (J),Wind Drift (cm),Time (s),MOA,MRAD,Mach');
     expect(csv).toContain('".308 Win 168gr BTHP",100,-3.5,760,3100,2.1,0.13,1.2,0.3');
   });
 
@@ -156,12 +151,6 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
   });
 
   test('ENH-3: CSV and Markdown exports convert to Imperial while JSON stays canonical Metric', () => {
-    io.exportTrajectoryCSV(sampleResults, 'imperial');
-    const trajCsv = global.Blob.mock.calls[0][0][0];
-    expect(trajCsv).toContain('Distance (yd),Velocity (fps),Energy (ft·lb),Drop (in),Bullet');
-    expect(trajCsv).toContain('109,2493,2286,-1.4,".308 Win 168gr BTHP"');
-
-    global.Blob.mockClear();
     io.exportCSV(sampleResults, computeAdjustments, 'imperial');
     const fullCsv = global.Blob.mock.calls[0][0][0];
     expect(fullCsv).toContain('Round,Range (yd),Drop (in),Velocity (fps),Energy (ft·lb),Wind Drift (in),Time (s),MOA,MRAD');

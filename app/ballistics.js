@@ -7,12 +7,13 @@ import {
   mergeCatalog, isCustomBulletId,
   renderCustomBulletGroup, syncCustomDeleteGuards, syncCustomRovingTabindex,
   upsertCustomBullet, removeCustomBullet, validateCustomBulletInput,
+  CUSTOM_BULLET_LIMITS, CUSTOM_BULLET_METRIC_LIMITS,
 } from './custom-bullets.js';
 import {
   PREF_DEFAULTS,
   loadAutoComputePref, saveAutoComputePref,
   savePrefs as _savePrefs, loadPrefs, initThemeToggle as _initThemeToggle,
-  escapeHtml, computeAdjustments, showToast, _setSimStatus, _setSimulationError,
+  escapeHtml, computeAdjustments, showToast, clearToastTimers, _setSimStatus, _setSimulationError,
   pushRecentCombo, loadRecentCombos,
 } from './prefs.js';
 import {
@@ -29,10 +30,12 @@ import {
   UNIT_SYSTEMS, normalizeUnitSystem, setUnitSystemState,
   unitLabel, toDisplay, loadUnitSystem, saveUnitSystem,
   writeMetricInputValue, readMetricInputValue,
+  G_PER_GRAIN, M_PER_FOOT, MM_PER_INCH,
 } from './units.js';
 import { loadProfiles, saveProfile, deleteProfile } from './profiles.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
+import { isNumericParamValid, validateEnvExtras } from './param-schema.js';
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -76,6 +79,7 @@ let _cbPendingDragName  = '';
 let bullets = [];
 let _bulletById = new Map();
 let selectedIds = new Set();
+let _bulletFilter = 'all';
 
 function _syncBulletIndex(list) {
   _bulletById = new Map();
@@ -85,6 +89,8 @@ function _syncBulletIndex(list) {
 let lastResults = [];
 let _dopeDirty = false;
 let _pendingDopeReq = null;
+let activeTab = 'charts';
+let _busyToken = 0;
 
 // Sweep state (MH-4 — implementation lazy-loaded via app/sweep.js)
 let sweepMode    = false;
@@ -261,6 +267,17 @@ function _getTruingContext() {
   return { baseBullet, bullet: baseBullet, req };
 }
 
+function _getBcPrefillContext() {
+  const id = [...selectedIds][0];
+  const bullet = id ? _bulletById.get(id) : null;
+  if (!bullet) return null;
+  return {
+    bullet,
+    altitudeMeters: readMetricInputValue(document.getElementById('altitude'), 'altitude', unitSystem, 0),
+    temperatureC:   readMetricInputValue(document.getElementById('temperature'), 'temp', unitSystem, 15),
+  };
+}
+
 /** Save (or refresh) the "<name> (trued)" custom bullet; never touches catalog bullets. */
 function _saveTruedBullet(fields, baseBullet) {
   const existing = customRecords.find(r => r.name.toLowerCase() === fields.name.toLowerCase());
@@ -287,7 +304,7 @@ async function _ensureToolsLoaded() {
     _toolsInitialized = true;
     toolsMod.initTools();
     toolsMod.initDopeCard();
-    toolsMod.initBcSolver(solveBCAsync);
+    toolsMod.initBcSolver(solveBCAsync, _getBcPrefillContext);
     toolsMod.initMpbrTool();
     toolsMod.initMvTruing({
       getContext: _getTruingContext,
@@ -425,6 +442,37 @@ function _cardSearchText(card) {
   return [b?.name, b?.shortName, name, specs].filter(Boolean).join(' ').toLowerCase();
 }
 
+function syncBulletFilterChips() {
+  if (_bulletFilter === 'custom' && customRecords.length === 0) {
+    _bulletFilter = 'all';
+  }
+  const selChip = document.getElementById('filterChipSelected');
+  if (selChip) selChip.textContent = `Selected (${selectedIds.size})`;
+  const customChip = document.getElementById('filterChipCustom');
+  if (customChip) customChip.hidden = customRecords.length === 0;
+  document.querySelectorAll('#bulletFilterChips .filter-chip[data-filter]').forEach(btn => {
+    const isActive = btn.dataset.filter === _bulletFilter;
+    if (isActive) btn.classList.add('active');
+    else btn.classList.remove('active');
+    btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
+  });
+}
+
+function setBulletFilter(mode) {
+  let next = (mode === 'selected' || mode === 'custom') ? mode : 'all';
+  if (next === 'custom' && customRecords.length === 0) next = 'all';
+  _bulletFilter = next;
+  syncBulletFilterChips();
+  filterBulletList();
+}
+
+function _syncSelectionFilter() {
+  if (_bulletFilter !== 'selected') return;
+  if (selectedIds.size === 0) _bulletFilter = 'all';
+  syncBulletFilterChips();
+  filterBulletList();
+}
+
 function filterBulletList() {
   const input = document.getElementById('bulletSearch');
   const clearBtn = document.getElementById('bulletSearchClear');
@@ -440,14 +488,20 @@ function filterBulletList() {
   let visibleCount = 0;
 
   for (const card of builtIns) {
-    const match = query === '' || _cardSearchText(card).includes(query);
+    const id = card.dataset.builtinBulletId;
+    const chipMatch = _bulletFilter === 'all' || (_bulletFilter === 'selected' && selectedIds.has(id));
+    const match = chipMatch && (query === '' || _cardSearchText(card).includes(query));
     card.hidden = !match;
     if (match) visibleCount++;
   }
 
   let visibleCustomCount = 0;
   for (const card of customs) {
-    const match = query === '' || _cardSearchText(card).includes(query);
+    const id = card.id.replace(/^card-/, '');
+    const chipMatch = _bulletFilter === 'all'
+      || _bulletFilter === 'custom'
+      || (_bulletFilter === 'selected' && selectedIds.has(id));
+    const match = chipMatch && (query === '' || _cardSearchText(card).includes(query));
     card.hidden = !match;
     if (match) {
       visibleCount++;
@@ -457,10 +511,16 @@ function filterBulletList() {
 
   const customGroup = document.getElementById('customBulletGroup');
   if (customGroup) {
-    customGroup.hidden = query !== '' && visibleCustomCount === 0;
+    customGroup.hidden = (_bulletFilter !== 'all' || query !== '') && visibleCustomCount === 0;
   }
 
-  if (emptyEl) emptyEl.hidden = query === '' || visibleCount > 0;
+  if (emptyEl) {
+    const hasFilter = query !== '' || _bulletFilter !== 'all';
+    emptyEl.hidden = !hasFilter || visibleCount > 0;
+    emptyEl.textContent = (_bulletFilter === 'selected' && selectedIds.size === 0 && query === '')
+      ? 'No rounds selected'
+      : 'No matching rounds';
+  }
   _syncBuiltInRovingTabindex();
   syncCustomRovingTabindex(customGroup || list);
 }
@@ -538,12 +598,14 @@ function renderBulletList() {
   renderCustomBulletGroup(list, customs, {
     selectedIds,
     storageStatus: customStorageStatus,
+    unitSystem,
     onToggle: toggleBullet,
     onEdit:   openCustomBulletEdit,
     onDelete: requestCustomBulletDelete,
   });
   pendingDeleteId = null;
 
+  syncBulletFilterChips();
   filterBulletList();
   syncSelectionMeta();
 }
@@ -560,6 +622,7 @@ function _syncAutoComputeAfterSelectionChange() {
     _scheduleAutoCompute.cancel();
     if (_isAutoComputeEnabled() && lastResults.length > 0) {
       lastResults = [];
+      _syncExportAvailability();
       sweepMode = false;
       sweepResults = null;
       const clearBtn = document.getElementById('clearSweepBtn');
@@ -581,8 +644,10 @@ function _syncSingleBulletCard(id) {
     card.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   }
   syncSelectionMeta();
+  _syncSelectionFilter();
   syncCustomDeleteGuards(document.getElementById('bulletList'), selectedIds);
   pendingDeleteId = null;
+  if (_toolsInitialized) _loadTools().then(m => m.refreshBcTruing());
 }
 
 function toggleBullet(id) {
@@ -625,8 +690,10 @@ function updateBulletCards() {
     }
   });
   syncSelectionMeta();
+  _syncSelectionFilter();
   syncCustomDeleteGuards(document.getElementById('bulletList'), selectedIds);
   pendingDeleteId = null;
+  if (_toolsInitialized) _loadTools().then(m => m.refreshBcTruing());
 }
 
 function clearSelection() {
@@ -644,6 +711,7 @@ function syncSelectionMeta() {
   if (countEl) countEl.textContent = `${selectedIds.size} / ${MAX_SELECTED_BULLETS} selected`;
   const clearBtn = document.getElementById('clearSelectionBtn');
   if (clearBtn) clearBtn.disabled = selectedIds.size === 0;
+  syncBulletFilterChips();
 }
 
 // ── Simulation ────────────────────────────────────────────────────────────────
@@ -660,14 +728,12 @@ function _readEnvExtras() {
   const includeEotvos = Boolean(get('includeEotvos')?.checked);
   const twistRaw = get('twistRate')?.value;
 
-  let error = null;
-  if (latRaw && (+latRaw < -90 || +latRaw > 90)) error = 'Latitude must be between −90 and 90.';
-  else if (azRaw && (+azRaw < 0 || +azRaw > 360)) error = 'Azimuth must be between 0 and 360.';
-  else if (pressureHpa !== null && (!Number.isFinite(pressureHpa) || pressureHpa < 500 || pressureHpa > 1100)) {
-    error = 'Pressure must be between 500 and 1100 hPa.';
-  } else if (humidityPercent !== null && (!Number.isFinite(humidityPercent) || humidityPercent < 0 || humidityPercent > 100)) {
-    error = 'Humidity must be between 0 and 100%.';
-  }
+  const error = validateEnvExtras({
+    latitudeDeg:  latRaw != null && latRaw !== '' ? +latRaw : null,
+    azimuthDeg:   azRaw != null && azRaw !== '' ? +azRaw : null,
+    pressureHpa,
+    humidityPercent,
+  });
 
   return {
     error,
@@ -680,6 +746,139 @@ function _readEnvExtras() {
       ...(includeEotvos ? { includeEotvos: true } : {}),
     },
   };
+}
+
+const EMPTY_DEFAULT_TEXT = 'Select rounds to compute trajectories';
+const EMPTY_BUSY_TEXT    = 'Computing trajectories…';
+
+function _beginBusy() {
+  const token = ++_busyToken;
+  const bar = document.getElementById('computeProgress');
+  if (bar) bar.classList.add('active');
+  const statusEl = document.getElementById('modelStatus');
+  /* istanbul ignore else -- #modelStatus is always present in the app shell */
+  if (statusEl) {
+    statusEl.setAttribute('aria-busy', 'true');
+    statusEl.dataset.busy = 'true';
+  }
+  const emptyP = document.querySelector('#emptyState p');
+  if (emptyP) emptyP.textContent = EMPTY_BUSY_TEXT;
+  return token;
+}
+
+function _endBusy(token) {
+  if (token !== _busyToken) return;
+  const bar = document.getElementById('computeProgress');
+  if (bar) bar.classList.remove('active');
+  const statusEl = document.getElementById('modelStatus');
+  /* istanbul ignore else -- #modelStatus is always present in the app shell */
+  if (statusEl) {
+    statusEl.removeAttribute('aria-busy');
+    delete statusEl.dataset.busy;
+  }
+  const emptyP = document.querySelector('#emptyState p');
+  if (emptyP) emptyP.textContent = EMPTY_DEFAULT_TEXT;
+}
+
+function _closeExportDropdown({ restoreFocus = false } = {}) {
+  document.querySelectorAll('.export-dropdown.open')
+    .forEach(d => d.classList.remove('open'));
+  const toggle = document.querySelector('.export-toggle');
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) toggle.focus();
+  }
+}
+
+function _syncExportAvailability() {
+  const hasResults = lastResults.length > 0;
+  const toggle = document.querySelector('.export-toggle');
+  if (toggle) {
+    toggle.disabled = !hasResults;
+    if (!hasResults) _closeExportDropdown();
+  }
+  const exportBtn = document.getElementById('exportCsvBtn');
+  /* istanbul ignore else -- #exportCsvBtn is always present in the app shell */
+  if (exportBtn) exportBtn.style.display = hasResults ? '' : 'none';
+}
+
+const CORE_VALIDATION_IDS = ['zeroRange', 'maxRange', 'step', 'sightHeight'];
+
+function _hasInputVal(id) {
+  const el = document.getElementById(id);
+  return Boolean(el && el.value !== '');
+}
+
+function _syncAdvancedParamGroups({ autoExpand = false } = {}) {
+  const mvRaw = document.getElementById('mvSens')?.value;
+  const atmoActive = _hasInputVal('pressureHpa') || _hasInputVal('humidityPercent')
+    || (mvRaw != null && mvRaw !== '' && Number(mvRaw) !== 0);
+  const atmoBadge = document.getElementById('atmoActiveBadge');
+  if (atmoBadge) atmoBadge.hidden = !atmoActive;
+  const atmoGroup = document.getElementById('atmoAdvancedGroup');
+  if (atmoGroup && autoExpand && atmoActive) atmoGroup.open = true;
+
+  const corActive = _hasInputVal('twistRate') || _hasInputVal('latitudeDeg')
+    || Boolean(document.getElementById('includeEotvos')?.checked);
+  const corBadge = document.getElementById('coriolisActiveBadge');
+  if (corBadge) corBadge.hidden = !corActive;
+  const corGroup = document.getElementById('coriolisAdvancedGroup');
+  if (corGroup && autoExpand && corActive) corGroup.open = true;
+}
+
+function _clearParamInvalidState() {
+  for (const id of CORE_VALIDATION_IDS) {
+    document.getElementById(id)?.removeAttribute('aria-invalid');
+  }
+}
+
+function _validateCoreParams(req) {
+  _clearParamInvalidState();
+  const checks = [
+    [isNumericParamValid('zero', req.zeroRangeMeters), 'zeroRange', 'Zero range must be between 1 and 3000 m.'],
+    [isNumericParamValid('maxRange', req.maxRangeMeters), 'maxRange', 'Max range must be between 1 and 5000 m.'],
+    [req.maxRangeMeters >= req.zeroRangeMeters, 'maxRange', 'Max range must be greater than or equal to zero range.'],
+    [isNumericParamValid('step', req.stepMeters), 'step', 'Step must be between 1 and 500 m.'],
+    [isNumericParamValid('sightHeight', req.sightHeightMm), 'sightHeight', 'Sight height must be between 1 and 150 mm.'],
+  ];
+  for (const [ok, id, message] of checks) {
+    if (!ok) {
+      document.getElementById(id)?.setAttribute('aria-invalid', 'true');
+      return message;
+    }
+  }
+  return null;
+}
+
+function resetParameters() {
+  _clearParamInvalidState();
+  _setMetricInputVal('zeroRange',   'range',       PREF_DEFAULTS.zero);
+  _setMetricInputVal('maxRange',    'range',       PREF_DEFAULTS.maxRange);
+  _setMetricInputVal('windSpeed',   'windSpeed',   PREF_DEFAULTS.wind);
+  _setInputVal('windDir',           String(PREF_DEFAULTS.windDir));
+  _setMetricInputVal('altitude',    'altitude',    PREF_DEFAULTS.altitude);
+  _setMetricInputVal('temperature', 'temp',        PREF_DEFAULTS.temp);
+  _setMetricInputVal('step',        'step',        PREF_DEFAULTS.step);
+  _setMetricInputVal('sightHeight', 'sightHeight', PREF_DEFAULTS.sightHeight);
+  _setInputVal('shootingAngle',     String(PREF_DEFAULTS.angle));
+  _setInputVal('dragModel',         PREF_DEFAULTS.dragModel);
+  _setMetricInputVal('mvSens',      'mvSens',      PREF_DEFAULTS.mvSens);
+  _setInputVal('pressureHpa',       '');
+  _setInputVal('humidityPercent',   '');
+  _setInputVal('twistRate',         '');
+  _setInputVal('latitudeDeg',       '');
+  _setInputVal('azimuthDeg',        '0');
+  const eotvosEl = document.getElementById('includeEotvos');
+  /* istanbul ignore else -- #includeEotvos is always present in the app shell */
+  if (eotvosEl) eotvosEl.checked = false;
+  showMvSensError('');
+  _setSimulationError(null);
+  syncModelPill(PREF_DEFAULTS.dragModel);
+  _syncAdvancedParamGroups();
+  savePrefs();
+  syncUrl();
+  if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
+  showToast('Parameters reset to defaults');
 }
 
 async function runSimulation() {
@@ -697,9 +896,6 @@ async function runSimulation() {
     ? readMetricInputValue(document.getElementById('mvSens'), 'mvSens', unitSystem, 0)
     : 0;
 
-  _setSimStatus('Computing trajectories…');
-  _warmChart();
-
   const get = id => document.getElementById(id);
   const req = {
     bulletIds:                [...selectedIds],
@@ -716,25 +912,34 @@ async function runSimulation() {
     mvSensMps,
     ...extras.fields,
   };
+  const coreError = _validateCoreParams(req);
+  if (coreError) {
+    _setSimulationError(coreError);
+    _setSimStatus(`Simulation failed: ${coreError}`);
+    return;
+  }
+
+  _setSimStatus('Computing trajectories…');
+  _warmChart();
   lastReq = req;
 
+  const busyToken = _beginBusy();
   const signal = _nextSimSignal();
   try {
     const results = await computeClientSide(req, signal);
-    if (signal.aborted) return;
+    if (signal.aborted) { _endBusy(busyToken); return; }
     requestAnimationFrame(() => {
-      if (signal.aborted) return;
-      renderResults(results, req);
+      if (signal.aborted) { _endBusy(busyToken); return; }
       lastResults = results;
       pushRecentCombo([...selectedIds], _bulletById);
       _renderRecentPanel();
       updateSweepButtonVisibility();
-      const exportBtn = document.getElementById('exportCsvBtn');
-      /* istanbul ignore else -- #exportCsvBtn is always present in the app shell */
-      if (exportBtn) exportBtn.style.display = '';
+      _syncExportAvailability();
       _setSimStatus(`Trajectories ready. ${results.length} result${results.length === 1 ? '' : 's'} computed.`);
+      Promise.resolve(renderResults(results, req)).finally(() => _endBusy(busyToken));
     });
   } catch (err) {
+    _endBusy(busyToken);
     if (err?.name === 'AbortError') return;
     if (err instanceof TrajectoryInputError) {
       _setSimulationError(err.message);
@@ -746,16 +951,22 @@ async function runSimulation() {
 }
 
 // ── Export & import delegation (lazy-loaded via app/io.js, PERF-28) ───────────
-function exportTrajectoryCSV() {
-  return _withIo(io => io.exportTrajectoryCSV(lastResults, unitSystem));
-}
-
 function exportCSV() {
-  return _withIo(io => io.exportCSV(lastResults, computeAdjustments, unitSystem));
+  _closeExportDropdown();
+  return _withIo(io => {
+    if (!lastResults.length) return;
+    io.exportCSV(lastResults, computeAdjustments, unitSystem, lastReq);
+    showToast('Exported CSV');
+  });
 }
 
 function exportJSON() {
-  return _withIo(io => io.exportJSON(lastResults));
+  _closeExportDropdown();
+  return _withIo(io => {
+    if (!lastResults.length) return;
+    io.exportJSON(lastResults);
+    showToast('Exported JSON');
+  });
 }
 
 function importResultsFromFile(file) {
@@ -768,17 +979,21 @@ function importResultsFromFile(file) {
         await renderResults(sanitized, {});
       } catch (err) {
         lastResults = [];
+        _syncExportAvailability();
         throw err;
       }
-      const exportBtn = document.getElementById('exportCsvBtn');
-      /* istanbul ignore else -- #exportCsvBtn is always present in the app shell */
-      if (exportBtn) exportBtn.style.display = '';
+      _syncExportAvailability();
     },
   }));
 }
 
 function exportMarkdown() {
-  return _withIo(io => io.exportMarkdown(lastResults, { computeAdjustments, escapeHtml, unitSystem }));
+  _closeExportDropdown();
+  return _withIo(io => {
+    if (!lastResults.length) return;
+    io.exportMarkdown(lastResults, { computeAdjustments, escapeHtml, unitSystem });
+    showToast('Exported Markdown');
+  });
 }
 
 function exportPNG(chartId) {
@@ -789,19 +1004,35 @@ function exportPNG(chartId) {
 function openSidebar() {
   const sidebar  = document.getElementById('sidebar');
   const backdrop = document.getElementById('sidebarBackdrop');
+  const toggle   = document.getElementById('paramsToggle');
+  const closeBtn = document.getElementById('sidebarCloseBtn');
   /* istanbul ignore else -- #sidebar is always present in the app shell */
   if (sidebar)  sidebar.classList.add('open');
   /* istanbul ignore else -- #sidebarBackdrop is always present in the app shell */
   if (backdrop) backdrop.classList.add('open');
+  /* istanbul ignore else -- #paramsToggle is always present in the app shell */
+  if (toggle)   toggle.setAttribute('aria-expanded', 'true');
+  /* istanbul ignore else -- #sidebarCloseBtn is always present in the app shell */
+  if (closeBtn) closeBtn.focus();
 }
 
 function closeSidebar() {
   const sidebar  = document.getElementById('sidebar');
   const backdrop = document.getElementById('sidebarBackdrop');
+  const toggle   = document.getElementById('paramsToggle');
+  let shouldRestoreFocus = false;
   /* istanbul ignore else -- #sidebar is always present in the app shell */
-  if (sidebar)  sidebar.classList.remove('open');
+  if (sidebar) {
+    shouldRestoreFocus = sidebar.contains(document.activeElement);
+    sidebar.classList.remove('open');
+  }
   /* istanbul ignore else -- #sidebarBackdrop is always present in the app shell */
   if (backdrop) backdrop.classList.remove('open');
+  /* istanbul ignore else -- #paramsToggle is always present in the app shell */
+  if (toggle) {
+    toggle.setAttribute('aria-expanded', 'false');
+    if (shouldRestoreFocus) toggle.focus();
+  }
 }
 
 // ── Results & tab switching ───────────────────────────────────────────────────
@@ -831,12 +1062,21 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
   }
 }
 
-async function switchTab(name, el) {
-  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
-  el.classList.add('active');
+const TAB_ORDER = ['charts', 'data', 'tools'];
+
+async function switchTab(name, el = null, { sync = true } = {}) {
+  const targetEl = el ?? document.getElementById('tab-' + name);
+  activeTab = name;
+  document.querySelectorAll('.tab').forEach(t => {
+    const isTarget = t === targetEl;
+    t.classList.toggle('active', isTarget);
+    t.setAttribute('aria-selected', isTarget ? 'true' : 'false');
+    t.setAttribute('tabindex', isTarget ? '0' : '-1');
+  });
   document.getElementById('chartsPanel').classList.toggle('active', name === 'charts');
   document.getElementById('dataPanel').classList.toggle('active', name === 'data');
   document.getElementById('toolsPanel')?.classList.toggle('active', name === 'tools');
+  if (sync) syncUrl();
   // PERF-22: flush deferred renders when the user activates Data Table or Tools
   if (name === 'data') flushTableIfDirty();
   if (name === 'tools') {
@@ -862,6 +1102,7 @@ function updateSweepButtonVisibility() {
 }
 
 function runSweep() {
+  const busyToken = _beginBusy();
   return _withSweep(sweepMod => sweepMod.runSweep({
     selectedIds,
     lastReq,
@@ -873,7 +1114,7 @@ function runSweep() {
       sweepMode = mode;
       sweepResults = results;
     },
-  }));
+  })).finally(() => _endBusy(busyToken));
 }
 
 function clearSweep() {
@@ -932,6 +1173,7 @@ function currentState() {
     ...(eotvosOn ? { includeEotvos: true } : {}),
     ...(clickVal ? { clickValue: clickVal } : {}),
     ...(clickVal === 'custom' && clickCustomVal > 0 && clickCustomVal <= 100 ? { clickValueCustom: clickCustomVal } : {}),
+    ...(activeTab !== 'charts' ? { tab: activeTab } : {}),
   };
 }
 
@@ -1045,6 +1287,7 @@ async function _applyProfile(profile) {
 
   savePrefs();
   syncUrl();
+  _syncAdvancedParamGroups({ autoExpand: true });
   if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
   showToast('Profile loaded');
 }
@@ -1256,12 +1499,16 @@ function init() {
     const onParamChange = () => {
       delete el.dataset.canonicalMetric;
       delete el.dataset.renderedDisplay;
+      el.removeAttribute('aria-invalid');
+      _syncAdvancedParamGroups();
       _persistInputs();
       if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
     };
     el.addEventListener('input', onParamChange, { signal });
     el.addEventListener('change', onParamChange, { signal });
   });
+  _syncAdvancedParamGroups({ autoExpand: true });
+  document.getElementById('resetParamsBtn')?.addEventListener('click', resetParameters, { signal });
   document.getElementById('dragModel')?.addEventListener('change', () => {
     syncModelPill(document.getElementById('dragModel').value);
   }, { signal });
@@ -1291,6 +1538,10 @@ function init() {
       input.focus();
     }
   }, { signal });
+  document.getElementById('bulletFilterChips')?.addEventListener('click', e => {
+    const btn = e.target.closest('.filter-chip[data-filter]');
+    if (btn) setBulletFilter(btn.dataset.filter);
+  }, { signal });
   document.getElementById('clearSelectionBtn')?.addEventListener('click', clearSelection, { signal });
   document.getElementById('recentCombos')?.addEventListener('click', e => {
     const btn = e.target.closest('.recent-combo-btn');
@@ -1305,7 +1556,9 @@ function init() {
   }, { signal });
 
   // Static event listeners
-  document.getElementById('exportCsvBtn')?.addEventListener('click', exportTrajectoryCSV, { signal });
+  activeTab = 'charts';
+  _syncExportAvailability();
+  document.getElementById('exportCsvBtn')?.addEventListener('click', exportCSV, { signal });
   document.querySelector('.export-csv-btn')?.addEventListener('click', exportCSV, { signal });
   document.querySelector('.export-json-btn')?.addEventListener('click', exportJSON, { signal });
   document.querySelector('.export-md-btn')?.addEventListener('click', exportMarkdown, { signal });
@@ -1318,12 +1571,24 @@ function init() {
     e.target.value = '';
   }, { signal });
   document.querySelector('.export-toggle')?.addEventListener('click', function() {
-    this.closest('.export-dropdown')?.classList.toggle('open');
+    const dropdown = this.closest('.export-dropdown');
+    /* istanbul ignore next -- .export-toggle is always nested inside .export-dropdown in app shell */
+    const isOpen = dropdown ? dropdown.classList.toggle('open') : false;
+    this.setAttribute('aria-expanded', String(isOpen));
   }, { signal });
   document.addEventListener('click', e => {
     if (!e.target.closest('.export-dropdown')) {
-      document.querySelectorAll('.export-dropdown.open')
-        .forEach(d => d.classList.remove('open'));
+      _closeExportDropdown();
+    }
+    const tipBtn = e.target.closest('.info-tip');
+    if (tipBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const willOpen = !tipBtn.classList.contains('tip-open');
+      document.querySelectorAll('.info-tip.tip-open').forEach(b => b.classList.remove('tip-open'));
+      if (willOpen) tipBtn.classList.add('tip-open');
+    } else {
+      document.querySelectorAll('.info-tip.tip-open').forEach(b => b.classList.remove('tip-open'));
     }
   }, { signal });
   document.getElementById('copyLinkBtn')?.addEventListener('click', copyLink, { signal });
@@ -1335,11 +1600,45 @@ function init() {
 
   // Mobile drawer & tabs
   document.getElementById('paramsToggle')?.addEventListener('click', openSidebar, { signal });
+  document.getElementById('sidebarCloseBtn')?.addEventListener('click', closeSidebar, { signal });
   document.getElementById('sidebarBackdrop')?.addEventListener('click', closeSidebar, { signal });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (document.querySelector('.info-tip.tip-open')) {
+      document.querySelectorAll('.info-tip.tip-open').forEach(b => b.classList.remove('tip-open'));
+    }
+    if (document.querySelector('.export-dropdown.open')) {
+      _closeExportDropdown({ restoreFocus: true });
+      return;
+    }
+    const sidebar = document.getElementById('sidebar');
+    if (sidebar && sidebar.classList.contains('open')) closeSidebar();
+  }, { signal });
+  document.querySelector('.tabs')?.addEventListener('keydown', e => {
+    const currentIdx = TAB_ORDER.findIndex(name => e.target?.id === 'tab-' + name);
+    if (currentIdx === -1) return;
+    let nextIdx = null;
+    if (e.key === 'ArrowRight') nextIdx = (currentIdx + 1) % TAB_ORDER.length;
+    else if (e.key === 'ArrowLeft') nextIdx = (currentIdx - 1 + TAB_ORDER.length) % TAB_ORDER.length;
+    else if (e.key === 'Home') nextIdx = 0;
+    else if (e.key === 'End') nextIdx = TAB_ORDER.length - 1;
+    if (nextIdx === null) return;
+    e.preventDefault();
+    const nextName = TAB_ORDER[nextIdx];
+    const nextEl = document.getElementById('tab-' + nextName);
+    /* istanbul ignore else -- tab buttons are always present in the app shell */
+    if (nextEl) {
+      nextEl.focus();
+      switchTab(nextName, nextEl);
+    }
+  }, { signal });
   document.getElementById('tab-charts')?.addEventListener('click', function() { switchTab('charts', this); }, { signal });
   document.getElementById('tab-data')?.addEventListener('click', function() { switchTab('data', this); }, { signal });
   document.getElementById('tab-tools')?.addEventListener('click', function() { switchTab('tools', this); }, { signal });
 
+  if (fromUrl.params.tab && fromUrl.params.tab !== 'charts') {
+    switchTab(fromUrl.params.tab, null, { sync: false });
+  }
   if (fromUrl.recognized) syncUrl();
 
   // MH-4: Sweep controls (lazy-loads app/sweep.js on interaction)
@@ -1401,6 +1700,13 @@ function init() {
   // UX-1 + ENH-5: Wire custom bullet form and unified drag CSV input
   document.getElementById('addCustomBulletBtn')?.addEventListener('click', openCustomBulletAdd, { signal });
   document.getElementById('customBulletCancelBtn')?.addEventListener('click', closeCustomBulletForm, { signal });
+  document.getElementById('cbTemplateSelect')?.addEventListener('change', e => {
+    if (e.target.value) _applyCbTemplate(e.target.value);
+  }, { signal });
+  document.getElementById('cbUnitModeToggle')?.addEventListener('click', e => {
+    const btn = e.target.closest('[data-cb-unit]');
+    if (btn) _setCustomFormUnit(btn.dataset.cbUnit);
+  }, { signal });
   document.getElementById('cbDragCsv')?.addEventListener('change', async e => {
     const file = e.target.files?.[0];
     await _readDragCsvFile(file, {
@@ -1468,6 +1774,120 @@ function _syncCbDragCsvUI(errMsg) {
   if (!_cbPendingDragTable && fileEl) fileEl.value = '';
 }
 
+let _cbFormUnit = 'imperial';
+const CB_UNIT_FIELD_IDS = ['cbBulletWeightGrains', 'cbBulletDiameterInches', 'cbMuzzleVelocityFps'];
+
+function _syncCbUnitUI() {
+  const isMetric = _cbFormUnit === 'metric';
+  document.querySelectorAll('#cbUnitModeToggle .cb-unit-btn').forEach(btn => {
+    const active = btn.dataset.cbUnit === _cbFormUnit;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  });
+  const wUnit = document.getElementById('cbWeightUnit');
+  const dUnit = document.getElementById('cbDiamUnit');
+  const mUnit = document.getElementById('cbMvUnit');
+  if (wUnit) wUnit.textContent = isMetric ? 'g' : 'gr';
+  if (dUnit) dUnit.textContent = isMetric ? 'mm' : 'in';
+  if (mUnit) mUnit.textContent = isMetric ? 'm/s' : 'fps';
+
+  const limits = isMetric
+    ? { ...CUSTOM_BULLET_LIMITS, ...CUSTOM_BULLET_METRIC_LIMITS }
+    : CUSTOM_BULLET_LIMITS;
+  const steps = isMetric
+    ? { cbBulletWeightGrains: '0.01', cbBulletDiameterInches: '0.01', cbMuzzleVelocityFps: '1' }
+    : { cbBulletWeightGrains: '0.1',  cbBulletDiameterInches: '0.001', cbMuzzleVelocityFps: '1' };
+  const keyForId = {
+    cbBulletWeightGrains:   'bulletWeightGrains',
+    cbBulletDiameterInches: 'bulletDiameterInches',
+    cbMuzzleVelocityFps:    'muzzleVelocityFps',
+  };
+  for (const id of CB_UNIT_FIELD_IDS) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const lim = limits[keyForId[id]];
+    el.min  = String(lim.min);
+    el.max  = String(lim.max);
+    el.step = steps[id];
+  }
+}
+
+function _setCustomFormUnit(nextUnit, { convertValues = true } = {}) {
+  const normalized = nextUnit === 'metric' ? 'metric' : 'imperial';
+  const prev = _cbFormUnit;
+  _cbFormUnit = normalized;
+  if (convertValues && normalized !== prev) {
+    const round = (v, dp) => String(Math.round(v * 10 ** dp) / 10 ** dp);
+    const convert = (id, fn, dp) => {
+      const el = document.getElementById(id);
+      if (!el || el.value.trim() === '') return;
+      const n = Number(el.value);
+      if (!Number.isFinite(n)) return;
+      el.value = round(fn(n), dp);
+    };
+    if (normalized === 'metric') {
+      convert('cbBulletWeightGrains',   v => v * G_PER_GRAIN, 2);
+      convert('cbBulletDiameterInches', v => v * MM_PER_INCH, 2);
+      convert('cbMuzzleVelocityFps',    v => v * M_PER_FOOT,  1);
+    } else {
+      convert('cbBulletWeightGrains',   v => v / G_PER_GRAIN, 1);
+      convert('cbBulletDiameterInches', v => v / MM_PER_INCH, 3);
+      convert('cbMuzzleVelocityFps',    v => v / M_PER_FOOT,  0);
+    }
+  }
+  _syncCbUnitUI();
+}
+
+function _populateCbTemplateSelect() {
+  const sel = document.getElementById('cbTemplateSelect');
+  if (!sel) return;
+  sel.replaceChildren();
+  const blank = document.createElement('option');
+  blank.value = '';
+  blank.textContent = '— Start blank or copy from round —';
+  sel.appendChild(blank);
+  for (const b of bullets) {
+    const opt = document.createElement('option');
+    opt.value = b.id;
+    opt.textContent = b.name;
+    sel.appendChild(opt);
+  }
+  sel.value = '';
+}
+
+function _applyCbTemplate(bulletId) {
+  const b = _bulletById.get(bulletId);
+  /* istanbul ignore if -- option value always maps to an indexed catalog bullet */
+  if (!b) return;
+  const isMetric = _cbFormUnit === 'metric';
+  const mvMps = b.nominalMuzzleVelocityMps ?? b.muzzleVelocityMps;
+  const set = (id, val) => {
+    const el = document.getElementById(id);
+    /* istanbul ignore else -- form inputs are always present in the app shell */
+    if (el) {
+      el.value = val;
+      el.removeAttribute('aria-invalid');
+    }
+    const err = document.getElementById(id + '-error');
+    /* istanbul ignore else -- error elements are always present in the app shell */
+    if (err) err.textContent = '';
+  };
+  set('cbName', `${b.name.slice(0, 55)} (custom)`);
+  set('cbShortName', String(b.shortName || b.name).slice(0, 14) + '*');
+  set('cbBulletWeightGrains', isMetric
+    ? String(Math.round(b.bulletWeightGrams * 100) / 100)
+    : String(Math.round((b.bulletWeightGrams / G_PER_GRAIN) * 10) / 10));
+  set('cbBcG1', String(b.ballisticCoefficient));
+  set('cbBcG7', b.ballisticCoefficientG7 != null ? String(b.ballisticCoefficientG7) : '');
+  set('cbBcG5', b.ballisticCoefficientG5 != null ? String(b.ballisticCoefficientG5) : '');
+  set('cbBulletDiameterInches', isMetric
+    ? String(Math.round(b.bulletDiameterMm * 100) / 100)
+    : String(Math.round((b.bulletDiameterMm / MM_PER_INCH) * 1000) / 1000));
+  set('cbMuzzleVelocityFps', isMetric
+    ? String(Math.round(mvMps))
+    : String(Math.round(mvMps / M_PER_FOOT)));
+}
+
 /** Open form in add mode. */
 export function openCustomBulletAdd() {
   pendingDeleteId = null;
@@ -1475,6 +1895,10 @@ export function openCustomBulletAdd() {
   _cbPendingDragTable = null;
   _cbPendingDragName  = '';
   _syncCbDragCsvUI('');
+  _setCustomFormUnit('imperial', { convertValues: false });
+  _populateCbTemplateSelect();
+  const tplWrap = document.getElementById('cbTemplateWrap');
+  if (tplWrap) tplWrap.hidden = false;
   const form = document.getElementById('customBulletForm');
   const title = document.getElementById('customBulletFormTitle');
   /* istanbul ignore else -- #customBulletForm is always present in the app shell */
@@ -1515,6 +1939,9 @@ export function openCustomBulletEdit(id) {
     : null;
   _cbPendingDragName = '';
   _syncCbDragCsvUI('');
+  _setCustomFormUnit('imperial', { convertValues: false });
+  const tplWrap = document.getElementById('cbTemplateWrap');
+  if (tplWrap) tplWrap.hidden = true;
   const form  = document.getElementById('customBulletForm');
   const title = document.getElementById('customBulletFormTitle');
   /* istanbul ignore else -- #customBulletForm is always present in the app shell */
@@ -1557,6 +1984,7 @@ export function closeCustomBulletForm() {
   _cbPendingDragTable = null;
   _cbPendingDragName  = '';
   _syncCbDragCsvUI('');
+  _setCustomFormUnit('imperial', { convertValues: false });
   const form   = document.getElementById('customBulletForm');
   const addBtn = document.getElementById('addCustomBulletBtn');
   /* istanbul ignore else -- #customBulletForm is always present in the app shell */
@@ -1644,6 +2072,7 @@ function _handleCustomBulletSubmit() {
     records:      customRecords,
     builtInNames: getBuiltInBullets().map(b => b.name),
     editingId:    editingCustomId,
+    inputUnit:    _cbFormUnit,
   });
 
   const fieldOrder = ['name','shortName','bulletWeightGrains','ballisticCoefficientG1',
@@ -1734,6 +2163,11 @@ function _resetState() {
   _limitReachedTimers.clear();
   _focusedBulletIdx = 0;
   _teardownBulletListDelegation();
+  clearToastTimers();
+  activeTab = 'charts';
+  _busyToken = 0;
+  _cbFormUnit = 'imperial';
+  _bulletFilter = 'all';
   bullets = []; _syncBulletIndex(bullets); selectedIds = new Set(); lastResults = [];
   _dopeDirty = false; _pendingDopeReq = null;
   sweepMode = false; sweepResults = null; lastReq = null;
@@ -1774,9 +2208,9 @@ export {
   renderBulletList, toggleBullet, updateBulletCards, clearSelection, filterBulletList, syncSelectionMeta, runSimulation,
   _scheduleAutoCompute,
   renderResults, switchTab, init,
-  exportTrajectoryCSV,
   exportCSV, exportJSON, exportMarkdown, exportPNG, importResultsFromFile,
   openSidebar, closeSidebar,
+  resetParameters,
   currentState, syncUrl, copyLink,
   updateSweepButtonVisibility, runSweep, clearSweep, renderSweepCharts, _loadSweep,
   _getState, _resetState, _setBullets, _setSelectedIds, _setLastResults, _setBcLoadSimulate,

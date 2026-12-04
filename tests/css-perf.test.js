@@ -162,3 +162,74 @@ describe('CSS token & rule hygiene (CLN-4)', () => {
     expect(html).not.toMatch(/\bform-(?:control|label|text)\b/);
   });
 });
+
+describe('Sprint 26 Wave 1 layout & mobile controls (S26-1, S26-2, S26-4)', () => {
+  test('.tools-panel.active scrolls independently with min-height: 0 and flex: 1', () => {
+    const block = blockFor('.tools-panel.active');
+    expect(block).toMatch(/display\s*:\s*flex/);
+    expect(block).toMatch(/flex-direction\s*:\s*column/);
+    expect(block).toMatch(/flex\s*:\s*1/);
+    expect(block).toMatch(/min-height\s*:\s*0/);
+    expect(block).toMatch(/overflow-y\s*:\s*auto/);
+  });
+
+  test('@media (max-width: 500px) keeps .header-status visible and hides only .status-pill', () => {
+    const m = /@media\s*\(max-width:\s*500px\)\s*\{([\s\S]*?)\n\}/.exec(css);
+    expect(m).not.toBeNull();
+    const mq = m[1];
+    expect(mq).not.toMatch(/\.header-status\s*\{\s*display\s*:\s*none/);
+    expect(mq).toMatch(/\.header-status\s+\.status-pill\s*\{\s*display\s*:\s*none/);
+  });
+
+  test('.sidebar-tools constrains height and scrolls when expanded', () => {
+    const block = blockFor('.sidebar-tools');
+    expect(block).toMatch(/max-height\s*:/);
+    expect(block).toMatch(/overflow-y\s*:\s*auto/);
+  });
+
+  test('desktop media query hides .sidebar-drawer-header', () => {
+    expect(css).toMatch(/@media\s*\(min-width:\s*901px\)[\s\S]*?\.sidebar-drawer-header[\s\S]*?display\s*:\s*none/);
+  });
+
+  test('index.html exposes mobile drawer close/ARIA attributes and readout headers', () => {
+    expect(html).toContain('id="sidebarCloseBtn"');
+    expect(html).toContain('aria-controls="sidebar"');
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('<th>Elev</th>');
+    expect(html).toContain('id="readoutSpinHeader"');
+    expect(html).toContain('id="readoutCorHeader"');
+  });
+});
+
+describe('Sprint 26 Wave 2 ARIA tabs, compute progress & button reset (S26-5, S26-6)', () => {
+  test('.tab resets button background and border while keeping bottom border indicator', () => {
+    const block = blockFor('.tab');
+    expect(block).toMatch(/background\s*:\s*none/);
+    expect(block).toMatch(/border\s*:\s*none/);
+  });
+
+  test('prefers-reduced-motion disables computePulse animation', () => {
+    expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)[\s\S]*?\.compute-progress\.active::after[\s\S]*?animation\s*:\s*none/);
+  });
+
+  test('index.html exposes WAI-ARIA tabs, export menu roles, and #computeProgress', () => {
+    expect(html).toContain('role="tablist"');
+    expect(html).toContain('role="tab"');
+    expect(html).toContain('role="tabpanel"');
+    expect(html).toContain('id="computeProgress"');
+    expect(html).toContain('aria-haspopup="menu"');
+  });
+});
+
+describe('Sprint 26 Wave 3 sidebar, custom bullet & tools styles (S26-7, S26-8, S26-9)', () => {
+  test('invalid field border highlights use var(--danger) token', () => {
+    expect(css).toMatch(/\[aria-invalid="true"\]\s*\{[\s\S]*?border-color\s*:\s*var\(--danger\)/);
+  });
+
+  test('.info-tip tooltip and .param-accordion classes are styled cleanly', () => {
+    expect(blockFor('.info-tip')).not.toBe('');
+    expect(blockFor('.param-accordion')).not.toBe('');
+    expect(blockFor('.dope-dist-chip')).not.toBe('');
+    expect(blockFor('.tool-swap-btn')).not.toBe('');
+  });
+});

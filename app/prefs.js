@@ -136,29 +136,49 @@ export function escapeHtml(str) {
  *   positive = click up  (bullet below LoS, drop < 0)
  *   negative = click down (bullet above LoS, drop > 0)
  */
-export function computeAdjustments(dropCm, rangeMeters) {
-  if (rangeMeters === 0) return { moa: 0, mrad: 0 };
-  const angleRad = Math.atan2(Math.abs(dropCm) / 100, rangeMeters);
-  const sign = dropCm < 0 ? 1 : (dropCm > 0 ? -1 : 0);
+export function computeAdjustments(dropCm, rangeMeters, decimals = 1) {
+  if (rangeMeters <= 0) return { moa: 0, mrad: 0 };
+  const angleRad = Math.atan2(-dropCm / 100, rangeMeters);
+  const factor = 10 ** decimals;
   return {
-    moa:  Math.round(sign * angleRad * (180 / Math.PI) * 60 * 10) / 10,
-    mrad: Math.round(sign * angleRad * 1000 * 10) / 10,
+    moa:  Math.round(angleRad * (180 / Math.PI) * 60 * factor) / factor + 0,
+    mrad: Math.round(angleRad * 1000 * factor) / factor + 0,
   };
 }
 
 // ── DOM status & toast notifications ──────────────────────────────────────────
+
+let _toastVisibleTimer = null;
+let _toastHideTimer = null;
+
+/** Cancel any pending toast visibility or fade-out timers. */
+export function clearToastTimers() {
+  if (_toastVisibleTimer !== null) {
+    clearTimeout(_toastVisibleTimer);
+    _toastVisibleTimer = null;
+  }
+  if (_toastHideTimer !== null) {
+    clearTimeout(_toastHideTimer);
+    _toastHideTimer = null;
+  }
+}
 
 /** Show a transient toast banner at the bottom of the viewport. */
 export function showToast(msg) {
   const el = document.getElementById('toast');
   /* istanbul ignore next -- #toast is always present in the app shell */
   if (!el) return;
+  clearToastTimers();
   el.textContent = msg;
   el.classList.add('toast-visible');
   el.style.display = 'block';
-  setTimeout(() => {
+  _toastVisibleTimer = setTimeout(() => {
+    _toastVisibleTimer = null;
     el.classList.remove('toast-visible');
-    setTimeout(() => { el.style.display = 'none'; }, 300);
+    _toastHideTimer = setTimeout(() => {
+      _toastHideTimer = null;
+      el.style.display = 'none';
+    }, 300);
   }, 3000);
 }
 
@@ -258,6 +278,8 @@ export function updateToggleLabel(theme) {
 export function applyTheme(theme, onThemeApplied = null) {
   document.documentElement.setAttribute('data-theme', theme);
   updateToggleLabel(theme);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#e2e8f0' : '#00d4ff');
   if (typeof onThemeApplied === 'function') onThemeApplied(theme);
 }
 
@@ -304,7 +326,10 @@ export function loadRecentCombos() {
 
 /** Wire up the theme toggle button and apply the saved/default theme. */
 export function initThemeToggle(onThemeChange = null, { signal } = {}) {
-  const savedTheme = safeGetItem(THEME_KEY) || 'dark';
+  const stored = safeGetItem(THEME_KEY);
+  const prefersLight = typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-color-scheme: light)').matches;
+  const savedTheme = stored || (prefersLight ? 'light' : 'dark');
   applyTheme(savedTheme);
 
   const btn = document.getElementById('themeToggle');

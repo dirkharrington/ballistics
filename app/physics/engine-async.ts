@@ -1,47 +1,10 @@
 import { createPhysicsWorker } from './create-physics-worker.ts';
 import { TrajectoryInputError } from './errors.ts';
 import { unpackPoints } from './packed-points.ts';
-import type { Bullet, EffectiveDragModel, TrajectoryParams, TrajectoryResult, SolveBCParams } from './types.ts';
-
-interface WorkerRequest {
-  id: number;
-  bullet: Bullet;
-  params: TrajectoryParams;
-}
-
-interface WorkerSolveBCRequest {
-  type: 'solveBC';
-  id: number;
-  bcParams: SolveBCParams;
-}
-
-interface WorkerSuccessResponse {
-  id: number;
-  maxOrdinateCm: number;
-  maxOrdinateRangeMeters: number;
-  supersonicLimitMeters: number;
-  densityAltitudeMeters: number;
-  dragModel: EffectiveDragModel;
-  pointsBuffer: Float64Array;
-  hasCoriolis: boolean;
-  hasEotvos: boolean;
-}
-
-interface WorkerSolveBCResponse {
-  id: number;
-  bc: number | null;
-}
-
-interface WorkerErrorResponse {
-  id: number;
-  error: {
-    name: 'TrajectoryInputError';
-    field: string;
-    message: string;
-  };
-}
-
-type WorkerResponse = WorkerSuccessResponse | WorkerSolveBCResponse | WorkerErrorResponse;
+import type {
+  Bullet, TrajectoryParams, TrajectoryResult, SolveBCParams,
+  WorkerSimulateRequest, WorkerSolveBCRequest, WorkerRequest, WorkerResponse,
+} from './types.ts';
 
 export interface SimulateAsyncOptions {
   readonly signal?: AbortSignal;
@@ -54,7 +17,7 @@ interface WorkerSlot {
 
 interface QueuedTask {
   readonly id: number;
-  readonly payload: WorkerRequest | WorkerSolveBCRequest;
+  readonly payload: WorkerRequest;
   readonly bullet?: Bullet;
   readonly params?: TrajectoryParams;
   readonly resolve: (value: any) => void;
@@ -201,7 +164,7 @@ function _drainQueue(): void {
 }
 
 function _enqueue<T>(
-  buildPayload: (id: number) => WorkerRequest | WorkerSolveBCRequest,
+  buildPayload: (id: number) => WorkerRequest,
   signal?: AbortSignal,
   bullet?: Bullet,
   params?: TrajectoryParams,
@@ -265,7 +228,7 @@ export function simulateAsync(
     return Promise.resolve({ ...cached, bullet, request: params });
   }
   return _enqueue<TrajectoryResult>(
-    id => ({ id, bullet, params }),
+    id => ({ id, bullet, params } satisfies WorkerSimulateRequest),
     options?.signal,
     bullet,
     params,
@@ -283,7 +246,10 @@ export function solveBCAsync(
   bcParams: SolveBCParams,
   options?: SimulateAsyncOptions,
 ): Promise<number | null> {
-  return _enqueue<number | null>(id => ({ type: 'solveBC', id, bcParams }), options?.signal);
+  return _enqueue<number | null>(
+    id => ({ type: 'solveBC', id, bcParams } satisfies WorkerSolveBCRequest),
+    options?.signal,
+  );
 }
 
 /**

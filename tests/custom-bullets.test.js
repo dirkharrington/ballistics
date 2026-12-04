@@ -18,7 +18,7 @@ global.crypto = {
 const {
   CUSTOM_BULLETS_KEY, LEGACY_CUSTOM_ROUNDS_KEY, LEGACY_CUSTOM_DRAG_KEY,
   CUSTOM_BULLET_ID_RE, MAX_CUSTOM_BULLETS,
-  CUSTOM_BULLET_LIMITS, CUSTOM_BULLET_PALETTE, GRAINS_TO_GRAMS, FPS_TO_MPS, INCH_TO_MM,
+  CUSTOM_BULLET_LIMITS, CUSTOM_BULLET_PALETTE,
   newCustomBulletId, isCustomBulletId, customColor,
   validateCustomBulletInput, isValidCustomBulletRecord, isValidCustomDragTable,
   loadCustomBullets, saveCustomBullets, migrateLegacyCustomRounds,
@@ -26,6 +26,7 @@ const {
   toBullet, mergeCatalog,
   renderCustomBulletGroup, syncCustomDeleteGuards, syncCustomRovingTabindex,
 } = require('../app/custom-bullets.js');
+const { G_PER_GRAIN, M_PER_FOOT, MM_PER_INCH } = require('../app/units.js');
 
 const BULLET_CATALOG = require('./__mocks__/bullet-catalog.js');
 const { decodeState } = require('../app/url-state.js');
@@ -762,17 +763,17 @@ describe('removeCustomBullet', () => {
 describe('toBullet', () => {
   test('175gr => ~11.33980925 g (toBeCloseTo 9)', () => {
     const b = toBullet(makeRecord({ bulletWeightGrains: 175 }));
-    expect(b.bulletWeightGrams).toBeCloseTo(175 * GRAINS_TO_GRAMS, 9);
+    expect(b.bulletWeightGrams).toBeCloseTo(175 * G_PER_GRAIN, 9);
   });
 
   test('2600 fps => ~792.48 m/s (toBeCloseTo 2)', () => {
     const b = toBullet(makeRecord({ muzzleVelocityFps: 2600 }));
-    expect(b.muzzleVelocityMps).toBeCloseTo(2600 * FPS_TO_MPS, 2);
+    expect(b.muzzleVelocityMps).toBeCloseTo(2600 * M_PER_FOOT, 2);
   });
 
   test('0.308 in => ~7.8232 mm (toBeCloseTo 4)', () => {
     const b = toBullet(makeRecord({ bulletDiameterInches: 0.308 }));
-    expect(b.bulletDiameterMm).toBeCloseTo(0.308 * INCH_TO_MM, 4);
+    expect(b.bulletDiameterMm).toBeCloseTo(0.308 * MM_PER_INCH, 4);
   });
 
   test('muzzleEnergyJoules formula matches', () => {
@@ -1451,5 +1452,71 @@ describe('CLN-11: migrateLegacyCustomRounds', () => {
       throw new DOMException('blocked', 'SecurityError');
     });
     expect(migrateLegacyCustomRounds()).toEqual({ migrated: 0, status: 'cleaned' });
+  });
+});
+
+describe('S26-8: metric input validation & metric card rendering', () => {
+  test('validateCustomBulletInput converts metric inputs to canonical Imperial CustomBulletRecordV1 fields', () => {
+    const cb = require('../app/custom-bullets.js');
+    expect(cb.CUSTOM_BULLET_METRIC_LIMITS.bulletWeightGrains.unit).toBe('g');
+    const res = cb.validateCustomBulletInput({
+      name: 'Metric 6.5 Creedmoor',
+      shortName: 'M65',
+      bulletWeightGrains: '9.07',
+      ballisticCoefficientG1: '0.61',
+      ballisticCoefficientG7: '0.31',
+      ballisticCoefficientG5: '',
+      bulletDiameterInches: '6.71',
+      muzzleVelocityFps: '826',
+    }, { records: [], builtInNames: [], editingId: null, inputUnit: 'metric' });
+
+    expect(res.ok).toBe(true);
+    expect(res.value.bulletWeightGrains).toBeCloseTo(140, 0);
+    expect(res.value.bulletDiameterInches).toBeCloseTo(0.264, 3);
+    expect(res.value.muzzleVelocityFps).toBeCloseTo(2710, 0);
+  });
+
+  test('validateCustomBulletInput shows metric unit limits on out-of-range metric values', () => {
+    const cb = require('../app/custom-bullets.js');
+    const bad = cb.validateCustomBulletInput({
+      name: 'Too Heavy',
+      shortName: 'TH',
+      bulletWeightGrains: '100',
+      ballisticCoefficientG1: '0.5',
+      ballisticCoefficientG7: '',
+      ballisticCoefficientG5: '',
+      bulletDiameterInches: '30',
+      muzzleVelocityFps: '50',
+    }, { records: [], builtInNames: [], editingId: null, inputUnit: 'metric' });
+
+    expect(bad.ok).toBe(false);
+    expect(bad.errors.find(e => e.field === 'bulletWeightGrains').message).toMatch(/between 0\.06 and 64\.8 g/);
+    expect(bad.errors.find(e => e.field === 'bulletDiameterInches').message).toMatch(/between 2\.54 and 25\.4 mm/);
+    expect(bad.errors.find(e => e.field === 'muzzleVelocityFps').message).toMatch(/between 91\.4 and 1524 m\/s/);
+  });
+
+  test('renderCustomBulletGroup formats specs in Metric g and m/s when unitSystem="metric"', () => {
+    const listEl = document.createElement('div');
+    document.body.appendChild(listEl);
+    try {
+      const b = toBullet(makeRecord({
+        bulletWeightGrains: 168,
+        muzzleVelocityMps: undefined,
+        muzzleVelocityFps: 2650,
+      }));
+      renderCustomBulletGroup(listEl, [b], {
+        selectedIds: new Set(),
+        storageStatus: 'ok',
+        unitSystem: 'metric',
+        onToggle: () => {},
+        onEdit: () => {},
+        onDelete: () => {},
+      });
+      const specs = listEl.querySelector('.bullet-specs').textContent;
+      expect(specs).toContain('10.89 g');
+      expect(specs).toContain('808 m/s');
+    } finally {
+      listEl.remove();
+    }
   });
 });

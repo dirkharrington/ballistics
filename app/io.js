@@ -50,28 +50,23 @@ export function _downloadBlob(blob, filename) {
 }
 
 /**
- * Export trajectory data in simplified UX-2 CSV format (Distance, Velocity, Energy, Drop, Bullet).
+ * Build a descriptive sanitized CSV download filename from active results & zero range.
  * @param {object[]} results
+ * @param {object | null} [req]
  * @param {'metric'|'imperial'} [unitSystem='metric']
+ * @returns {string}
  */
-export function exportTrajectoryCSV(results, unitSystem = 'metric') {
-  if (!results.length) return;
-  const sys   = normalizeUnitSystem(unitSystem);
-  const rUnit = unitLabel('range', sys);
-  const vUnit = unitLabel('velocity', sys);
-  const eUnit = unitLabel('energy', sys);
-  const dropHeader = sys === 'imperial' ? 'Drop (in)' : 'Drop (m)';
-  const rows = [`Distance (${rUnit}),Velocity (${vUnit}),Energy (${eUnit}),${dropHeader},Bullet`];
-  results.forEach(r => {
-    r.points.forEach(p => {
-      const dist = toDisplay('range', p.rangeMeters, sys);
-      const vel  = toDisplay('velocity', p.velocityMps, sys);
-      const en   = toDisplay('energy', p.energyJoules, sys);
-      const drop = sys === 'imperial' ? toDisplay('drop', p.dropCm, 'imperial') : p.dropCm / 100;
-      rows.push(`${dist},${vel},${en},${drop},${csvCell(r.bullet.name)}`);
-    });
-  });
-  _downloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), `trajectory-${Date.now()}.csv`);
+export function buildCsvFilename(results, req = null, unitSystem = 'metric') {
+  const sys = normalizeUnitSystem(unitSystem);
+  const rawName = results?.[0]?.bullet?.name || results?.[0]?.bullet?.id || 'ballistics';
+  const slug = String(rawName)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'ballistics';
+  const zeroPart = req?.zeroRangeMeters > 0
+    ? `-${toDisplay('range', req.zeroRangeMeters, sys)}${unitLabel('range', sys)}`
+    : '';
+  return `trajectory-${slug}${zeroPart}.csv`;
 }
 
 /**
@@ -79,8 +74,9 @@ export function exportTrajectoryCSV(results, unitSystem = 'metric') {
  * @param {object[]} results
  * @param {Function} computeAdjustments
  * @param {'metric'|'imperial'} [unitSystem='metric']
+ * @param {object | null} [req]
  */
-export function exportCSV(results, computeAdjustments, unitSystem = 'metric') {
+export function exportCSV(results, computeAdjustments, unitSystem = 'metric', req = null) {
   if (!results.length) return;
   const sys    = normalizeUnitSystem(unitSystem);
   const rUnit  = unitLabel('range', sys);
@@ -101,7 +97,7 @@ export function exportCSV(results, computeAdjustments, unitSystem = 'metric') {
       rows.push(`${csvCell(r.bullet.name)},${rng},${drop},${vel},${en},${wind},${p.timeOfFlightSec},${adj.moa},${adj.mrad},${formatMach(p.velocityMps, sos)}`);
     });
   });
-  _downloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), 'trajectory.csv');
+  _downloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), buildCsvFilename(results, req, sys));
 }
 
 /** Copy of results with a `mach` field added to every point (ignored on import). */

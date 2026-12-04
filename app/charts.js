@@ -21,6 +21,43 @@ export function colorFor(bullet) {
 export const TRAJECTORY_CHART_IDS = ['dropChart', 'velocityChart', 'energyChart', 'windChart', 'adjustChart'];
 export const CHART_LOAD_ERROR_MSG = "Couldn't load the chart library. Check your connection and try again.";
 
+const LIGHT_CHART_PALETTE = Object.freeze({
+  legendColor: '#1a2a38',
+  axisTitleColor: '#334e68',
+  tickColor: '#486581',
+  gridColor: 'rgba(148,163,184,0.45)',
+  tooltipBg: '#ffffff',
+  tooltipBorder: '#b0c4d8',
+  tooltipTitle: '#0077aa',
+  tooltipBody: '#1a2a38',
+  crosshairColor: 'rgba(0,119,170,0.45)',
+  crosshairPinnedColor: 'rgba(0,119,170,0.85)',
+  maxOrdAnnotationColor: 'rgba(0,119,170,0.65)',
+});
+
+const DARK_CHART_PALETTE = Object.freeze({
+  legendColor: '#c8dde8',
+  axisTitleColor: '#7a9eb0',
+  tickColor: '#7a9eb0',
+  gridColor: 'rgba(30,48,64,0.6)',
+  tooltipBg: '#141d26',
+  tooltipBorder: '#1e3040',
+  tooltipTitle: '#00d4ff',
+  tooltipBody: '#c8dde8',
+  crosshairColor: 'rgba(0,212,255,0.35)',
+  crosshairPinnedColor: 'rgba(0,212,255,0.7)',
+  maxOrdAnnotationColor: 'rgba(0,212,255,0.55)',
+});
+
+function _activeTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+}
+
+/** Return WCAG-AA chart palette colours for the given theme ('dark' | 'light'). */
+export function getChartThemePalette(theme = _activeTheme()) {
+  return theme === 'light' ? LIGHT_CHART_PALETTE : DARK_CHART_PALETTE;
+}
+
 // ── Module state ──────────────────────────────────────────────────────────────
 
 let charts = {};
@@ -127,11 +164,12 @@ export const crosshairPlugin = {
     const x = meta.data[crosshairIndex].x;
     const { top, bottom } = chart.chartArea;
     const ctx = chart.ctx;
+    const palette = getChartThemePalette(_activeTheme());
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x, top);
     ctx.lineTo(x, bottom);
-    ctx.strokeStyle = crosshairPinned ? 'rgba(0,212,255,0.7)' : 'rgba(0,212,255,0.35)';
+    ctx.strokeStyle = crosshairPinned ? palette.crosshairPinnedColor : palette.crosshairColor;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.stroke();
@@ -141,15 +179,18 @@ export const crosshairPlugin = {
 
 // ── Touch forwarder (Item 4) ──────────────────────────────────────────────────
 
-/** Translates touchmove to mousemove on chart canvases for mobile crosshair scrubbing. */
+/** Translates single-touch touchstart/touchmove to mousemove on chart canvases for mobile inspection. */
 export function _attachTouchForwarder(canvas) {
-  canvas.addEventListener('touchmove', e => {
+  const forwardTouch = e => {
+    if (e.touches.length !== 1) return;
     const t = e.touches[0];
     canvas.dispatchEvent(new MouseEvent('mousemove', {
       clientX: t.clientX, clientY: t.clientY,
       bubbles: true, cancelable: true,
     }));
-  }, { passive: true });
+  };
+  canvas.addEventListener('touchstart', forwardTouch, { passive: true });
+  canvas.addEventListener('touchmove', forwardTouch, { passive: true });
 }
 
 // ── Range readout (PERF-32 cached cells) ──────────────────────────────────────
@@ -163,13 +204,15 @@ function _buildReadoutRow(r) {
   nameCell.appendChild(dot);
   nameCell.appendChild(document.createTextNode(r.bullet.name));
   const dropCell   = document.createElement('td');
+  const elevCell   = document.createElement('td');
   const velCell    = document.createElement('td');
   const energyCell = document.createElement('td');
   const windCell   = document.createElement('td');
-  row.append(nameCell, dropCell, velCell, energyCell, windCell);
+  row.append(nameCell, dropCell, elevCell, velCell, energyCell, windCell);
   return {
     row,
     dropCell,
+    elevCell,
     velCell,
     energyCell,
     windCell,
@@ -197,6 +240,13 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
   /* istanbul ignore else -- #readoutRange is always present in the app shell */
   if (rangeEl) rangeEl.textContent = `${range} ${rUnit}`;
 
+  const anySpin = results.some(r => r.points[dataIndex]?.spinDriftCm > 0);
+  const anyCor  = results.some(r => r.points[dataIndex]?.coriolisDeflectionCm != null);
+  const spinHdr = document.getElementById('readoutSpinHeader');
+  if (spinHdr) spinHdr.hidden = !anySpin;
+  const corHdr  = document.getElementById('readoutCorHeader');
+  if (corHdr) corHdr.hidden = !anyCor;
+
   const tbody = document.getElementById('readoutBody');
   /* istanbul ignore else -- #readoutBody is always present in the app shell */
   if (tbody) {
@@ -213,6 +263,7 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
     }
 
     const sign = v => v > 0 ? '+' : '';
+    const fmtAdj = v => `${sign(v)}${v.toFixed(1)}`;
     for (let i = 0; i < results.length; i++) {
       const entry = _readoutCache.rows[i];
       const p = results[i].points[dataIndex];
@@ -222,17 +273,20 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
       }
       entry.row.style.display = '';
       const dropVal   = toDisplay('drop', p.dropCm, sys);
+      const adj       = computeAdjustments(p.dropCm, p.rangeMeters);
       const velVal    = toDisplay('velocity', p.velocityMps, sys);
       const energyVal = toDisplay('energy', p.energyJoules, sys);
       const windVal   = toDisplay('drift', p.windDriftCm, sys);
       entry.dropCell.textContent   = `${sign(dropVal)}${dropVal} ${dUnit}`;
+      entry.elevCell.textContent   = `${fmtAdj(adj.moa)} MOA / ${fmtAdj(adj.mrad)} MRAD`;
       entry.velCell.textContent    = `${velVal} ${vUnit}`;
       entry.energyCell.textContent = `${energyVal} ${eUnit}`;
       entry.windCell.textContent   = `${sign(windVal)}${windVal} ${drUnit}`;
 
-      if (p.spinDriftCm > 0) {
-        const spinVal = toDisplay('drift', p.spinDriftCm, sys);
-        entry.spinCell.textContent = `Spin Drift: ${spinVal.toFixed(1)} ${drUnit}`;
+      if (anySpin) {
+        entry.spinCell.textContent = p.spinDriftCm > 0
+          ? `+${toDisplay('drift', p.spinDriftCm, sys).toFixed(1)} ${drUnit}`
+          : '—';
         if (entry.spinCell.parentNode !== entry.row) {
           entry.row.insertBefore(entry.spinCell, entry.corCell.parentNode === entry.row ? entry.corCell : null);
         }
@@ -240,9 +294,13 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
         entry.spinCell.remove();
       }
 
-      if (p.coriolisDeflectionCm != null) {
-        const corVal = toDisplay('drift', p.coriolisDeflectionCm, sys);
-        entry.corCell.textContent = `Coriolis: ${corVal >= 0 ? '+' : ''}${corVal.toFixed(1)} ${drUnit}`;
+      if (anyCor) {
+        if (p.coriolisDeflectionCm != null) {
+          const corVal = toDisplay('drift', p.coriolisDeflectionCm, sys);
+          entry.corCell.textContent = `${corVal >= 0 ? '+' : ''}${corVal.toFixed(1)} ${drUnit}`;
+        } else {
+          entry.corCell.textContent = '—';
+        }
         if (entry.corCell.parentNode !== entry.row) {
           entry.row.appendChild(entry.corCell);
         }
@@ -348,6 +406,7 @@ function _handleChartClick(elements, results, unitSystem) {
   if (btn) {
     btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
     btn.classList.toggle('pinned', crosshairPinned);
+    btn.setAttribute('aria-pressed', String(crosshairPinned));
   }
   if (crosshairPinned) {
     crosshairIndex = elements[0].index;
@@ -369,6 +428,7 @@ export function toggleReadoutPin() {
   if (btn) {
     btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
     btn.classList.toggle('pinned', crosshairPinned);
+    btn.setAttribute('aria-pressed', String(crosshairPinned));
   }
   if (!crosshairPinned) {
     crosshairIndex = null;
@@ -387,7 +447,11 @@ export function resetCrosshairState() {
   crosshairPinned = false;
   const pinBtn = document.getElementById('readoutPin');
   /* istanbul ignore else -- #readoutPin is always present in the app shell */
-  if (pinBtn) { pinBtn.textContent = 'PIN'; pinBtn.classList.remove('pinned'); }
+  if (pinBtn) {
+    pinBtn.textContent = 'PIN';
+    pinBtn.classList.remove('pinned');
+    pinBtn.setAttribute('aria-pressed', 'false');
+  }
   const readout = document.getElementById('rangeReadout');
   /* istanbul ignore else -- #rangeReadout is always present in the app shell */
   if (readout) readout.style.display = 'none';
@@ -531,21 +595,22 @@ export function windChartSubtitle(req, unitSystem = 'metric') {
  */
 export function buildChartConfig(def, datasets, results, { unitSystem = 'metric' } = {}) {
   const sys = normalizeUnitSystem(unitSystem);
+  const palette = getChartThemePalette(_activeTheme());
   const getResults    = () => _chartMeta[def.id]?.results ?? results;
   const getUnitSystem = () => _chartMeta[def.id]?.unitSystem ?? sys;
   const scales = def.scales ?? {
     x: {
       type: 'linear',
-      title: { display: true, text: `Range (${unitLabel('range', sys)})`, color: '#3a5060',
+      title: { display: true, text: `Range (${unitLabel('range', sys)})`, color: palette.axisTitleColor,
                font: { family: 'Share Tech Mono', size: 9 } },
-      grid: { color: 'rgba(30,48,64,0.6)' },
-      ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } },
+      grid: { color: palette.gridColor },
+      ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } },
     },
     y: {
-      title: { display: true, text: def.yLabel, color: '#3a5060',
+      title: { display: true, text: def.yLabel, color: palette.axisTitleColor,
                font: { family: 'Share Tech Mono', size: 9 } },
-      grid: { color: 'rgba(30,48,64,0.6)' },
-      ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } },
+      grid: { color: palette.gridColor },
+      ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } },
     },
   };
   return {
@@ -558,12 +623,12 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
       animation: _chartAnimation(datasets),
       events: ['mousemove', 'mouseout', 'click', 'touchstart', 'touchmove'],
       interaction: { mode: 'nearest', intersect: false },
-      onHover: (event, elements) => {
+      onHover: (_event, elements) => {
         if (crosshairPinned) return;
         const nextIndex = elements.length > 0 ? elements[0].index : null;
         scheduleCrosshairSync(nextIndex, def.id, getResults(), getUnitSystem());
       },
-      onClick: (event, elements) => {
+      onClick: (_event, elements) => {
         _handleChartClick(elements, getResults(), getUnitSystem());
       },
       scales,
@@ -571,15 +636,15 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
         decimation: { enabled: true, algorithm: 'lttb', samples: 250, threshold: 250 },
         legend: {
           labels: {
-            color: '#c8dde8', font: { family: 'Rajdhani', size: 12, weight: '600' },
+            color: palette.legendColor, font: { family: 'Rajdhani', size: 12, weight: '600' },
             usePointStyle: true, pointStyleWidth: 12,
           },
         },
         tooltip: {
-          backgroundColor: '#141d26', borderColor: '#1e3040', borderWidth: 1,
+          backgroundColor: palette.tooltipBg, borderColor: palette.tooltipBorder, borderWidth: 1,
           titleFont: { family: 'Share Tech Mono', size: 10 },
           bodyFont:  { family: 'Share Tech Mono', size: 10 },
-          titleColor: '#00d4ff', bodyColor: '#c8dde8',
+          titleColor: palette.tooltipTitle, bodyColor: palette.tooltipBody,
           padding: 10, displayColors: true,
         },
       },
@@ -705,22 +770,43 @@ export function destroyCharts() {
   _teardownChartObserver();
 }
 
-/** Update Chart.js tooltip colours to match the active theme. */
+/** Update Chart.js legend, scales, gridlines, annotations, and tooltip colours to match the active theme. */
 export function _applyChartTheme(theme) {
-  const isDark = theme === 'dark';
-  const bg     = isDark ? '#141d26' : '#ffffff';
-  const border = isDark ? '#1e3040' : '#b0c4d8';
-  const title  = isDark ? '#00d4ff' : '#0077aa';
-  const body   = isDark ? '#c8dde8' : '#1a2a38';
-  Object.values(charts).forEach(chart => {
-    if (chart.options?.plugins?.tooltip) {
-      chart.options.plugins.tooltip.backgroundColor = bg;
-      chart.options.plugins.tooltip.borderColor     = border;
-      chart.options.plugins.tooltip.titleColor      = title;
-      chart.options.plugins.tooltip.bodyColor       = body;
-      chart.update('none');
+  const palette = getChartThemePalette(theme);
+  for (const [id, chart] of Object.entries(charts)) {
+    const opts = chart.options;
+    if (!opts) continue;
+    const plugins = opts.plugins;
+    if (plugins?.legend?.labels) {
+      plugins.legend.labels.color = palette.legendColor;
+      const canvasEl = document.getElementById(id);
+      if (canvasEl) canvasEl.dataset.legendColor = palette.legendColor;
     }
-  });
+    if (plugins?.tooltip) {
+      plugins.tooltip.backgroundColor = palette.tooltipBg;
+      plugins.tooltip.borderColor     = palette.tooltipBorder;
+      plugins.tooltip.titleColor      = palette.tooltipTitle;
+      plugins.tooltip.bodyColor       = palette.tooltipBody;
+    }
+    if (opts.scales) {
+      for (const scale of Object.values(opts.scales)) {
+        if (scale.title) scale.title.color = palette.axisTitleColor;
+        if (scale.ticks) scale.ticks.color = palette.tickColor;
+        if (scale.grid && scale.grid.drawOnChartArea !== false) {
+          scale.grid.color = palette.gridColor;
+        }
+      }
+    }
+    const meta = _chartMeta[id];
+    if (meta?.annotations) {
+      for (const ann of meta.annotations) {
+        if (ann.label === 'MAX ORD' || ann.label === 'PEAK') {
+          ann.color = palette.maxOrdAnnotationColor;
+        }
+      }
+    }
+    chart.update('none');
+  }
 }
 
 /**
@@ -775,8 +861,9 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   _readoutCache = null;
 
   const first = results[0];
+  const palette = getChartThemePalette(_activeTheme());
   const SONIC_COLOR = 'rgba(255,160,0,0.6)';
-  const ORD_COLOR   = 'rgba(0,212,255,0.4)';
+  const ORD_COLOR   = palette.maxOrdAnnotationColor;
   const sonicAnn = first
     ? [{ type: 'vertical',   value: toDisplay('range', first.supersonicLimitMeters, sys),  label: 'SUPERSONIC ←', color: SONIC_COLOR }]
     : [];
@@ -926,6 +1013,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         _chartMeta[def.id] = { results, annotations: def.annotations, unitSystem: sys };
         const canvas = document.getElementById(def.id);
         charts[def.id] = new ChartCtor(canvas.getContext('2d'), buildChartConfig(def, datasets, results, { unitSystem: sys }));
+        canvas.dataset.legendColor = palette.legendColor;
         _attachTouchForwarder(canvas);
       });
 
@@ -952,12 +1040,13 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         id: 'adjustChart',
         annotations: adjAnns,
         scales: {
-          x:     { type: 'linear', title: { display: true, text: `Range (${rUnit})`, color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: 'rgba(30,48,64,0.6)' }, ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } } },
-          yMoa:  { type: 'linear', position: 'left',  title: { display: true, text: 'MOA',  color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: 'rgba(30,48,64,0.6)' }, ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } } },
-          yMrad: { type: 'linear', position: 'right', title: { display: true, text: 'MRAD', color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } }, grid: { drawOnChartArea: false }, ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } } },
+          x:     { type: 'linear', title: { display: true, text: `Range (${rUnit})`, color: palette.axisTitleColor, font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: palette.gridColor }, ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } } },
+          yMoa:  { type: 'linear', position: 'left',  title: { display: true, text: 'MOA',  color: palette.axisTitleColor, font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: palette.gridColor }, ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } } },
+          yMrad: { type: 'linear', position: 'right', title: { display: true, text: 'MRAD', color: palette.axisTitleColor, font: { family: 'Share Tech Mono', size: 9 } }, grid: { drawOnChartArea: false }, ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } } },
         },
       };
       charts.adjustChart = new ChartCtor(adjCanvas.getContext('2d'), buildChartConfig(adjDef, adjDatasets, results, { unitSystem: sys }));
+      adjCanvas.dataset.legendColor = palette.legendColor;
       _attachTouchForwarder(adjCanvas);
 
       _observeChartCanvases(TRAJECTORY_CHART_IDS);

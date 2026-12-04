@@ -5,7 +5,6 @@ import { toDisplay, unitLabel } from './units.js';
 export const TRANSONIC_MACH = 1.2;
 export const SUBSONIC_MACH  = 1.0;
 const DEFAULT_TEMP_C = 15;
-const FPS_PER_MPS = 3.28084;
 
 /** Speed of sound (m/s) in dry air at `tempCelsius`. */
 export function speedOfSound(tempCelsius) {

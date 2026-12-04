@@ -16,7 +16,7 @@ const {
   resetCrosshairState, toggleReadoutPin,
   _chartAnimation, _lineTension, renderStatCards,
   windChartSubtitle, buildChartConfig, renderCharts, destroyCharts,
-  _applyChartTheme, _observeChartCanvases, _teardownChartObserver,
+  getChartThemePalette, _applyChartTheme, _observeChartCanvases, _teardownChartObserver,
   _getChartState, _resetChartState, _setCharts, _setChartEntry, _getChartMeta,
   _resetReadoutCache, syncModelPill,
   _detectUpdateMode,
@@ -31,8 +31,22 @@ function buildChartsDOM() {
       <div id="chartContainer"></div>
       <div id="rangeReadout" style="display:none">
         <span id="readoutRange">— m</span>
-        <button id="readoutPin">PIN</button>
-        <table><tbody id="readoutBody"></tbody></table>
+        <button type="button" id="readoutPin" aria-pressed="false">PIN</button>
+        <table class="readout-table">
+          <thead>
+            <tr>
+              <th>Round</th>
+              <th>Drop</th>
+              <th>Elev</th>
+              <th>Velocity</th>
+              <th>Energy</th>
+              <th>Wind</th>
+              <th id="readoutSpinHeader" hidden>Spin Drift</th>
+              <th id="readoutCorHeader" hidden>Coriolis</th>
+            </tr>
+          </thead>
+          <tbody id="readoutBody"></tbody>
+        </table>
       </div>
     </div>
   `;
@@ -66,6 +80,7 @@ function makeResult(count = 3, overrides = {}) {
 
 beforeEach(() => {
   jest.useFakeTimers();
+  document.documentElement.removeAttribute('data-theme');
   buildChartsDOM();
   _resetChartState();
   MockChart.mockClear();
@@ -155,68 +170,117 @@ describe('plugins (annotationPlugin, crosshairPlugin) & touch forwarder', () => 
     crosshairPlugin.afterDraw(chart);
     expect(ctx.strokeStyle).toContain('0.35');
 
-    // Pin via buildChartConfig onClick
+    // Pin via buildChartConfig onClick & light-mode crosshair colour
     const cfg = buildChartConfig({ id: 'c1', yLabel: 'Drop' }, [{ data: [] }], [makeResult()]);
     cfg.options.onClick({}, [{ index: 1 }]);
+    expect(document.getElementById('readoutPin').getAttribute('aria-pressed')).toBe('true');
     crosshairPlugin.afterDraw(chart);
     expect(ctx.strokeStyle).toContain('0.7');
+
+    document.documentElement.setAttribute('data-theme', 'light');
+    crosshairPlugin.afterDraw(chart);
+    expect(ctx.strokeStyle).toContain('0.85');
+    document.documentElement.removeAttribute('data-theme');
   });
 
-  test('_attachTouchForwarder forwards touchmove as mousemove', () => {
+  test('_attachTouchForwarder forwards single-touch touchstart/touchmove as mousemove and ignores multi-touch', () => {
     const canvas = document.createElement('canvas');
     const spy = jest.fn();
     canvas.addEventListener('mousemove', spy);
     _attachTouchForwarder(canvas);
-    const ev = new Event('touchmove');
-    ev.touches = [{ clientX: 12, clientY: 34 }];
-    canvas.dispatchEvent(ev);
+    const moveEv = new Event('touchmove');
+    moveEv.touches = [{ clientX: 12, clientY: 34 }];
+    canvas.dispatchEvent(moveEv);
     expect(spy).toHaveBeenCalledWith(expect.objectContaining({ clientX: 12, clientY: 34 }));
+
+    const startEv = new Event('touchstart');
+    startEv.touches = [{ clientX: 56, clientY: 78 }];
+    canvas.dispatchEvent(startEv);
+    expect(spy).toHaveBeenCalledWith(expect.objectContaining({ clientX: 56, clientY: 78 }));
+
+    const multiEv = new Event('touchstart');
+    multiEv.touches = [{ clientX: 1, clientY: 2 }, { clientX: 3, clientY: 4 }];
+    canvas.dispatchEvent(multiEv);
+    expect(spy).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('updateReadout, crosshair sync, IntersectionObserver, and toggleReadoutPin', () => {
-  test('updateReadout handles missing panel, invalid index, sparse points, spin drift, coriolis, and cache rebuild', () => {
-    const res = makeResult(3);
+  test('updateReadout handles missing panel, invalid index, sparse points, Elev holdovers, header parity, and cache rebuild', () => {
+    const visibleHeaders = () => [...document.querySelectorAll('.readout-table thead th')].filter(th => !th.hidden).length;
+    const visibleRowCells = idx => document.querySelectorAll('#readoutBody tr')[idx].querySelectorAll('td').length;
+
+    const res = makeResult(4);
     res.points[0].coriolisDeflectionCm = 0.5;
     res.points[1].spinDriftCm = 1.5;
     res.points[1].coriolisDeflectionCm = -0.8;
     res.points[2].coriolisDeflectionCm = 1.2;
-    const sparse = makeResult(1, { bullet: { id: '223-rem-55gr', name: '.223' } });
+    res.points[3].dropCm = 10; // above LoS -> negative MOA / MRAD click-down
+    const sparse = makeResult(2, { bullet: { id: '223-rem-55gr', name: '.223' } });
+    // sparse has neither spinDriftCm nor coriolisDeflectionCm at index 1
     const pair = [res, sparse];
 
     updateReadout(pair, 99);
     expect(document.getElementById('rangeReadout').style.display).toBe('none');
 
-    // Repeated hovers with identical array reference exercise _readoutCache reuse and cell attach/detach
+    // Index 0 (muzzle): zero Elev holdover, coriolis active only
     updateReadout(pair, 0);
-    expect(document.getElementById('readoutBody').textContent).toContain('Coriolis: +0.5 cm');
-    expect(document.getElementById('readoutBody').textContent).not.toContain('Spin Drift');
+    expect(document.getElementById('readoutSpinHeader').hidden).toBe(true);
+    expect(document.getElementById('readoutCorHeader').hidden).toBe(false);
+    expect(visibleHeaders()).toBe(7);
+    expect(visibleRowCells(0)).toBe(7);
+    expect(visibleRowCells(1)).toBe(7);
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('0.0 MOA / 0.0 MRAD');
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('+0.5 cm');
+    expect(document.querySelectorAll('#readoutBody tr')[1].textContent).toContain('—');
 
-    // Index 1: spinCell inserts before attached corCell; sparse row hidden
+    // Index 1: both spin drift & coriolis on first bullet, sparse row lacks both ('—'), Elev positive
     updateReadout(pair, 1);
     expect(document.getElementById('rangeReadout').style.display).toBe('block');
-    expect(document.getElementById('readoutBody').textContent).toContain('Spin Drift: 1.5 cm');
-    expect(document.getElementById('readoutBody').textContent).toContain('Coriolis: -0.8 cm');
+    expect(document.getElementById('readoutSpinHeader').hidden).toBe(false);
+    expect(document.getElementById('readoutCorHeader').hidden).toBe(false);
+    expect(visibleHeaders()).toBe(8);
+    expect(visibleRowCells(0)).toBe(8);
+    expect(visibleRowCells(1)).toBe(8);
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('+1.7 MOA / +0.5 MRAD');
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('+1.5 cm');
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('-0.8 cm');
+
+    // Index 2: spinCell removed (absent on point 2), corCell stays attached, sparse row hidden
+    updateReadout(pair, 2);
+    expect(document.getElementById('readoutSpinHeader').hidden).toBe(true);
+    expect(document.getElementById('readoutCorHeader').hidden).toBe(false);
+    expect(visibleHeaders()).toBe(7);
+    expect(visibleRowCells(0)).toBe(7);
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('+1.2 cm');
     expect(document.querySelectorAll('#readoutBody tr')[1].style.display).toBe('none');
 
-    // Index 2: spinCell removed (absent on point 2), corCell stays attached
-    updateReadout(pair, 2);
-    expect(document.getElementById('readoutBody').textContent).not.toContain('Spin Drift');
-    expect(document.getElementById('readoutBody').textContent).toContain('Coriolis: +1.2 cm');
-
-    // Also test spinDrift insertion when corCell is absent & corCell removal when coriolis becomes null
+    // Index 2 with spinDriftCm only & coriolis null
     res.points[2].spinDriftCm = 2.0;
     res.points[2].coriolisDeflectionCm = null;
     updateReadout(pair, 2);
-    expect(document.getElementById('readoutBody').textContent).toContain('Spin Drift: 2.0 cm');
-    expect(document.getElementById('readoutBody').textContent).not.toContain('Coriolis');
+    expect(document.getElementById('readoutSpinHeader').hidden).toBe(false);
+    expect(document.getElementById('readoutCorHeader').hidden).toBe(true);
+    expect(visibleHeaders()).toBe(7);
+    expect(visibleRowCells(0)).toBe(7);
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('+2.0 cm');
 
     // Re-entering index 2 when spinCell is already attached covers parentNode === row true branch
     res.points[2].spinDriftCm = 2.5;
     updateReadout(pair, 2);
-    expect(document.getElementById('readoutBody').textContent).toContain('Spin Drift: 2.5 cm');
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('+2.5 cm');
 
-    // Cache invalidation when tbody changes
+    // Index 3: neither spin nor coriolis, drop > 0 gives negative holdover
+    updateReadout(pair, 3);
+    expect(document.getElementById('readoutSpinHeader').hidden).toBe(true);
+    expect(document.getElementById('readoutCorHeader').hidden).toBe(true);
+    expect(visibleHeaders()).toBe(6);
+    expect(visibleRowCells(0)).toBe(6);
+    expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('-1.1 MOA / -0.3 MRAD');
+
+    // Cache invalidation when tbody changes and missing optional headers
+    document.getElementById('readoutSpinHeader').remove();
+    document.getElementById('readoutCorHeader').remove();
     const freshTbody = document.createElement('tbody');
     freshTbody.id = 'readoutBody';
     document.getElementById('readoutBody').replaceWith(freshTbody);
@@ -280,13 +344,15 @@ describe('updateReadout, crosshair sync, IntersectionObserver, and toggleReadout
     jest.runOnlyPendingTimers();
     expect(document.getElementById('rangeReadout').style.display).toBe('none');
 
-    // toggleReadoutPin pins then unpins
+    // toggleReadoutPin pins then unpins and syncs aria-pressed
     toggleReadoutPin();
     expect(_getChartState().crosshairPinned).toBe(true);
     expect(document.getElementById('readoutPin').textContent).toBe('UNPIN');
+    expect(document.getElementById('readoutPin').getAttribute('aria-pressed')).toBe('true');
     toggleReadoutPin();
     expect(_getChartState().crosshairPinned).toBe(false);
     expect(document.getElementById('readoutPin').textContent).toBe('PIN');
+    expect(document.getElementById('readoutPin').getAttribute('aria-pressed')).toBe('false');
 
     _teardownChartObserver();
   });
@@ -537,11 +603,46 @@ describe('chart performance helpers, stat cards, subtitle, buildChartConfig, and
     await renderCharts([]);
     document.querySelector('.export-btn[data-chart-id="dropChart"]').click();
 
-    // _applyChartTheme updates tooltips & skips charts without tooltip options
-    _setChartEntry('extra', { options: { plugins: {} }, update: jest.fn() }, {});
+    // _applyChartTheme updates legend, scales (preserving yMrad drawOnChartArea: false), annotations, & tooltips
+    const partialChart = {
+      options: {
+        plugins: { legend: { labels: {} } },
+        scales: { bare: {} },
+      },
+      destroy: jest.fn(),
+      update: jest.fn(),
+    };
+    const minimalChart = {
+      options: {},
+      destroy: jest.fn(),
+      update: jest.fn(),
+    };
+    _setChartEntry('noOpts', { destroy: jest.fn(), update: jest.fn() }, { annotations: [{ label: 'SUPERSONIC ←', color: '#ff0' }] });
+    _setChartEntry('minimal', minimalChart, undefined);
+    _setChartEntry('extra', partialChart, { annotations: [{ label: 'SUPERSONIC ←', color: '#ff0' }, { label: 'MAX ORD', color: '#0ff' }] });
     _applyChartTheme('light');
+    expect(partialChart.update).toHaveBeenCalledWith('none');
+    expect(minimalChart.update).toHaveBeenCalledWith('none');
+    expect(_getChartMeta('extra').annotations[0].color).toBe('#ff0');
+    expect(_getChartMeta('extra').annotations[1].color).toBe(getChartThemePalette('light').maxOrdAnnotationColor);
+
+    document.documentElement.setAttribute('data-theme', 'light');
+    destroyCharts();
+    await renderCharts([makeResult(3)], { zeroRangeMeters: 100 });
+    const lightPalette = getChartThemePalette('light');
+    expect(lightPalette).toEqual(getChartThemePalette());
+    expect(document.getElementById('dropChart').dataset.legendColor).toBe(lightPalette.legendColor);
+    expect(_getChartState().charts.dropChart.options.plugins.legend.labels.color).toBe(lightPalette.legendColor);
+    expect(_getChartState().charts.adjustChart.options.scales.yMrad.grid).toEqual({ drawOnChartArea: false });
     _applyChartTheme('dark');
-    expect(_getChartMeta('extra')).toEqual({});
+    const darkPalette = getChartThemePalette('dark');
+    expect(document.getElementById('dropChart').dataset.legendColor).toBe(darkPalette.legendColor);
+    expect(_getChartState().charts.dropChart.options.plugins.legend.labels.color).toBe(darkPalette.legendColor);
+    expect(_getChartState().charts.dropChart.options.scales.x.ticks.color).toBe(darkPalette.tickColor);
+    expect(_getChartState().charts.adjustChart.options.scales.yMrad.grid).toEqual({ drawOnChartArea: false });
+    expect(_getChartState().charts.adjustChart.options.scales.yMrad.grid.color).toBeUndefined();
+    expect(_getChartMeta('dropChart').annotations.find(a => a.label === 'PEAK').color).toBe(darkPalette.maxOrdAnnotationColor);
+    document.documentElement.removeAttribute('data-theme');
 
     // Chart.js import failure sets simulation error
     _resetChartState();

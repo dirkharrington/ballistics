@@ -4,7 +4,7 @@
   "scripts": {
     "build": "vite build",
     "dev": "vite",
-    "typecheck": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && node scripts/check-unused-locals.cjs",
     "test": "npm run typecheck && jest --coverage",
     "test:e2e": "jest --config jest.e2e.config.cjs",
     "knip": "knip"
@@ -36,10 +36,12 @@
       "app/sweep.js",
       "app/io.js",
       "app/custom-bullets.js",
+      "app/param-schema.js",
       "app/profiles.js",
       "app/tools.js",
       "app/units.js",
       "app/url-state.js",
+      "app/physics/drag-table-limits.ts",
       "app/physics/engine.ts",
       "app/physics/engine-async.ts",
       "app/physics/errors.ts",
