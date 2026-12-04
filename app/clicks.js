@@ -47,13 +47,14 @@ export function formatElevClicks(clicks) {
 }
 
 /**
- * Windage clicks: `N R`, `N L`, or `0`.
- * Positive input = dial right, negative = dial left.
+ * Windage correction (clicks, or a hold with `decimals` places): `N R`, `N L`, or unsigned zero.
+ * Positive input = right, negative = left. Pass a value already rounded to `decimals`.
  */
-export function formatWindClicks(clicks) {
-  if (clicks > 0) return `${clicks} R`;
-  if (clicks < 0) return `${Math.abs(clicks)} L`;
-  return '0';
+export function formatWindClicks(value, decimals = 0) {
+  const magnitude = Math.abs(value).toFixed(decimals);
+  if (value > 0) return `${magnitude} R`;
+  if (value < 0) return `${magnitude} L`;
+  return magnitude;
 }
 
 /** Show the custom input only when "Custom…" is selected. */

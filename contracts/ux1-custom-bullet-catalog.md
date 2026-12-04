@@ -1,7 +1,15 @@
 # Contract: custom bullet catalog (UX-1)
 
-Version: 1.0.0, 2026-11-16
+Version: 1.1.0, 2026-11-29 (1.0.0, 2026-11-16)
 Scope: frontend only (static SPA). There is no server, no wire API, and no change to `app/physics/*`.
+
+> **EXTENDED by `s25-10-share-url-custom-bullets.md` (S25-10).** It adds in-memory **shared** records, which are decoded from `cb=` URL params and never stored until the user clicks Save. It also adds:
+> - `encodeSharedBullet`, `decodeSharedBullet`, `classifySharedBullet`, `SHARED_BULLET_FIELDS` and `SHARED_BULLET_REQUIRED`
+> - `toBullet(record, { shared })`, which sets the runtime-only `shared: true`
+> - `mergeCatalog(builtIns, records, sharedRecords = [])`, with order built-ins, then saved, then shared
+> - a shared card variant (`.bullet-card--shared`, "Shared" badge, Save button, no Edit or Delete) and the `ctx.onSave` callback
+>
+> The stored `CustomBulletRecordV1` shape and the storage key `ballistics:custom-bullets:v1` are **unchanged**. The text below is otherwise unchanged. Where they conflict, S25-10 governs.
 Backlog story: `BACKLOG.md` → "UX-1 · Custom bullet catalog · FE · Size M"
 
 Builders implement this contract exactly. If something needs to change, propose it to the architect. Don't edit this file.

@@ -70,6 +70,9 @@
         <input type="text" id="profileNameInput" placeholder="Profile name..." maxlength="64" aria-label="Profile name" autocomplete="off">
         <button type="button" id="saveProfileBtn">SAVE</button>
         <button type="button" id="deleteProfileBtn" disabled>DEL</button>
+        <button type="button" id="exportProfilesBtn">EXPORT</button>
+        <button type="button" id="importProfilesBtn">IMPORT</button>
+        <input type="file" id="importProfilesInput" accept=".json" style="display:none" aria-hidden="true">
       </div>
     </div>
 
@@ -117,18 +120,24 @@
           <input type="number" id="windSpeed" value="16" min="0" max="80" step="1">
         </div>
         <div class="param-group">
-          <label for="windDir">Wind Dir <button type="button" class="info-tip" aria-label="Wind direction help" data-tip="Direction wind is coming FROM. 90°=E=right crosswind (full value).">ℹ</button></label>
+          <label for="windDir">Wind Dir <button type="button" class="info-tip" aria-label="Wind direction help" data-tip="Direction wind is coming FROM, relative to your line of fire (N = headwind). 90° = E = full crosswind from your right, which pushes the bullet left.">ℹ</button></label>
           <select id="windDir">
             <option value="0">N (headwind)</option>
             <option value="45">NE</option>
-            <option value="90" selected>E (→ right)</option>
+            <option value="90" selected>E (from right)</option>
             <option value="135">SE</option>
             <option value="180">S (tailwind)</option>
             <option value="225">SW</option>
-            <option value="270">W (← left)</option>
+            <option value="270">W (from left)</option>
             <option value="315">NW</option>
           </select>
         </div>
+      </div>
+      <div class="atmo-presets-row">
+        <label for="atmoPreset">Atmo Preset</label>
+        <select id="atmoPreset">
+          <option value="">— Presets —</option>
+        </select>
       </div>
       <div class="param-row">
         <div class="param-group">
@@ -152,7 +161,7 @@
       </div>
       <div class="param-row">
         <div class="param-group">
-          <label for="shootingAngle">Angle (°) <button type="button" class="info-tip" aria-label="Shooting angle help" data-tip="Positive = uphill, negative = downhill. Rifleman's rule cosine correction applied.">ℹ</button></label>
+          <label for="shootingAngle">Angle (°) <button type="button" class="info-tip" aria-label="Shooting angle help" data-tip="Line-of-sight angle to the target. Positive = uphill, negative = downhill. Ranges are measured along the line of sight; the rifle is assumed zeroed on level ground.">ℹ</button></label>
           <input type="number" id="shootingAngle" value="0" min="-45" max="45" step="1">
         </div>
         <div class="param-group">
@@ -317,6 +326,23 @@
               <button type="button" id="cbDragCsvClearBtn">Clear</button>
             </div>
             <small class="field-error" id="cbDragCsv-error"></small>
+            <div id="cbDragPreview" class="cb-drag-preview" hidden>
+              <div class="cb-drag-preview-title" id="cbDragPreviewTitle">Cd curve preview</div>
+              <fieldset class="cb-drag-ref">
+                <legend>Reference curve</legend>
+                <label for="cbDragRefG1"><input type="radio" name="cbDragRef" id="cbDragRefG1" value="G1" checked> G1</label>
+                <label for="cbDragRefG5"><input type="radio" name="cbDragRef" id="cbDragRefG5" value="G5"> G5</label>
+                <label for="cbDragRefG7"><input type="radio" name="cbDragRef" id="cbDragRefG7" value="G7"> G7</label>
+              </fieldset>
+              <div class="cb-drag-preview-wrap">
+                <canvas id="cbDragPreviewChart" role="img"
+                        aria-label="Drag coefficient versus Mach chart."></canvas>
+              </div>
+              <p class="tool-note" id="cbDragPreviewSummary" aria-live="polite"></p>
+              <ul id="cbDragPreviewWarnings" class="cb-drag-preview-warnings"
+                  aria-label="Unusual drag values" hidden></ul>
+              <small class="field-error" id="cbDragPreviewError" role="alert"></small>
+            </div>
           </div>
           <!-- Form-level error -->
           <div id="customBulletFormError" class="form-error" role="alert"></div>
@@ -376,8 +402,10 @@
       <button type="button" class="tab" id="tab-tools" role="tab" aria-selected="false" aria-controls="toolsPanel" tabindex="-1">Tools</button>
     </div>
 
-    <!-- Physics re-truing notice (F5) -->
+    <!-- One-time physics correction notice (ELEV-2) -->
     <div class="notice" role="status" id="physicsNotice" hidden></div>
+    <!-- What an imported file had corrected or hidden (ELEV-2) -->
+    <div class="notice" role="status" id="importNotice" hidden></div>
 
     <!-- CHARTS PANEL -->
     <div id="chartsPanel" class="charts-panel active" role="tabpanel" aria-labelledby="tab-charts">
@@ -482,6 +510,8 @@
             <button type="button" class="tool-calc-btn" id="dopeAddDistBtn">+ Add distance</button>
             <button type="button" class="tool-secondary-btn" id="dopeResetDistBtn">Reset distances</button>
           </div>
+          <!-- Print only: one table per bullet when several are selected -->
+          <div id="dopePrintStack"></div>
           <div id="dopeTableWrap" style="overflow-x:auto">
             <table id="dopeTable"></table>
           </div>
@@ -503,12 +533,12 @@
             <input type="number" id="bcCalcMvMps" step="1" placeholder="807">
           </div>
           <div class="tool-row">
-            <label for="bcCalcDropCm">Observed drop (<span data-unit-kind="drop">cm</span>, below LoS)</label>
-            <input type="number" id="bcCalcDropCm" step="0.1" placeholder="45.0">
+            <label for="bcCalcDropCm">Drop vs line of sight (<span data-unit-kind="drop">cm</span>)</label>
+            <input type="number" id="bcCalcDropCm" step="0.1" placeholder="-45.0" aria-describedby="bcCalcNote">
           </div>
           <div class="tool-row">
             <label for="bcCalcRangeM">Range (<span data-unit-kind="range">m</span>)</label>
-            <input type="number" id="bcCalcRangeM" step="1" placeholder="500">
+            <input type="number" id="bcCalcRangeM" step="1" placeholder="500" aria-describedby="bcCalcNote">
           </div>
           <div class="tool-row">
             <label for="bcCalcAltM">Altitude (<span data-unit-kind="altitude">m</span>)</label>
@@ -518,8 +548,9 @@
             <label for="bcCalcTempC">Temp (<span data-unit-kind="temp">°C</span>)</label>
             <input type="number" id="bcCalcTempC" step="1" value="15">
           </div>
+          <p class="tool-note" id="bcCalcNote">Assumes a 100 m zero and 38.1 mm sight height. Enter drop below the line of sight as a negative number. Range must be beyond 100 m.</p>
           <button class="tool-calc-btn" id="bcCalcBtn">CALCULATE</button>
-          <div class="tool-results" id="bcCalcResult"></div>
+          <div class="tool-results" id="bcCalcResult" aria-live="polite"></div>
         </div>
 
         <!-- MV Truing -->
@@ -586,6 +617,58 @@
           <div class="tool-results" id="mpbrResults"></div>
         </div>
 
+        <!-- FRHP (S25-14) -->
+        <section class="tool-card" id="frhpCard" aria-labelledby="frhpTitle">
+          <h3 class="tool-title" id="frhpTitle">FIRST-ROUND HIT PROBABILITY
+            <span id="frhpInfo" title="Assumes circular Gaussian dispersion: shots are normally distributed with 1&#x3C3; equal to the dispersion you enter (MOA) in both axes, centred on the aim point: P = 1 &#x2212; e^(&#x2212;r&#xB2;/2&#x3C3;&#xB2;). Ignores wind-call, range-estimation and aiming error, so real-world hit rates will be lower." aria-label="Assumes circular Gaussian dispersion: shots are normally distributed with 1&#x3C3; equal to the dispersion you enter (MOA) in both axes, centred on the aim point: P = 1 &#x2212; e^(&#x2212;r&#xB2;/2&#x3C3;&#xB2;). Ignores wind-call, range-estimation and aiming error, so real-world hit rates will be lower.">&#x2139;</span></h3>
+          <div class="tool-row">
+            <label for="frhpTargetCm">Target dia. (<span data-unit-kind="vitalZone">cm</span>)</label>
+            <input type="number" id="frhpTargetCm" value="25" min="2.5" max="250" step="0.5"
+                   inputmode="decimal" aria-describedby="frhpError">
+          </div>
+          <div class="tool-row">
+            <label for="frhpDispersionMoa">Dispersion (1&#x3C3;, MOA)</label>
+            <input type="number" id="frhpDispersionMoa" value="1.0" min="0.1" max="10" step="0.1"
+                   inputmode="decimal" aria-describedby="frhpError">
+          </div>
+          <small class="field-error" id="frhpError" role="alert"></small>
+          <div class="tool-results" id="frhpSummary" aria-live="polite"></div>
+          <p class="tool-note" id="frhpAssumption">Normal dispersion only. Excludes wind &amp; ranging error.</p>
+          <div id="frhpCompare" hidden>
+            <table id="frhpCompareTable" class="frhp-table"></table>
+          </div>
+          <details id="frhpTableDetails">
+            <summary>Per-range table: <span id="frhpTableBullet"></span></summary>
+            <div id="frhpTableWrap" class="frhp-table-wrap">
+              <table id="frhpTable" class="frhp-table"></table>
+            </div>
+          </details>
+        </section>
+
+        <!-- Effective range (S25-8) -->
+        <section class="tool-card" id="effRangeCard" aria-labelledby="effRangeTitle">
+          <h3 class="tool-title" id="effRangeTitle">EFFECTIVE RANGE</h3>
+          <div class="tool-row">
+            <label for="effRangePreset">Game preset</label>
+            <select id="effRangePreset">
+              <option value="">Custom</option>
+              <option value="small">Small Game (500 ft-lbf)</option>
+              <option value="deer" selected>Deer (1500 ft-lbf)</option>
+              <option value="elk">Elk (2500 ft-lbf)</option>
+              <option value="bear">Large Bear (3000 ft-lbf)</option>
+            </select>
+          </div>
+          <div class="tool-row">
+            <label for="effRangeThreshold">Min. energy (ft-lbf)</label>
+            <input type="number" id="effRangeThreshold" value="1500" min="100" max="5000" step="1"
+                   inputmode="decimal" aria-describedby="effRangeThresholdJ effRangeError">
+          </div>
+          <p class="tool-note" id="effRangeThresholdJ"></p>
+          <small class="field-error" id="effRangeError" role="alert"></small>
+          <div class="tool-results" id="effRangeResults" aria-live="polite"></div>
+          <p class="tool-note" id="effRangeSafety">Energy only. Check drop, wind and your own accuracy before taking a shot.</p>
+        </section>
+
         <!-- MOA / MRAD calculator -->
         <div class="tool-card">
           <h3 class="tool-title">MOA / MRAD Calculator</h3>
@@ -648,6 +731,18 @@
           <button class="tool-calc-btn" id="unitCalcBtn">Convert</button>
           <div class="tool-results" id="unitResults"></div>
         </div>
+
+        <!-- Range Card (S25-12) -->
+        <section class="tool-card" id="rangeCard" aria-labelledby="rangeCardTitle">
+          <h3 class="tool-title" id="rangeCardTitle">RANGE CARD</h3>
+          <p class="tool-note" id="rangeCardConditions" hidden></p>
+          <p class="tool-note" id="rangeCardEmpty">Run a simulation to build the range card.</p>
+          <div id="rangeCardTableWrap" class="range-card-table-wrap" role="region"
+               aria-labelledby="rangeCardTitle" tabindex="0">
+            <table id="rangeCardTable" class="range-card-table"></table>
+          </div>
+          <button type="button" class="tool-calc-btn" id="rangeCardPrintBtn" disabled>PRINT RANGE CARD</button>
+        </section>
 
       </div>
     </div>

@@ -1,8 +1,14 @@
 import BULLET_CATALOG from 'virtual:bullet-catalog';
-import { decodeState, mergeIntoSearch } from './url-state.js';
+import { decodeState, URL_CB_KEY, MAX_URL_CB, decodeCbRaw, buildShareQuery } from './url-state.js';
 import { TrajectoryInputError } from './physics/errors.ts';
-import { simulateAsync, solveBCAsync, solveTruedMVAsync, solveTruedBCAsync, prewarmPhysicsWorker } from './physics/engine-async.ts';
-import { mergeCatalog } from './custom-bullets.js';
+import {
+  simulateAsync, solveBCAsync, solveTruedMVAsync, solveTruedBCAsync,
+  energyProfileAsync, prewarmPhysicsWorker,
+} from './physics/engine-async.ts';
+import {
+  MAX_CUSTOM_BULLETS, loadCustomBullets, saveCustomBullets,
+  mergeCatalog, isCustomBulletId, toBullet, isValidCustomBulletRecord,
+} from './custom-bullets.js';
 import {
   PREF_DEFAULTS,
   loadAutoComputePref, saveAutoComputePref,
@@ -24,6 +30,8 @@ import {
   UNIT_SYSTEMS, normalizeUnitSystem, setUnitSystemState,
   loadUnitSystem, saveUnitSystem, readMetricInputValue,
 } from './units.js';
+import { importNoticeLines } from './provenance.js';
+import { ATMOSPHERIC_PRESETS } from './presets.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { validateMvSens, applyMvSensitivity, showMvSensError } from './mv-sens.js';
 import {
@@ -42,10 +50,12 @@ import {
 
 const MAX_SELECTED_BULLETS = 5;
 
-const IO_LOAD_ERROR_MSG       = "Couldn't load export/import tools. Check your connection and try again.";
-const TOOLS_LOAD_ERROR_MSG    = "Couldn't load the tools module. Check your connection and try again.";
-const DRAG_CSV_LOAD_ERROR_MSG = "Couldn't load CSV parser. Check your connection and try again.";
-const SWEEP_LOAD_ERROR_MSG    = "Couldn't load parameter sweep tools. Check your connection and try again.";
+const IO_LOAD_ERROR_MSG           = "Couldn't load export/import tools. Check your connection and try again.";
+const TOOLS_LOAD_ERROR_MSG        = "Couldn't load the tools module. Check your connection and try again.";
+const DRAG_CSV_LOAD_ERROR_MSG     = "Couldn't load CSV parser. Check your connection and try again.";
+const SWEEP_LOAD_ERROR_MSG        = "Couldn't load parameter sweep tools. Check your connection and try again.";
+const DRAG_PREVIEW_LOAD_ERROR_MSG = "Couldn't load the drag curve preview. Check your connection and try again.";
+const APP_STORAGE_PREFIXES        = Object.freeze(['bv_', 'ballistics']);
 
 // ── Debounce utility with flush/cancel (PERF-23) ──────────────────────────────
 function debounce(fn, delayMs) {
@@ -83,16 +93,40 @@ function _syncBulletIndex(list) {
   for (const b of list) _bulletById.set(b.id, b);
 }
 
+/**
+ * Normalize a bullet name for anti-spoof comparison (S25-10).
+ * Applies NFKC normalization, strips Default_Ignorable_Code_Point formatting chars,
+ * collapses whitespace, and lowercases.
+ */
+export function _normalizeName(name) {
+  return name
+    .normalize('NFKC')
+    .replace(/\p{Default_Ignorable_Code_Point}/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
+}
+
+function _rebuildBullets() {
+  return [
+    ...mergeCatalog(getBuiltInBullets(), customForm.getRecords()),
+    ...sharedRecords.map(r => ({ ...toBullet(r), source: 'shared' })),
+  ];
+}
+
 let lastResults = [];
 let _dopeDirty = false;
 let _pendingDopeReq = null;
+let _toolCardsCleared = false;
 let activeTab = 'charts';
 let _busyToken = 0;
 
 // Sweep state (MH-4 — implementation lazy-loaded via app/sweep.js)
-let sweepMode    = false;
-let sweepResults = null;
-let lastReq      = null;
+let sweepMode        = false;
+let sweepResults     = null;
+let lastReq          = null;
+let _resultsImported = false;
+let sharedRecords    = [];
 
 // Global unit system (ENH-3)
 let unitSystem   = UNIT_SYSTEMS.METRIC;
@@ -121,12 +155,13 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   if (_toolsInitialized) {
     const toolsMod = await _loadTools();
     toolsMod.setToolsUnitSystem(unitSystem);
+    if (sweepMode && sweepResults) _renderToolCards(toolsMod, lastResults, _reqForResults(), unitSystem);
   }
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
     await renderSweepCharts(sweepResults, sweepParam);
   } else if (lastResults.length > 0) {
-    await renderResults(lastResults, lastReq ?? {}, unitSystem);
+    await renderResults(lastResults, _reqForResults(), unitSystem);
   }
   syncUrl();
   return unitSystem;
@@ -139,7 +174,7 @@ function toggleUnitSystem() {
 
 // Memoised lazy chunk loaders (PERF-28 + ENH-7).
 // Each evicts its cached promise on rejection so subsequent actions can retry.
-const _lazyModPromises = { io: null, tools: null, dragCsv: null, sweep: null };
+const _lazyModPromises = { io: null, tools: null, dragCsv: null, sweep: null, dragPreview: null };
 let _toolsInitialized = false;
 
 function _lazyLoad(key, loadFn) {
@@ -152,10 +187,16 @@ function _lazyLoad(key, loadFn) {
   return _lazyModPromises[key];
 }
 
-function _loadIo()      { return _lazyLoad('io',      () => import('./io.js')); }
-function _loadTools()   { return _lazyLoad('tools',   () => import('./tools.js')); }
-function _loadDragCsv() { return _lazyLoad('dragCsv', () => import('./drag-csv.js')); }
-function _loadSweep()   { return _lazyLoad('sweep',   () => import('./sweep.js')); }
+function _loadIo()          { return _lazyLoad('io',          () => import('./io.js')); }
+function _loadTools()       { return _lazyLoad('tools',       () => import('./tools.js')); }
+function _loadDragCsv()     { return _lazyLoad('dragCsv',     () => import('./drag-csv.js')); }
+function _loadSweep()       { return _lazyLoad('sweep',       () => import('./sweep.js')); }
+function _loadDragPreview() { return _lazyLoad('dragPreview', () => import('./drag-preview.js')); }
+
+/** The request lastResults were computed from; `{}` for imported results. */
+function _reqForResults() {
+  return _resultsImported ? {} : lastReq ?? {};
+}
 
 async function _withIo(fn) {
   let io;
@@ -207,8 +248,11 @@ async function _ensureToolsLoaded() {
     _toolsInitialized = true;
     toolsMod.initTools();
     toolsMod.initDopeCard();
+    toolsMod.initRangeCard();
     toolsMod.initBcSolver(solveBCAsync, _getBcPrefillContext);
     toolsMod.initMpbrTool();
+    toolsMod.initFrhpTool();
+    toolsMod.initEffectiveRangeTool(energyProfileAsync);
     toolsMod.initMvTruing({
       getContext: _getTruingContext,
       solveTruedMV: solveTruedMVAsync,
@@ -258,13 +302,16 @@ const customForm = createCustomBulletFormController({
   getBullets: () => bullets,
   getBulletById: id => _bulletById.get(id),
   isSelected: id => selectedIds.has(id),
-  rebuildCatalog: records => {
-    bullets = mergeCatalog(getBuiltInBullets(), records);
+  rebuildCatalog: () => {
+    bullets = _rebuildBullets();
     _syncBulletIndex(bullets);
   },
   renderBulletList: () => bulletSelector.renderBulletList(),
   loadDragCsv: _loadDragCsv,
   dragCsvErrorMsg: DRAG_CSV_LOAD_ERROR_MSG,
+  loadDragPreview: _loadDragPreview,
+  isDragPreviewLoaded: () => Boolean(_lazyModPromises.dragPreview),
+  dragPreviewErrorMsg: DRAG_PREVIEW_LOAD_ERROR_MSG,
 });
 
 const bulletSelector = createBulletSelectorController({
@@ -279,6 +326,7 @@ const bulletSelector = createBulletSelectorController({
   onClearSelection: clearSelection,
   onEditCustom: openCustomBulletEdit,
   onDeleteCustom: requestCustomBulletDelete,
+  onSaveShared: saveSharedBullet,
   clearPendingDelete: () => customForm.clearPendingDelete(),
   onSelectionSynced: () => {
     customForm.clearPendingDelete();
@@ -329,8 +377,28 @@ function _syncAutoComputeAfterSelectionChange() {
       if (emptyEl) emptyEl.style.display = '';
       const rc = document.getElementById('resultsContainer');
       if (rc) rc.style.display = 'none';
+      _clearToolCards();
     }
   }
+}
+
+/** Draw every Tools card that is built from simulation results; `null` results empty them. */
+function _renderToolCards(toolsMod, results, req, sys) {
+  toolsMod.renderDopeCard(results, req, sys);
+  toolsMod.renderRangeCard(results, req, sys);
+  toolsMod.renderMpbrTool(results, sys);
+  toolsMod.renderFrhpTool(results, req, sys);
+  toolsMod.renderEffectiveRangeTool(results, sys);
+}
+
+/** Empty those cards, including any render still deferred until the Tools tab opens. */
+function _clearToolCards() {
+  _toolCardsCleared = true;
+  if (!_toolsInitialized) return;
+  _loadTools().then(m => {
+    _renderToolCards(m, null, {}, unitSystem);
+    m.refreshBcTruing();
+  });
 }
 
 function toggleBullet(id) {
@@ -427,6 +495,8 @@ function _syncExportAvailability() {
 
 function resetParameters() {
   resetParameterInputs(unitSystem);
+  const presetSel = document.getElementById('atmoPreset');
+  if (presetSel) presetSel.value = '';
   showMvSensError('');
   _setSimulationError(null);
   syncModelPill(PREF_DEFAULTS.dragModel);
@@ -439,6 +509,7 @@ function resetParameters() {
 
 async function runSimulation() {
   if (selectedIds.size === 0) { return; }
+  _clearImportNotice();
   _scheduleAutoCompute.cancel();
   _persistInputs.flush();
   _setSimulationError(null);
@@ -477,7 +548,6 @@ async function runSimulation() {
 
   _setSimStatus('Computing trajectories…');
   _warmChart();
-  lastReq = req;
 
   const busyToken = _beginBusy();
   const signal = _nextSimSignal();
@@ -486,6 +556,8 @@ async function runSimulation() {
     if (signal.aborted) { _endBusy(busyToken); return; }
     requestAnimationFrame(() => {
       if (signal.aborted) { _endBusy(busyToken); return; }
+      lastReq = req;
+      _resultsImported = false;
       lastResults = results;
       pushRecentCombo([...selectedIds], _bulletById);
       _renderRecentPanel();
@@ -525,12 +597,45 @@ function exportJSON() {
   });
 }
 
+/** Hide #importNotice and clear its contents. */
+function _clearImportNotice() {
+  const noticeEl = document.getElementById('importNotice');
+  if (!noticeEl) return;
+  noticeEl.hidden = true;
+  noticeEl.replaceChildren();
+}
+
+/** Describe what an imported file corrected or withheld (textContent only). */
+function _showImportNotice(results, correctedThisImport) {
+  const lines = importNoticeLines(results, correctedThisImport);
+  const noticeEl = document.getElementById('importNotice');
+  if (!noticeEl || lines.length === 0) return;
+  noticeEl.hidden = false;
+  const children = lines.map(line => {
+    const lineEl = document.createElement('p');
+    lineEl.textContent = line;
+    return lineEl;
+  });
+  const dismissBtn = document.createElement('button');
+  dismissBtn.type = 'button';
+  dismissBtn.id = 'importNoticeDismiss';
+  dismissBtn.textContent = 'Got it';
+  dismissBtn.addEventListener('click', () => {
+    _clearImportNotice();
+    const focusTarget = document.getElementById('importJsonBtn') ?? document.body;
+    focusTarget.focus();
+  });
+  noticeEl.replaceChildren(...children, dismissBtn);
+}
+
 function importResultsFromFile(file) {
+  _clearImportNotice();
   return _withIo(io => io.importResultsFromFile(file, {
     hexColorRe: HEX_COLOR_RE,
     setError: _setSimulationError,
-    onImported: async (sanitized) => {
+    onImported: async (sanitized, correctedThisImport) => {
       lastResults = sanitized;
+      _resultsImported = true;
       try {
         await renderResults(sanitized, {});
       } catch (err) {
@@ -538,6 +643,7 @@ function importResultsFromFile(file) {
         _syncExportAvailability();
         throw err;
       }
+      _showImportNotice(sanitized, correctedThisImport);
       _syncExportAvailability();
     },
   }));
@@ -577,6 +683,7 @@ function closeSidebar() {
 // ── Results & tab switching ───────────────────────────────────────────────────
 async function renderResults(rawResults, req, activeUnits = unitSystem) {
   const sys     = normalizeUnitSystem(activeUnits);
+  _toolCardsCleared = false;
   const results = await renderCharts(rawResults, req, { onExportPNG: exportPNG, unitSystem: sys });
 
   // PERF-22: defer hidden-tab Data Table and DOPE card renders until their tab activates
@@ -592,8 +699,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
     try {
       const toolsMod = await _ensureToolsLoaded();
       _dopeDirty = false;
-      toolsMod.renderDopeCard(results, req, sys);
-      toolsMod.renderMpbrTool(results, sys);
+      _renderToolCards(toolsMod, _toolCardsCleared ? null : results, req, sys);
       toolsMod.refreshBcTruing();
     } catch (_) {
       _setSimulationError(TOOLS_LOAD_ERROR_MSG);
@@ -624,8 +730,9 @@ async function switchTab(name, el = null, { sync = true } = {}) {
       const pendingResults = getTableResults();
       if (_dopeDirty && pendingResults) {
         _dopeDirty = false;
-        toolsMod.renderDopeCard(pendingResults, _pendingDopeReq, unitSystem);
-        toolsMod.renderMpbrTool(pendingResults, unitSystem);
+        _renderToolCards(
+          toolsMod, _toolCardsCleared ? null : pendingResults, _pendingDopeReq, unitSystem,
+        );
       }
       toolsMod.refreshBcTruing();
     } catch (_) {
@@ -659,7 +766,7 @@ function runSweep() {
 function clearSweep() {
   return _withSweep(sweepMod => sweepMod.clearSweep({
     lastResults,
-    lastReq,
+    lastReq: _reqForResults(),
     renderResults,
     onSweepStateChange: (mode, results) => {
       sweepMode = mode;
@@ -680,8 +787,28 @@ function currentState() {
   return readCurrentState({ selectedIds, unitSystem, activeTab });
 }
 
+function _selectedShareableCbRecords() {
+  const customRecords = customForm.getRecords();
+  const seenIds = new Set();
+  const result = [];
+  for (const b of bullets) {
+    if (!selectedIds.has(b.id) || b.customDragTable || seenIds.has(b.id)) continue;
+    seenIds.add(b.id);
+    if (b.source === 'shared') {
+      const rec = sharedRecords.find(r => r.id === b.id);
+      if (rec) result.push(rec);
+    } else {
+      const rec = customRecords.find(r => r.id === b.id);
+      if (rec) result.push(rec);
+    }
+  }
+  return result;
+}
+
 function syncUrl() {
-  const qs = mergeIntoSearch(location.search, currentState());
+  const { query: qs } = buildShareQuery(location.search, currentState(), _selectedShareableCbRecords(), {
+    urlPrefix: location.origin + location.pathname,
+  });
   const url = `${location.pathname}?${qs}${location.hash}`;
   history.replaceState(history.state, '', url);
 }
@@ -689,11 +816,21 @@ function syncUrl() {
 async function copyLink() {
   _persistInputs.flush();
   syncUrl();
-  const url = location.origin + location.pathname + '?' + mergeIntoSearch(location.search, currentState());
+  const cbRecords = _selectedShareableCbRecords();
+  const { query: qs, embeddedCount } = buildShareQuery(location.search, currentState(), cbRecords, {
+    urlPrefix: location.origin + location.pathname,
+  });
+  const url = location.origin + location.pathname + '?' + qs;
+  const totalSelectedCustom = [...selectedIds].filter(isCustomBulletId).length;
+  const omitted = totalSelectedCustom - embeddedCount;
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(url);
-      showToast('Link copied');
+      if (omitted > 0) {
+        showToast(`Link copied. ${omitted} custom bullet${omitted > 1 ? 's' : ''} couldn't be included in the link.`);
+      } else {
+        showToast('Link copied');
+      }
     } else {
       showToast("Couldn't copy. Use the link in the address bar.");
     }
@@ -716,7 +853,20 @@ function _renderRecentPanel() {
   bulletSelector.renderRecentPanel();
 }
 
+function _readStoredAppState() {
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (APP_STORAGE_PREFIXES.some(prefix => key.startsWith(prefix))) return true;
+    }
+    return false;
+  } catch (_) {
+    return null;
+  }
+}
+
 function init() {
+  const _hadStoredStateAtLoad = _readStoredAppState();
   if (_initListenerController) _initListenerController.abort();
   _initListenerController = new AbortController();
   const { signal } = _initListenerController;
@@ -764,9 +914,35 @@ function init() {
 
   syncInitialNonPrefUnitInputs(unitSystem);
 
-  // UX-1 + F5: Load custom bullets, merge catalog, and show re-truing notice if needed
+  // UX-1 + S25-10 + ELEV-2: Load custom bullets, decode cb= shared bullets, rebuild catalog, show notice
   customForm.initCatalog();
-  customForm.renderPhysicsNotice(signal);
+  {
+    const rawCbValues = new URLSearchParams(
+      location.search.startsWith('?') ? location.search.slice(1) : location.search,
+    ).getAll(URL_CB_KEY);
+    const savedIds = new Set(customForm.getRecords().map(r => r.id));
+    const builtInNamesLc = new Set(getBuiltInBullets().map(b => _normalizeName(b.name)));
+    const seenSharedIds = new Set();
+    const seenSharedNamesLc = new Set();
+    const decoded = [];
+    for (const cbVal of rawCbValues.slice(0, MAX_URL_CB)) {
+      const rec = decodeCbRaw(cbVal);
+      if (!rec) continue;
+      if (!isValidCustomBulletRecord(rec)) continue;
+      const normalizedNameLc = _normalizeName(rec.name);
+      if (builtInNamesLc.has(normalizedNameLc)) continue;
+      if (savedIds.has(rec.id)) continue;
+      if (seenSharedIds.has(rec.id)) continue;
+      if (seenSharedNamesLc.has(normalizedNameLc)) continue;
+      seenSharedIds.add(rec.id);
+      seenSharedNamesLc.add(normalizedNameLc);
+      decoded.push(rec);
+    }
+    sharedRecords = decoded;
+    bullets = _rebuildBullets();
+    _syncBulletIndex(bullets);
+  }
+  customForm.renderPhysicsNotice(_hadStoredStateAtLoad, signal);
 
   // Restore bullet selection: URL params take precedence over saved prefs (capped at MAX_SELECTED_BULLETS)
   {
@@ -837,6 +1013,33 @@ function init() {
   document.getElementById('unitToggle')?.addEventListener('click', () => {
     toggleUnitSystem();
   }, { signal });
+
+  // S25-11: Atmospheric presets dropdown
+  const presetSel = document.getElementById('atmoPreset');
+  if (presetSel) {
+    ATMOSPHERIC_PRESETS.forEach((p, i) => {
+      const opt = document.createElement('option');
+      opt.value = String(i);
+      opt.textContent = p.label;
+      presetSel.appendChild(opt);
+    });
+    presetSel.addEventListener('change', () => {
+      if (!presetSel.value) return;
+      const p = ATMOSPHERIC_PRESETS[+presetSel.value];
+      if (!p) return;
+      _setMetricVal('altitude',    'altitude', p.altM);
+      _setMetricVal('temperature', 'temp',     p.tempC);
+      _setMetricVal('pressureHpa', 'pressure', p.pressHpa);
+      syncAdvancedParamGroups();
+      _persistInputs();
+      if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
+    }, { signal });
+    ['altitude', 'temperature', 'pressureHpa', 'humidityPercent'].forEach(id => {
+      document.getElementById(id)?.addEventListener('input', () => {
+        presetSel.value = '';
+      }, { signal });
+    });
+  }
 
   // Bullet search, quick-filter chips, clear selection & recent combos
   bulletSelector.wireEvents(signal);
@@ -970,12 +1173,56 @@ export function closeCustomBulletForm() { return customForm.close(); }
 /** Handle delete requests on a custom bullet. */
 export function requestCustomBulletDelete(id) { return customForm.requestDelete(id); }
 
+/** Save a shared (`source: 'shared'`) URL bullet into custom bullets storage (S25-10). */
+export function saveSharedBullet(id) {
+  const rec = sharedRecords.find(r => r.id === id);
+  if (!rec) return;
+  const customRecords = customForm.getRecords();
+
+  if (customRecords.some(r => r.id === id)) {
+    sharedRecords = sharedRecords.filter(r => r.id !== id);
+    bullets       = _rebuildBullets();
+    _syncBulletIndex(bullets);
+    renderBulletList();
+    return;
+  }
+
+  if (loadCustomBullets().records.length >= MAX_CUSTOM_BULLETS) {
+    showToast('Custom bullet limit reached (50). Delete one to save this bullet.');
+    return;
+  }
+
+  const recNameLc = rec.name.toLowerCase();
+  if (customRecords.some(r => r.name.toLowerCase() === recNameLc)) {
+    showToast('You already have a custom bullet named “' + rec.name + '”. Rename or delete it, then save again.');
+    return;
+  }
+
+  const next   = [...customRecords, rec];
+  const result = saveCustomBullets(next);
+  if (!result.ok) {
+    showToast("Couldn't save: browser storage is full or unavailable.");
+    return;
+  }
+
+  customForm.setRecords(next);
+  sharedRecords = sharedRecords.filter(r => r.id !== id);
+  bullets       = _rebuildBullets();
+  _syncBulletIndex(bullets);
+  renderBulletList();
+  showToast('Saved “' + rec.name + '” to your custom bullets');
+
+  const card = document.getElementById('card-' + id);
+  if (card) card.focus();
+}
+
 // ── State helpers (for test access) ──────────────────────────────────────────
 function _getState() {
   return {
     bullets, _bulletById, selectedIds, lastResults, lastReq, unitSystem,
     ..._getChartState(),
     ...customForm.getStateFields(),
+    sharedRecords,
   };
 }
 function _resetState() {
@@ -992,14 +1239,16 @@ function _resetState() {
   activeTab = 'charts';
   _busyToken = 0;
   bullets = []; _syncBulletIndex(bullets); selectedIds = new Set(); lastResults = [];
-  _dopeDirty = false; _pendingDopeReq = null;
-  sweepMode = false; sweepResults = null; lastReq = null;
+  _dopeDirty = false; _pendingDopeReq = null; _toolCardsCleared = false;
+  sweepMode = false; sweepResults = null; lastReq = null; _resultsImported = false;
+  sharedRecords = [];
   unitSystem = UNIT_SYSTEMS.METRIC;
   setUnitSystemState(UNIT_SYSTEMS.METRIC);
   _lazyModPromises.io = null;
   _lazyModPromises.tools = null;
   _lazyModPromises.dragCsv = null;
   _lazyModPromises.sweep = null;
+  _lazyModPromises.dragPreview = null;
   _toolsInitialized = false;
   _lastSavedPrefs = new Map();
   if (_simAbortController) { _simAbortController.abort(); _simAbortController = null; }
@@ -1010,6 +1259,7 @@ function _setSelectedIds(s)         { selectedIds = s; }
 function _setLastResults(r)         { lastResults = r; }
 function _setCustomRecords(r)       { customForm.setRecords(r); }
 function _setCustomStorageStatus(s) { customForm.setStorageStatus(s); }
+function _setSharedRecords(r)       { sharedRecords = r; }
 
 // Auto-initialize in browser (modules are deferred, so DOM is ready).
 // Guard prevents spurious calls when imported by tests before buildDOM().
@@ -1032,7 +1282,7 @@ export {
   _getState, _resetState, _setBullets, _setSelectedIds, _setLastResults,
   _loadIo, _loadTools, _loadDragCsv,
   debounce,
-  _setCustomRecords, _setCustomStorageStatus,
+  _setCustomRecords, _setCustomStorageStatus, _setSharedRecords,
   _renderRecentPanel,
   initThemeToggle,
   setUnitSystem, toggleUnitSystem,

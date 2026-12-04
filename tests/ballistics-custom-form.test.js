@@ -591,6 +591,8 @@ describe('S26-8 & S26-9: custom bullet cloning/metric mode & prefill wiring', ()
     // Re-apply template while already in metric mode (clones directly into g/mm/m/s)
     sel.value = firstId;
     sel.dispatchEvent(new Event('change'));
+    expect(document.getElementById('cbBcG5').value).toBe('0.157');
+    document.getElementById('cbBcG5').value = '';
     document.getElementById('cbName').value = 'Wave3 Metric Custom';
     document.getElementById('cbShortName').value = 'W3M';
     document.getElementById('customBulletForm').dispatchEvent(new Event('submit', { cancelable: true }));
@@ -635,15 +637,28 @@ describe('S26-8 & S26-9: custom bullet cloning/metric mode & prefill wiring', ()
     document.getElementById('cbUnitModeToggle').dispatchEvent(new MouseEvent('click', { bubbles: true }));
     expect(document.getElementById('cbWeightUnit').textContent).toBe('gr');
 
+    // Out-of-range atmoPreset option is ignored cleanly
+    const presetSel = document.getElementById('atmoPreset');
+    const badOpt = document.createElement('option');
+    badOpt.value = '999';
+    presetSel.appendChild(badOpt);
+    const prevTemp = document.getElementById('temperature').value;
+    presetSel.value = '999';
+    presetSel.dispatchEvent(new Event('change'));
+    expect(document.getElementById('temperature').value).toBe(prevTemp);
+
     // Missing optional DOM controls do not throw
     ['atmoActiveBadge', 'atmoAdvancedGroup', 'coriolisActiveBadge', 'coriolisAdvancedGroup',
      'cbWeightUnit', 'cbDiamUnit', 'cbMvUnit', 'cbBulletWeightGrains',
-     'cbTemplateWrap', 'cbTemplateSelect'].forEach(id => document.getElementById(id)?.remove());
+     'cbTemplateWrap', 'cbTemplateSelect', 'atmoPreset', 'importNotice', 'cbDragPreview']
+      .forEach(id => document.getElementById(id)?.remove());
     expect(() => {
+      mod.init();
       mod.resetParameters();
       mod.openCustomBulletAdd();
       mod.openCustomBulletEdit(saved.id);
     }).not.toThrow();
+    await mod.runSimulation();
   });
 
   test('initBcSolver receives _getBcPrefillContext and selection changes refresh truing state', async () => {

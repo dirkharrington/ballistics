@@ -86,6 +86,14 @@ describe('isValidProfile', () => {
     expect(isValidProfile(validProfile({ name: 'a'.repeat(65) }))).toBe(false);
     expect(isValidProfile(validProfile({ name: 'bad\u0007name' }))).toBe(false);
     expect(isValidProfile(validProfile({ name: 'bidi\u202Ename' }))).toBe(false);
+    // S25-9 Fix2: Unicode line/para separators and zero-width chars must be rejected
+    expect(isValidProfile(validProfile({ name: 'line\u2028sep' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'para\u2029sep' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'zero\u200Bwidth' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'lrm\u200Emark' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'rlm\u200Fmark' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'bom\uFEFFchar' }))).toBe(false);
+    expect(isValidProfile(validProfile({ name: 'soft\u00ADhyphen' }))).toBe(false);
     expect(isValidProfile(validProfile({ savedAt: 123 }))).toBe(false);
     expect(isValidProfile(validProfile({ savedAt: 'not-a-date' }))).toBe(false);
     expect(isValidProfile(validProfile({ savedAt: '2026-01-01T00:00:00.000Z'.padEnd(41, '0') }))).toBe(false);
@@ -199,5 +207,90 @@ describe('saveProfile and deleteProfile', () => {
     jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
     expect(saveProfile('Another', validParams())).toMatchObject({ ok: false, error: 'storage' });
     expect(deleteProfile('Keep')).toMatchObject({ ok: false, error: 'storage' });
+  });
+});
+
+describe('profile backup — export logic', () => {
+  test('export produces a valid JSON array string containing all profiles', () => {
+    saveProfile('Alpha', validParams({ zero: 100 }));
+    saveProfile('Bravo', validParams({ zero: 200 }));
+
+    const profiles = loadProfiles();
+    const exported = JSON.stringify(profiles);
+    const parsed   = JSON.parse(exported);
+
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(parsed).toHaveLength(2);
+    expect(parsed.map(p => p.name).sort()).toEqual(['Alpha', 'Bravo'].sort());
+    expect(parsed.every(p => isValidProfile(p))).toBe(true);
+  });
+
+  test('export of empty store is an empty array', () => {
+    const profiles = loadProfiles();
+    expect(profiles).toEqual([]);
+    expect(JSON.parse(JSON.stringify(profiles))).toEqual([]);
+  });
+});
+
+describe('profile backup — import logic', () => {
+  test('import skips items that fail isValidProfile and counts correctly', () => {
+    const items = [
+      validProfile({ name: 'Valid One' }),
+      { name: 'Bad', params: null },           // fails isValidProfile
+      validProfile({ name: 'Valid Two' }),
+      { not: 'a profile' },                    // fails isValidProfile
+    ];
+
+    const M          = items.length;
+    const candidates = items.filter(item => isValidProfile(item));
+    let successes = 0;
+    let skipped   = 0;
+    for (const candidate of candidates) {
+      const res = saveProfile(candidate.name, candidate.params);
+      if (res.ok) successes++; else skipped++;
+    }
+    const invalid      = M - candidates.length;
+    const totalSkipped = skipped + invalid;
+
+    expect(candidates).toHaveLength(2);
+    expect(successes).toBe(2);
+    expect(skipped).toBe(0);
+    expect(invalid).toBe(2);
+    expect(totalSkipped).toBe(2);
+
+    const loaded = loadProfiles();
+    expect(loaded.map(p => p.name).sort()).toEqual(['Valid One', 'Valid Two'].sort());
+  });
+
+  test('import stops at MAX_PROFILES and reports skipped count', () => {
+    // Pre-fill to MAX_PROFILES - 1
+    for (let i = 1; i < MAX_PROFILES; i++) {
+      saveProfile(`Existing ${i}`, validParams());
+    }
+    expect(loadProfiles()).toHaveLength(MAX_PROFILES - 1);
+
+    // Try to import 3 new profiles — only 1 slot remains
+    const items = [
+      validProfile({ name: 'Import A' }),
+      validProfile({ name: 'Import B' }),
+      validProfile({ name: 'Import C' }),
+    ];
+    const M          = items.length;
+    const candidates = items.filter(item => isValidProfile(item));
+    let successes = 0;
+    let skipped   = 0;
+    for (const candidate of candidates) {
+      const res = saveProfile(candidate.name, candidate.params);
+      if (res.ok) successes++; else skipped++;
+    }
+    const invalid      = M - candidates.length;
+    const totalSkipped = skipped + invalid;
+
+    expect(successes).toBe(1);
+    expect(skipped).toBe(2);
+    expect(invalid).toBe(0);
+    expect(totalSkipped).toBe(2);
+
+    expect(loadProfiles()).toHaveLength(MAX_PROFILES);
   });
 });

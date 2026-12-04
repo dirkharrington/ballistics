@@ -3,7 +3,7 @@ import { TrajectoryInputError } from './errors.ts';
 import { unpackPoints } from './packed-points.ts';
 import type {
   Bullet, TrajectoryParams, TrajectoryResult, SolveBCParams, TruingMVParams, TruingBCParams,
-  WorkerSimulateRequest, WorkerSolveBCRequest,
+  WorkerSimulateRequest, WorkerSolveBCRequest, WorkerEnergyProfileRequest,
   WorkerSolveTruedMVRequest, WorkerSolveTruedBCRequest,
   WorkerRequest, WorkerResponse,
 } from './types.ts';
@@ -116,6 +116,8 @@ function _spawnWorker(): WorkerSlot {
         task.resolve(evt.data.bc);
       } else if ('mvMps' in evt.data) {
         task.resolve(evt.data.mvMps);
+      } else if ('samples' in evt.data) {
+        task.resolve(evt.data.samples);
       } else {
         const {
           maxOrdinateCm,
@@ -241,6 +243,22 @@ export function simulateAsync(
       _cacheSet(key, result);
       return result;
     });
+}
+
+/**
+ * Simulate in the worker and return only packed `[rangeMeters, energyJoules]` pairs (S25-8).
+ * Deliberately bypasses the result cache: fine trajectories are large, and the
+ * caller owns how long it keeps them.
+ */
+export function energyProfileAsync(
+  bullet: Bullet,
+  params: TrajectoryParams,
+  options?: SimulateAsyncOptions,
+): Promise<Float64Array> {
+  return _enqueue<Float64Array>(
+    id => ({ type: 'energyProfile', id, bullet, params } satisfies WorkerEnergyProfileRequest),
+    options?.signal,
+  );
 }
 
 /**

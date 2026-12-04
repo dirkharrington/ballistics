@@ -1,11 +1,17 @@
 import {
-  normalizeUnitSystem, toDisplay, fromDisplay, unitLabel,
+  normalizeUnitSystem, toDisplay, fromDisplay, unitLabel, readMetricInputValue,
   M_PER_YARD, CM_PER_INCH, M_PER_FOOT, FPS_PER_MPS,
   KPH_PER_MPH, J_PER_FTLB, G_PER_GRAIN, MM_PER_INCH,
 } from './units.js';
 import { escapeHtml, computeAdjustments, showToast } from './prefs.js';
 import { applyMvSensitivity } from './mv-sens.js';
 import { toClicks, formatElevClicks, formatWindClicks, readClickValue, syncClickCustomVisibility } from './clicks.js';
+import { frhpCrossoverRangeM, buildFrhpRows, validateFrhpInputs } from './frhp.js';
+import {
+  GAME_PRESETS, ENGINE_ROUNDING, isValidThreshold, fineRequest, findEffectiveRange,
+  floorDisplayRange, floorDisplayEnergy,
+} from './effective-range.js';
+import { isElevationTrusted, isWindTrusted, formatUnverified, formatUnverifiedClicks } from './provenance.js';
 
 // ── MOA / MRAD ────────────────────────────────────────────────────────────────
 
@@ -89,6 +95,10 @@ const DEFAULT_DOPE_DISTANCES = [100, 200, 300, 400, 500, 600, 700, 800, 1000];
 let _dopeDistances    = [...DEFAULT_DOPE_DISTANCES];
 let _lastDopeResults  = null;
 let _toolsUnitSystem  = 'metric';
+// S25-6: slowest wind, in displayed units, that gets a hold column. The tolerance absorbs
+// unit-conversion error, so that 3 mph stored as km/h still counts as 3 mph.
+const HOLD_MIN_SPEED       = Object.freeze({ metric: 5, imperial: 3 });
+const HOLD_SPEED_TOLERANCE = 0.001;
 
 function setToolsUnitSystem(unitSystem = 'metric') {
   const prevSys = _toolsUnitSystem;
@@ -99,6 +109,7 @@ function setToolsUnitSystem(unitSystem = 'metric') {
     _renderDopeDistanceInputs();
     if (_lastDopeResults) _buildDopeTable(_lastDopeResults, nextSys);
   }
+  _paintEffectiveRange();
 }
 
 function _saveDopeDistances() {
@@ -111,7 +122,15 @@ function _saveDopeDistances() {
 
 function _buildDopeTable(results, unitSystem) {
   const table = document.getElementById('dopeTable');
-  if (!table || !results || results.length === 0) return;
+  if (!table) return;
+  const note = document.getElementById('dopeClickNote');
+  const stack = document.getElementById('dopePrintStack');
+  if (!results || results.length === 0) {
+    table.replaceChildren();
+    stack?.replaceChildren();
+    if (note) note.textContent = '';
+    return;
+  }
 
   const sys   = normalizeUnitSystem(unitSystem);
   const rUnit = unitLabel('range', sys);
@@ -121,65 +140,92 @@ function _buildDopeTable(results, unitSystem) {
   const hasWind = results.some(r => r.points.some(p => p.windDriftCm != null && p.windDriftCm !== 0));
   const hasCoriolis = results.some(r => r.points.some(p => p.coriolisDeflectionCm !== undefined && p.coriolisDeflectionCm !== 0));
   const hasEotvos = results.some(r => r.points.some(p => p.coriolisVerticalCm !== undefined));
+  // S25-6: the simulated wind speed (not the live input) in displayed units. JSON imports carry
+  // no request. Not toDisplay(): it rounds mph to an integer, which would skew the hold.
+  const holdSpeed = r => {
+    const kph = r.request?.windSpeedKph;
+    return sys === 'imperial' ? CONVERSIONS.kph.mph(kph) : kph;
+  };
+  // Omitted in light wind, where dividing by a small speed magnifies drift rounding.
+  const hasHold = results.every(r => holdSpeed(r) >= HOLD_MIN_SPEED[sys] - HOLD_SPEED_TOLERANCE);
+  const holdTh = hasHold ? `<th>Hold MOA/10 ${sys === 'imperial' ? 'MPH' : 'KPH'}</th>` : '';
   const click = readClickValue();
-  const colSpan = 3 + (hasWind ? 3 : 0) + (hasCoriolis ? 1 : 0) + (hasEotvos ? 1 : 0);
+  const windSpan = hasWind ? (hasHold ? 4 : 3) : 0;
+  const colSpan = 3 + windSpan + (hasCoriolis ? 1 : 0) + (hasEotvos ? 1 : 0);
 
-  const thCols = results.map(r => `<th colspan="${colSpan}">${escapeHtml(r.bullet.name)}</th>`).join('');
-  const thSub  = results.map(() =>
-    `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? '<th>Wind MOA</th><th>Wind MRAD</th><th>Wind Clicks</th>' : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`
-  ).join('');
+  const subHeaders = `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? `<th>Wind MOA</th><th>Wind MRAD</th>${holdTh}<th>Wind Clicks</th>` : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`;
 
-  const bodyRows = dists.map(dist => {
-    const distMeters = fromDisplay('range', dist, sys);
-    const tds = results.map(r => {
-      const drop = interpolateAt(r.points, distMeters, 'dropCm');
-      if (drop == null) return '<td>–</td>'.repeat(colSpan);
+  /** The cells of every bullet at one distance. */
+  const resultCells = distMeters => results.map(r => {
+    const drop = interpolateAt(r.points, distMeters, 'dropCm');
+    if (drop == null) return '<td>–</td>'.repeat(colSpan);
+    let elevCells = '<td>–</td>'.repeat(3);
+    if (isElevationTrusted(r)) {
       const { moa, mrad } = computeAdjustments(drop, distMeters);
       const elevSign   = drop < 0 ? 1 : (drop > 0 ? -1 : 0);
       const rawElevMoa = elevSign * Math.atan2(Math.abs(drop) / 100, distMeters) * (180 / Math.PI) * 60;
-      let windCells = '';
-      if (hasWind) {
-        const wind = interpolateAt(r.points, distMeters, 'windDriftCm');
-        if (wind == null) {
-          windCells = '<td>–</td><td>–</td><td>–</td>';
-        } else {
-          const wRad    = Math.atan2(wind / 100, distMeters);
-          const rawWMoa = wRad * (180 / Math.PI) * 60;
-          const wMoa    = Math.round(rawWMoa * 10) / 10 + 0;
-          const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
-          // Wind clicks are the dial correction: drift right (+) is corrected by dialling left.
-          windCells = `<td>${wMoa > 0 ? '+' : ''}${wMoa}</td><td>${wMrad > 0 ? '+' : ''}${wMrad}</td><td>${formatWindClicks(-toClicks(rawWMoa, click.moa))}</td>`;
+      elevCells = `<td>${moa > 0 ? '+' : ''}${moa}</td><td>${mrad > 0 ? '+' : ''}${mrad}</td><td>${formatElevClicks(toClicks(rawElevMoa, click.moa))}</td>`;
+    }
+    let windCells = '';
+    if (hasWind) {
+      const wind = interpolateAt(r.points, distMeters, 'windDriftCm');
+      if (wind == null) {
+        windCells = '<td>–</td>'.repeat(windSpan);
+      } else {
+        const wRad    = Math.atan2(wind / 100, distMeters);
+        const rawWMoa = wRad * (180 / Math.PI) * 60;
+        const wMoa    = Math.round(rawWMoa * 10) / 10 + 0;
+        const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
+        // Without a known wind direction, angles are shown as ± size and corrections as L/R?.
+        const known   = isWindTrusted(r);
+        const angle   = v => (known ? `${v > 0 ? '+' : ''}${v}` : formatUnverified(v));
+        const correct = (v, decimals) => (known ? formatWindClicks(-v, decimals) : formatUnverifiedClicks(v, decimals));
+        let holdCell = '';
+        if (hasHold) {
+          const hold = Math.round(rawWMoa / (holdSpeed(r) / 10) * 10) / 10;
+          holdCell = `<td>${correct(hold, 1)}</td>`;
         }
+        // Hold and wind clicks are corrections: drift right (+) is corrected to the left.
+        windCells = `<td>${angle(wMoa)}</td><td>${angle(wMrad)}</td>${holdCell}<td>${correct(toClicks(rawWMoa, click.moa), 0)}</td>`;
       }
-      let corCell = '';
-      if (hasCoriolis) {
-        const cor = interpolateAt(r.points, distMeters, 'coriolisDeflectionCm');
-        const corDisp = cor != null ? toDisplay('drift', cor, sys) : null;
-        corCell = corDisp != null
-          ? `<td>${corDisp >= 0 ? '+' : ''}${corDisp.toFixed(1)}</td>`
-          : '<td>–</td>';
-      }
-      let eotCell = '';
-      if (hasEotvos) {
-        const eot = interpolateAt(r.points, distMeters, 'coriolisVerticalCm');
-        const eotDisp = eot != null ? toDisplay('drop', eot, sys) : null;
-        eotCell = eotDisp != null
-          ? `<td>${eotDisp >= 0 ? '+' : ''}${eotDisp.toFixed(1)}</td>`
-          : '<td>–</td>';
-      }
-      return `<td>${moa > 0 ? '+' : ''}${moa}</td><td>${mrad > 0 ? '+' : ''}${mrad}</td><td>${formatElevClicks(toClicks(rawElevMoa, click.moa))}</td>${windCells}${corCell}${eotCell}`;
-    }).join('');
-    return `<tr><td><strong>${dist}</strong></td>${tds}</tr>`;
-  }).join('');
+    }
+    let corCell = '';
+    if (hasCoriolis) {
+      const cor = interpolateAt(r.points, distMeters, 'coriolisDeflectionCm');
+      const corDisp = cor != null ? toDisplay('drift', cor, sys) : null;
+      corCell = corDisp != null
+        ? `<td>${corDisp >= 0 ? '+' : ''}${corDisp.toFixed(1)}</td>`
+        : '<td>–</td>';
+    }
+    let eotCell = '';
+    if (hasEotvos) {
+      const eot = interpolateAt(r.points, distMeters, 'coriolisVerticalCm');
+      const eotDisp = eot != null ? toDisplay('drop', eot, sys) : null;
+      eotCell = eotDisp != null
+        ? `<td>${eotDisp >= 0 ? '+' : ''}${eotDisp.toFixed(1)}</td>`
+        : '<td>–</td>';
+    }
+    return `${elevCells}${windCells}${corCell}${eotCell}`;
+  });
+  // One entry per distance, each holding the cells of every bullet.
+  const rows = dists.map(dist => ({ dist, cells: resultCells(fromDisplay('range', dist, sys)) }));
 
-  table.innerHTML = `
+  /** Table contents for the bullets at `indexes`. */
+  const tableHtml = indexes => `
     <thead>
-      <tr><th>Range (${rUnit})</th>${thCols}</tr>
-      <tr><th></th>${thSub}</tr>
+      <tr><th>Range (${rUnit})</th>${indexes.map(i => `<th colspan="${colSpan}">${escapeHtml(results[i].bullet.name)}</th>`).join('')}</tr>
+      <tr><th></th>${indexes.map(() => subHeaders).join('')}</tr>
     </thead>
-    <tbody>${bodyRows}</tbody>
+    <tbody>${rows.map(({ dist, cells }) => `<tr><td><strong>${dist}</strong></td>${indexes.map(i => cells[i]).join('')}</tr>`).join('')}</tbody>
   `;
-  const note = document.getElementById('dopeClickNote');
+
+  table.innerHTML = tableHtml(results.map((_, i) => i));
+  // Side-by-side bullets are too wide for a printed page, so print gets one table each.
+  if (stack) {
+    stack.innerHTML = results.length > 1
+      ? results.map((_, i) => `<table>${tableHtml([i])}</table>`).join('')
+      : '';
+  }
   if (note) note.textContent = `${click.label} clicks`;
 }
 
@@ -272,7 +318,7 @@ function initDopeCard() {
 
   const onClickValueChange = () => {
     syncClickCustomVisibility();
-    _buildDopeTable(_lastDopeResults, _toolsUnitSystem); // no-ops until results exist
+    _buildDopeTable(_lastDopeResults, _toolsUnitSystem); // stays empty until results exist
   };
   document.getElementById('clickValue')?.addEventListener('change', onClickValueChange);
   document.getElementById('clickValueCustom')?.addEventListener('input', onClickValueChange);
@@ -285,7 +331,7 @@ function initDopeCard() {
 /**
  * Render (or re-render) the DOPE come-ups table from the latest simulation results.
  * Called by renderResults in ballistics.js after each simulation.
- * @param {object[]} results  - trajectory results array
+ * @param {object[]|null} results  - trajectory results array; none empties the card
  * @param {object}   _baseReq - base request (unused; reserved for future use)
  * @param {'metric'|'imperial'} [unitSystem='metric']
  */
@@ -297,6 +343,8 @@ function renderDopeCard(results, _baseReq, unitSystem = 'metric') {
 
 // ── BC Back-Calculator (SH-2 + PERF-17) ───────────────────────────────────────
 let _bcSolveFn = null;
+/** Zero range the back-calculator's solver assumes (engine `solveBC`). */
+const BC_CALC_ZERO_M = 100;
 
 /**
  * Initialise the BC back-calculator card DOM and wire the CALCULATE button.
@@ -335,6 +383,11 @@ function initBcSolver(solveBCFn = null, getPrefillContext = null) {
 
     if (!(weightG > 0) || !(mvMps > 0) || dropCm === 0 || !(rangeM > 0)) {
       result.textContent = 'Fill all fields.';
+      return;
+    }
+    // Inside the solver's zero the drop does not determine the BC.
+    if (rangeM <= BC_CALC_ZERO_M) {
+      result.textContent = `Range must be beyond the ${BC_CALC_ZERO_M} m zero.`;
       return;
     }
 
@@ -540,7 +593,14 @@ function renderMpbrTool(results, unitSystem = 'metric') {
   const rawVital = vitalInput ? parseFloat(vitalInput.value) : NaN;
   const vitalCm = Number.isFinite(rawVital) && rawVital > 0 ? fromDisplay('vitalZone', rawVital, sys) : 20;
 
+  const entry = (r, value, extra = '') =>
+    `<div class="mpbr-entry" style="width:100%;font-family:'Share Tech Mono',monospace;font-size:11px;">` +
+    `<div class="tool-label">${escapeHtml(r.bullet.name)}</div>` +
+    `<div class="tool-value">${value}</div>` +
+    `${extra}</div>`;
+
   container.innerHTML = results.map(r => {
+    if (!isElevationTrusted(r)) return entry(r, 'MPBR: – · elevation unverified');
     const mpbr = calcMpbr(r.points, vitalCm);
     if (!mpbr) return '';
     const mpbrDisp         = toDisplay('range', mpbr.mpbrMeters, sys);
@@ -551,10 +611,7 @@ function renderMpbrTool(results, unitSystem = 'metric') {
     const warn = mpbr.exceedsVitalZone
       ? `<span class="mpbr-warning" style="display:inline-block;margin-top:4px;padding:1px 6px;border:1px solid var(--accent2,#ff6b00);color:var(--accent2,#ff6b00);font-size:10px;border-radius:2px;">Exceeds ±${radiusDisp} ${vUnit} vital zone</span>`
       : '';
-    return `<div class="mpbr-entry" style="width:100%;font-family:'Share Tech Mono',monospace;font-size:11px;">` +
-      `<div class="tool-label">${escapeHtml(r.bullet.name)}</div>` +
-      `<div class="tool-value">MPBR: ${mpbrDisp} ${rUnit}${trunc} · Max Rise: ${maxRiseDisp} ${dUnit} @ ${maxRiseRangeDisp} ${rUnit}</div>` +
-      `${warn}</div>`;
+    return entry(r, `MPBR: ${mpbrDisp} ${rUnit}${trunc} · Max Rise: ${maxRiseDisp} ${dUnit} @ ${maxRiseRangeDisp} ${rUnit}`, warn);
   }).join('');
 }
 
@@ -596,6 +653,19 @@ function validateTruingInput(rangeRaw, dropRaw, dropUnit, unitSystem = 'metric')
     ? Math.tan((drop / 60) * Math.PI / 180) * rangeM * 100
     : fromDisplay('drop', drop, sys);
   return { ok: true, rangeM, dropCm };
+}
+
+/**
+ * Error for an observation at or inside the zero range, where drop barely responds to
+ * MV or BC (or responds the wrong way); empty when the range can be used.
+ * @param {number} rangeM  observed range, metres
+ * @param {object} req     the last simulation request
+ * @param {'metric'|'imperial'} sys
+ * @returns {string}
+ */
+function _truingRangeError(rangeM, req, sys) {
+  if (!(rangeM <= req.zeroRangeMeters)) return '';
+  return `Observed range must be beyond your zero range (${_fmtRange(req.zeroRangeMeters, sys)} ${unitLabel('range', sys)}).`;
 }
 
 /** Name for a trued copy, truncated so it always fits the custom-bullet name limit. */
@@ -690,6 +760,8 @@ function initBcTruing({ getContext, solveTruedBC, saveTrued }) {
     if (!parsed.ok) { setError(parsed.error); return; }
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
+    const rangeError = _truingRangeError(parsed.rangeM, ctx.req, _toolsUnitSystem);
+    if (rangeError) { setError(rangeError); return; }
 
     const solveBtn = $('solveBcBtn');
     solveBtn.disabled = true;
@@ -763,6 +835,9 @@ function initMvTruing({ getContext, solveTruedMV, saveTrued }) {
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
 
+    const rangeError = _truingRangeError(parsed.rangeM, ctx.req, sys);
+    if (rangeError) { setError(rangeError); return; }
+
     const calcBtn = $('truingCalc');
     calcBtn.disabled = true;
     calcBtn.setAttribute('aria-busy', 'true');
@@ -804,8 +879,466 @@ function initMvTruing({ getContext, solveTruedMV, saveTrued }) {
   });
 }
 
+// ── FRHP Tool (S25-14) ────────────────────────────────────────────────────────
+let _lastFrhpResults = null;
+let _lastFrhpReq     = null;
+
+/**
+ * Format a range value as a rounded integer in display units.
+ * @param {number} rangeM metres
+ * @param {'metric'|'imperial'} sys
+ * @returns {number} rounded display value
+ */
+function _fmtRange(rangeM, sys) {
+  return Math.round(toDisplay('range', rangeM, sys));
+}
+
+/**
+ * Initialise the FRHP card DOM and wire input listeners.
+ * Re-renders whenever either input fires 'input' or 'change'.
+ */
+function initFrhpTool() {
+  const targetEl = document.getElementById('frhpTargetCm');
+  if (!targetEl) return;
+  const dispEl = document.getElementById('frhpDispersionMoa');
+  const detailsEl = document.getElementById('frhpTableDetails');
+
+  // Set initial <details> open state: open on ≥ 901 px.
+  if (detailsEl) {
+    detailsEl.open = typeof window.matchMedia === 'function'
+      ? window.matchMedia('(min-width: 901px)').matches
+      : false;
+  }
+
+  const onUpdate = () => {
+    if (_lastFrhpResults) renderFrhpTool(_lastFrhpResults, _lastFrhpReq, _toolsUnitSystem);
+  };
+  targetEl.addEventListener('input', onUpdate);
+  targetEl.addEventListener('change', onUpdate);
+  if (dispEl) {
+    dispEl.addEventListener('input', onUpdate);
+    dispEl.addEventListener('change', onUpdate);
+  }
+}
+
+/**
+ * Render the FRHP card using the current simulation results.
+ * @param {object[]|null} results    simulation results array
+ * @param {object}        req        last simulation request
+ * @param {'metric'|'imperial'} [unitSystem='metric']
+ */
+function renderFrhpTool(results, req, unitSystem = 'metric') {
+  const sys = normalizeUnitSystem(unitSystem);
+  _toolsUnitSystem    = sys;
+  _lastFrhpResults    = results;
+  _lastFrhpReq        = req;
+
+  const summaryEl      = document.getElementById('frhpSummary');
+  if (!summaryEl) return;
+
+  const tableEl        = document.getElementById('frhpTable');
+  const compareDivEl   = document.getElementById('frhpCompare');
+  const compareTableEl = document.getElementById('frhpCompareTable');
+  const bulletSpanEl   = document.getElementById('frhpTableBullet');
+  const errorEl        = document.getElementById('frhpError');
+  const targetEl       = document.getElementById('frhpTargetCm');
+  const dispEl         = document.getElementById('frhpDispersionMoa');
+
+  // Helper: clear everything and show the empty state
+  function showEmpty(msg) {
+    while (summaryEl.firstChild) summaryEl.removeChild(summaryEl.firstChild);
+    summaryEl.textContent = msg;
+    if (tableEl) tableEl.textContent = '';
+    if (compareDivEl) compareDivEl.hidden = true;
+    if (compareTableEl) compareTableEl.textContent = '';
+    if (bulletSpanEl) bulletSpanEl.textContent = '';
+  }
+
+  if (!results || !results.length || !results[0].points || !results[0].points.length) {
+    showEmpty('Run a simulation to see hit probability.');
+    return;
+  }
+
+  // Both inputs must be present for the card to function.
+  if (!targetEl || !dispEl) {
+    showEmpty('');
+    return;
+  }
+
+  // ── Validate inputs ──────────────────────────────────────────────────────────
+  const validation = validateFrhpInputs(targetEl.value, dispEl.value, sys);
+
+  if (!validation.ok) {
+    if (errorEl) errorEl.textContent = validation.error;
+    if (validation.field === 'target') {
+      targetEl.setAttribute('aria-invalid', 'true');
+      dispEl.removeAttribute('aria-invalid');
+    } else {
+      dispEl.setAttribute('aria-invalid', 'true');
+      targetEl.removeAttribute('aria-invalid');
+    }
+    showEmpty('');
+    return;
+  }
+
+  if (errorEl) errorEl.textContent = '';
+  targetEl.removeAttribute('aria-invalid');
+  dispEl.removeAttribute('aria-invalid');
+
+  // ── Read canonical values ────────────────────────────────────────────────────
+  const cm  = readMetricInputValue(targetEl, 'vitalZone', sys);
+  const moa = +dispEl.value;
+
+  const rUnit = unitLabel('range', sys);
+  const lastRangeM = r => r.points[r.points.length - 1].rangeMeters;
+
+  // ── Summary: 95% and 50% crossover ranges ────────────────────────────────────
+  while (summaryEl.firstChild) summaryEl.removeChild(summaryEl.firstChild);
+
+  for (const [level, id] of [[95, 'frhpR95'], [50, 'frhpR50']]) {
+    const R = frhpCrossoverRangeM(level, cm, moa);
+    const last = lastRangeM(results[0]);
+    const valText = R > last
+      ? `> ${_fmtRange(last, sys)} ${rUnit}`
+      : `${_fmtRange(R, sys)} ${rUnit}`;
+
+    const labelSpan = document.createElement('span');
+    labelSpan.className = 'tool-label';
+    labelSpan.textContent = `${level}% FRHP to`;
+
+    const valueSpan = document.createElement('span');
+    valueSpan.className = 'tool-value';
+    valueSpan.id = id;
+    valueSpan.textContent = valText;
+
+    summaryEl.appendChild(labelSpan);
+    summaryEl.appendChild(valueSpan);
+  }
+
+  // ── Multi-bullet comparison (§6) ────────────────────────────────────────────
+  if (compareDivEl && compareTableEl) {
+    if (results.length >= 2) {
+      compareDivEl.hidden = false;
+      compareTableEl.textContent = '';
+
+      const thead = document.createElement('thead');
+      const hRow  = document.createElement('tr');
+      const th1   = document.createElement('th');
+      const th2   = document.createElement('th');
+      th1.textContent = 'Bullet';
+      th2.textContent = `95% FRHP to (${rUnit})`;
+      hRow.appendChild(th1);
+      hRow.appendChild(th2);
+      thead.appendChild(hRow);
+      compareTableEl.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      results.forEach((r, i) => {
+        const R95  = frhpCrossoverRangeM(95, cm, moa);
+        const last = lastRangeM(r);
+        const cell2Text = R95 <= last
+          ? String(_fmtRange(R95, sys))
+          : `> ${_fmtRange(last, sys)}`;
+
+        const row = document.createElement('tr');
+        row.dataset.bulletIndex = String(i);
+
+        const td1 = document.createElement('td');
+        td1.textContent = r.bullet.name;
+
+        const td2 = document.createElement('td');
+        td2.textContent = cell2Text;
+
+        row.appendChild(td1);
+        row.appendChild(td2);
+        tbody.appendChild(row);
+      });
+      compareTableEl.appendChild(tbody);
+    } else {
+      compareDivEl.hidden = true;
+      compareTableEl.textContent = '';
+    }
+  }
+
+  // ── Per-range table (§5) ─────────────────────────────────────────────────────
+  if (tableEl) {
+    // Set bullet name in <details> caption
+    if (bulletSpanEl) bulletSpanEl.textContent = results[0].bullet.name;
+
+    const zeroRangeM = Number.isFinite(req?.zeroRangeMeters) && req.zeroRangeMeters > 0
+      ? req.zeroRangeMeters
+      : (Number.isFinite(results[0].request?.zeroRangeMeters) && results[0].request?.zeroRangeMeters > 0
+        ? results[0].request.zeroRangeMeters
+        : NaN);
+
+    const rows = buildFrhpRows(results[0].points, zeroRangeM, cm, moa);
+
+    tableEl.textContent = '';
+
+    // Header
+    const thead = document.createElement('thead');
+    const hRow  = document.createElement('tr');
+    for (const label of [`Range (${rUnit})`, 'FRHP', 'Limit']) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = label;
+      hRow.appendChild(th);
+    }
+    thead.appendChild(hRow);
+    tableEl.appendChild(thead);
+
+    // Find limit rows
+    let last95Idx = -1;
+    let last50Idx = -1;
+    rows.forEach((row, i) => {
+      if (row.p >= 0.95) last95Idx = i;
+      if (row.p >= 0.5)  last50Idx = i;
+    });
+
+    // Body
+    const tbody = document.createElement('tbody');
+    rows.forEach((row, i) => {
+      const tr = document.createElement('tr');
+
+      // Band class
+      if (row.p >= 0.95) {
+        tr.className = 'frhp-band-hi';
+      } else if (row.p < 0.5) {
+        tr.className = 'frhp-band-lo';
+      } else {
+        tr.className = 'frhp-band-mid';
+      }
+
+      // Range cell
+      const tdRange = document.createElement('td');
+      let rangeText = String(_fmtRange(row.rangeM, sys));
+      if (row.isZero) rangeText += ' (zero)';
+      tdRange.textContent = rangeText;
+
+      // FRHP cell
+      const tdFrhp = document.createElement('td');
+      tdFrhp.textContent = (row.p * 100).toFixed(1) + '%';
+
+      // Limit cell
+      const tdLimit = document.createElement('td');
+      const is95 = i === last95Idx;
+      const is50 = i === last50Idx;
+      if (is95 && is50) {
+        tdLimit.textContent = '95% · 50%';
+        tr.dataset.frhpLimit = '95 50';
+      } else if (is95) {
+        tdLimit.textContent = '95%';
+        tr.dataset.frhpLimit = '95';
+      } else if (is50) {
+        tdLimit.textContent = '50%';
+        tr.dataset.frhpLimit = '50';
+      }
+
+      tr.appendChild(tdRange);
+      tr.appendChild(tdFrhp);
+      tr.appendChild(tdLimit);
+      tbody.appendChild(tr);
+    });
+    tableEl.appendChild(tbody);
+  }
+}
+
+// ── Effective Range (S25-8) ───────────────────────────────────────────────────
+let _lastEffRangeResults = null;
+let _effSampleEnergy = null;
+/**
+ * Fine energy samples for the results on the card, one entry per result object, so
+ * thresholds and units never re-simulate. An entry is dropped when its result leaves.
+ */
+const _effFine = new Map();
+
+/** Cancel and release every entry whose result is no longer on the card. */
+function _releaseSupersededSamples(results) {
+  for (const [result, entry] of _effFine) {
+    if (results?.includes(result)) continue;
+    _effFine.delete(result);
+    entry.controller.abort();
+  }
+}
+
+/** The samples currently held (undefined while pending or failed). For tests. */
+function _retainedEffectiveRangeSamples() {
+  return [..._effFine.values()].map(entry => entry.samples);
+}
+
+/**
+ * The fine energy samples for `result`, starting the calculation on first use.
+ * The card repaints from current state when a reply for a still-wanted entry arrives.
+ * @returns {{ state: 'pending'|'done'|'failed', samples?: Float64Array }}
+ */
+function _fineSamples(result) {
+  let entry = _effFine.get(result);
+  if (entry) return entry;
+  const controller = new AbortController();
+  entry = { state: 'pending', controller };
+  _effFine.set(result, entry);
+  new Promise(resolve => resolve(
+    _effSampleEnergy(result.bullet, fineRequest(result.request), { signal: controller.signal }),
+  )).then(
+    samples => { Object.assign(entry, { state: 'done', samples }); },
+    err => {
+      if (err?.name !== 'AbortError') {
+        entry.state = 'failed';
+        console.warn('Effective range calculation failed:', err);
+      } else if (_effFine.get(result) === entry) {
+        // Cancelled while still wanted (worker torn down on page hide): the next paint retries.
+        _effFine.delete(result);
+      }
+    },
+  ).then(() => { if (_effFine.get(result) === entry) _paintEffectiveRange(); });
+  return entry;
+}
+
+/**
+ * Display strings for one `findEffectiveRange` outcome.
+ * @param {boolean} isStored  true when only stored points were available, so the range is a lower bound
+ */
+function _effRangeText(outcome, sys, isStored) {
+  if (outcome.status === 'nodata') return { range: 'No data', energy: '—' };
+  const energy = `${floorDisplayEnergy(outcome.energyJ, sys)} ${unitLabel('energy', sys)}`;
+  if (outcome.status === 'muzzle') return { range: 'Below threshold at muzzle', energy };
+  const range = `${floorDisplayRange(outcome.rangeM, sys, outcome.status === 'beyond')} ${unitLabel('range', sys)}`;
+  let prefix = outcome.status === 'crossed' ? '' : '> ';
+  if (isStored) prefix = '≥ ';
+  return { range: `${prefix}${range}`, energy };
+}
+
+/** Range and energy text for one result. */
+function _effRangeRow(result, ftLb, sys) {
+  // Imported results carry no request, so they cannot be re-simulated.
+  if (!result.request || !_effSampleEnergy) {
+    return _effRangeText(findEffectiveRange(result.points, ftLb), sys, true);
+  }
+  const fine = _fineSamples(result);
+  if (fine.state === 'pending') return { range: 'Calculating…', energy: '—' };
+  if (fine.state === 'failed') return { range: 'Could not calculate', energy: '—' };
+  const outcome = findEffectiveRange(fine.samples, ftLb, {
+    maxRangeM: result.request.maxRangeMeters,
+    rounding:  ENGINE_ROUNDING,
+  });
+  return _effRangeText(outcome, sys, false);
+}
+
+function _textElement(tag, text, className = '') {
+  const el = document.createElement(tag);
+  el.className = className;
+  el.textContent = text;
+  return el;
+}
+
+/** One table row; every cell is set through textContent (bullet names are user-controlled). */
+function _tableRow(cellTag, texts) {
+  const tr = document.createElement('tr');
+  tr.append(...texts.map(text => _textElement(cellTag, text)));
+  return tr;
+}
+
+/** Draw the card from the cached results, the threshold input and the active unit system. */
+function _paintEffectiveRange() {
+  const output = document.getElementById('effRangeResults');
+  if (!output) return;
+  const sys     = _toolsUnitSystem;
+  const input   = document.getElementById('effRangeThreshold');
+  const ftLb    = Number(input.value);
+  const isValid = isValidThreshold(ftLb);
+
+  input.setAttribute('aria-invalid', String(!isValid));
+  document.getElementById('effRangeError').textContent =
+    isValid ? '' : 'Energy threshold must be between 100 and 5000 ft-lbf.';
+  document.getElementById('effRangeThresholdJ').textContent = isValid && sys === 'metric'
+    ? `Threshold: ${floorDisplayEnergy(ftLb * J_PER_FTLB, sys)} J`
+    : '';
+
+  output.replaceChildren();
+  if (!isValid) return;
+  if (!_lastEffRangeResults?.length) {
+    output.textContent = 'Run a simulation to see effective range.';
+    return;
+  }
+
+  const rows = _lastEffRangeResults.map(r => ({ name: r.bullet.name, ..._effRangeRow(r, ftLb, sys) }));
+
+  if (rows.length === 1) {
+    output.append(
+      _textElement('span', 'Effective range', 'tool-label'),
+      _textElement('span', rows[0].range, 'tool-value'),
+      _textElement('span', 'Energy there', 'tool-label'),
+      _textElement('span', rows[0].energy, 'tool-value'),
+    );
+    return;
+  }
+
+  const table = document.createElement('table');
+  table.className = 'effrange-table';
+  const thead = table.createTHead();
+  thead.append(_tableRow('th', ['Bullet', 'Range', 'Energy']));
+  table.createTBody().append(...rows.map(row => _tableRow('td', [row.name, row.range, row.energy])));
+  output.append(table);
+}
+
+/**
+ * The card is usable before this lazy chunk wires it, so its two controls may disagree.
+ * Make them agree without discarding what the user did. Between a picked preset and a
+ * typed threshold the higher one wins, so the range is never overstated for either.
+ */
+function _reconcileEffectiveRangeControls(input, preset) {
+  const isTyped  = input.value !== input.defaultValue;
+  const isPicked = !preset.selectedOptions[0].defaultSelected;
+  if (isPicked && Object.hasOwn(GAME_PRESETS, preset.value)
+      && (!isTyped || Number(input.value) < GAME_PRESETS[preset.value])) {
+    input.value = String(GAME_PRESETS[preset.value]);
+  } else if (isTyped) {
+    preset.value = Object.keys(GAME_PRESETS).find(key => GAME_PRESETS[key] === Number(input.value)) ?? '';
+  }
+}
+
+/**
+ * Wire the Effective Range card: a preset fills the threshold; editing the threshold clears the preset.
+ * The first paint comes from `setToolsUnitSystem`.
+ * @param {Function|null} [sampleEnergy]  the physics worker:
+ *   `(bullet, request, { signal }) => Promise<Float64Array>` of [rangeMeters, energyJoules] pairs
+ */
+function initEffectiveRangeTool(sampleEnergy = null) {
+  _effSampleEnergy = sampleEnergy;
+  const input = document.getElementById('effRangeThreshold');
+  if (!input) return;
+  const preset = document.getElementById('effRangePreset');
+  preset.addEventListener('change', () => {
+    if (!Object.hasOwn(GAME_PRESETS, preset.value)) return;
+    input.value = String(GAME_PRESETS[preset.value]);
+    _paintEffectiveRange();
+  });
+  input.addEventListener('input', () => {
+    preset.value = '';
+    _paintEffectiveRange();
+  });
+  _reconcileEffectiveRangeControls(input, preset);
+}
+
+/**
+ * Render the Effective Range card for the latest simulation (or imported) results.
+ * @param {object[]|null} results
+ * @param {'metric'|'imperial'} [unitSystem='metric']
+ */
+function renderEffectiveRangeTool(results, unitSystem = 'metric') {
+  _lastEffRangeResults = results;
+  _releaseSupersededSamples(results);
+  setToolsUnitSystem(unitSystem);
+}
+
+// A page restored from the back/forward cache repaints, retrying anything its teardown cancelled.
+window.addEventListener('pageshow', () => _paintEffectiveRange());
+
 export {
+  initEffectiveRangeTool, renderEffectiveRangeTool, _retainedEffectiveRangeSamples,
   validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
   truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
+  initFrhpTool, renderFrhpTool,
 };
 export { calcMoaMrad, convertUnit, initTools, CONVERSIONS, interpolateAt, initDopeCard, renderDopeCard, initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem };
+export { initRangeCard, renderRangeCard } from './range-card.js';

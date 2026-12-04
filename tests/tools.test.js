@@ -5,6 +5,7 @@ const {
   interpolateAt, initDopeCard, renderDopeCard,
   initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem,
   truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
+  initFrhpTool, renderFrhpTool,
 } = require('../app/tools.js');
 
 function flushPromises() {
@@ -742,6 +743,175 @@ describe('renderDopeCard', () => {
     const cells = Array.from(rows[0].querySelectorAll('td')).map(td => td.textContent);
     // Bullet b drop at 50m = -5cm -> +3.4 MOA, +1 MRAD, +14 U, then –, –, – for wind
     expect(cells.slice(7)).toEqual(['+3.4', '+1', '+14 U', '–', '–', '–']);
+  });
+
+  describe('S25-6: wind hold per unit speed', () => {
+    // 10 cm drift at 100 m is 3.4377 MOA; at 12 km/h that is 2.86 per 10 km/h.
+    const windy = (windSpeedKph, driftCm = 10, rangeMeters = 100) => ({
+      bullet: { id: 'a', name: 'A' },
+      request: { windSpeedKph },
+      points: [
+        { rangeMeters: 0, dropCm: 0, windDriftCm: 0 },
+        { rangeMeters, dropCm: -10, windDriftCm: driftCm },
+      ],
+    });
+    const headers = () => Array.from(document.querySelectorAll('#dopeTable thead tr:nth-child(2) th')).map(th => th.textContent);
+    const cells = () => Array.from(document.querySelectorAll('#dopeTable tbody td')).map(td => td.textContent);
+    const holdCell = () => cells()[headers().findIndex(h => h.startsWith('Hold'))];
+    const nameSpan = () => document.querySelector('#dopeTable thead tr th[colspan]').getAttribute('colspan');
+    const copyText = () => {
+      const writeText = jest.fn(() => Promise.resolve());
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+      document.getElementById('dopeCopyBtn').click();
+      return writeText.mock.calls[0][0];
+    };
+    const expectNoHold = () => {
+      // A rendered wind table, so the absence checks cannot pass on an empty or stale DOM.
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Wind MOA', 'Wind MRAD', 'Wind Clicks']);
+      expect(nameSpan()).toBe('6');
+      expect(cells()).toHaveLength(7);
+      expect(copyText()).toContain('Wind MOA');
+      expect(copyText()).not.toContain('Hold');
+    };
+
+    beforeEach(() => {
+      history.replaceState(null, '', '/?dopeDistances=[100]');
+      initDopeCard();
+    });
+
+    test('metric: header sits between Wind MRAD and Wind Clicks, value divides unrounded MOA', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Wind MOA', 'Wind MRAD', 'Hold MOA/10 KPH', 'Wind Clicks']);
+      expect(nameSpan()).toBe('7');
+      expect(cells()).toEqual(['100', '+3.4', '+1', '+14 U', '+3.4', '+1', '2.9 L', '14 L']);
+    });
+
+    test('imperial: MPH header, and the speed is not rounded to a whole mph', () => {
+      // 100 yd = 91.44 m: 3.7595 MOA / (7.4565 mph / 10) = 5.04 (a rounded 7 mph would give 5.4)
+      renderDopeCard([windy(12, 10, 91.44)], {}, 'imperial');
+      expect(headers()).toContain('Hold MOA/10 MPH');
+      expect(headers()).not.toContain('Hold MOA/10 KPH');
+      expect(holdCell()).toBe('5.0 L');
+    });
+
+    test('the letter opposes the drift, matching Wind Clicks', () => {
+      renderDopeCard([windy(12, -10)], {}, 'metric');
+      expect(holdCell()).toBe('2.9 R');
+      expect(cells().at(-1)).toBe('14 R');
+    });
+
+    test('a whole-number hold keeps one decimal', () => {
+      // 3.4377 MOA / (11.46 km/h / 10) = 2.9998
+      renderDopeCard([windy(11.46)], {}, 'metric');
+      expect(holdCell()).toBe('3.0 L');
+    });
+
+    test.each([0.1, -0.1])('a hold that rounds to zero has no letter (drift %p cm)', drift => {
+      renderDopeCard([windy(80, drift)], {}, 'metric');
+      expect(holdCell()).toBe('0.0');
+    });
+
+    test.each([
+      ['metric', 5],
+      ['imperial', 3 * 1.609344], // exactly 3 mph
+      ['imperial', 4.828],        // converts to 2.99999 mph
+      ['imperial', 4.83],         // what the app stores for a 3 mph input
+      ['imperial', 4.9],          // under the metric limit, over the imperial one
+    ])('shown at the light-wind limit: %s, %p km/h', (units, kph) => {
+      renderDopeCard([windy(kph)], {}, units);
+      expect(headers()).toContain(`Hold MOA/10 ${units === 'metric' ? 'KPH' : 'MPH'}`);
+      expect(holdCell()).toMatch(/^\d+\.\d L$/);
+    });
+
+    test.each([
+      ['metric', 4.99],
+      ['metric', 4.9],
+      ['imperial', 4.82], // 2.995 mph
+    ])('omitted below the light-wind limit: %s, %p km/h', (units, kph) => {
+      renderDopeCard([windy(kph)], {}, units);
+      expectNoHold();
+    });
+
+    test('the limit is judged in the displayed unit when the units are toggled', () => {
+      renderDopeCard([windy(4.9)], {}, 'imperial');
+      expect(headers()).toContain('Hold MOA/10 MPH');
+      renderDopeCard([windy(4.9)], {}, 'metric');
+      expectNoHold();
+    });
+
+    test('each bullet gets its own column and colspan', () => {
+      renderDopeCard([windy(12), windy(12, 20)], {}, 'metric');
+      expect(Array.from(document.querySelectorAll('#dopeTable th[colspan]')).map(th => th.colSpan)).toEqual([7, 7]);
+      expect(headers().filter(h => h === 'Hold MOA/10 KPH')).toHaveLength(2);
+      expect([cells()[6], cells()[13]]).toEqual(['2.9 L', '5.7 L']);
+    });
+
+    test('omitted from the table and COPY TEXT when simulated wind speed is zero', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      expect(headers()).toContain('Hold MOA/10 KPH');
+      renderDopeCard([windy(0)], {}, 'metric');
+      expectNoHold();
+    });
+
+    test('omitted when the result has no request (JSON import)', () => {
+      const { request, ...imported } = windy(12);
+      expect(() => renderDopeCard([imported], {}, 'metric')).not.toThrow();
+      expectNoHold();
+    });
+
+    test('omitted when the request has no wind speed', () => {
+      renderDopeCard([{ ...windy(12), request: {} }], {}, 'metric');
+      expectNoHold();
+    });
+
+    test('omitted for every bullet when any one lacks a simulated speed', () => {
+      const { request, ...imported } = windy(12);
+      renderDopeCard([windy(12), imported], {}, 'metric');
+      expect(document.querySelectorAll('#dopeTable tbody td')).toHaveLength(13);
+      expect(document.getElementById('dopeTable').textContent).toContain('Wind MOA');
+      expect(document.getElementById('dopeTable').textContent).not.toContain('Hold');
+    });
+
+    test('uses the simulated speed, not a changed live input', () => {
+      document.body.insertAdjacentHTML('beforeend', '<input id="windSpeed" value="12">');
+      renderDopeCard([windy(12)], { windSpeedKph: 40 }, 'metric');
+      document.getElementById('windSpeed').value = '40';
+      const sel = document.getElementById('clickValue');
+      sel.value = '1moa';
+      sel.dispatchEvent(new Event('change'));
+      expect(cells()).toContain('+3 U'); // the table really was rebuilt
+      expect(holdCell()).toBe('2.9 L');
+    });
+
+    test('shows a dash in the hold column when wind drift is missing', () => {
+      const missing = windy(12);
+      missing.points = [
+        { rangeMeters: 0, dropCm: 0, windDriftCm: 1 },
+        { rangeMeters: 100, dropCm: -10 },
+      ];
+      renderDopeCard([windy(12), missing], {}, 'metric');
+      expect(cells().slice(8)).toEqual(['+3.4', '+1', '+14 U', '–', '–', '–', '–']);
+    });
+
+    test('pads a bullet with no points with one dash per column', () => {
+      renderDopeCard([windy(12), { ...windy(12), points: [] }], {}, 'metric');
+      expect(cells().slice(8)).toEqual(Array(7).fill('–'));
+    });
+
+    test('hidden with the other wind columns in a pure head or tail wind', () => {
+      renderDopeCard([windy(12, 0)], {}, 'metric');
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks']);
+      expect(nameSpan()).toBe('3');
+      expect(cells()).toHaveLength(4);
+      expect(copyText()).not.toContain('Hold');
+    });
+
+    test('COPY TEXT includes the header and value in column order', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      const lines = copyText().split('\n');
+      expect(lines[1]).toContain('Wind MRAD\tHold MOA/10 KPH\tWind Clicks');
+      expect(lines[2]).toBe('100\t+3.4\t+1\t+14 U\t+3.4\t+1\t2.9 L\t14 L');
+    });
   });
 
   describe('S23-3: scope click values', () => {
@@ -1656,5 +1826,419 @@ describe('S26-9: Tools UX polish', () => {
     document.getElementById('unitFrom').value = 'bar';
     document.getElementById('unitFrom').dispatchEvent(new Event('change'));
     expect(document.getElementById('unitTo').querySelector('option[value="g"]').disabled).toBe(true);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// initFrhpTool / renderFrhpTool (S25-14, Variant B)
+// ─────────────────────────────────────────────────────────────────────────────
+
+function buildFrhpDOM() {
+  document.body.innerHTML = `
+    <section id="frhpCard" aria-labelledby="frhpTitle">
+      <h3 id="frhpTitle">FIRST-ROUND HIT PROBABILITY
+        <span id="frhpInfo" title="tooltip" aria-label="tooltip">ℹ</span></h3>
+      <div class="tool-row">
+        <label for="frhpTargetCm">Target dia. (<span data-unit-kind="vitalZone">cm</span>)</label>
+        <input type="number" id="frhpTargetCm" value="25" min="2.5" max="250" step="0.5" aria-describedby="frhpError">
+      </div>
+      <div class="tool-row">
+        <label for="frhpDispersionMoa">Dispersion (1σ, MOA)</label>
+        <input type="number" id="frhpDispersionMoa" value="1.0" min="0.1" max="10" step="0.1" aria-describedby="frhpError">
+      </div>
+      <small class="field-error" id="frhpError" role="alert"></small>
+      <div class="tool-results" id="frhpSummary" aria-live="polite"></div>
+      <p class="tool-note" id="frhpAssumption">Normal dispersion only. Excludes wind &amp; ranging error.</p>
+      <div id="frhpCompare" hidden>
+        <table id="frhpCompareTable" class="frhp-table"></table>
+      </div>
+      <details id="frhpTableDetails">
+        <summary>Per-range table: <span id="frhpTableBullet"></span></summary>
+        <div id="frhpTableWrap" class="frhp-table-wrap">
+          <table id="frhpTable" class="frhp-table"></table>
+        </div>
+      </details>
+    </section>`;
+}
+
+/** Build 11 trajectory points (0–1000 m, step 100) with optional extra fields */
+function makeResults(maxRange = 1000, step = 100, bulletName = 'Test Bullet') {
+  const points = [];
+  for (let r = 0; r <= maxRange; r += step) {
+    points.push({ rangeMeters: r, dropCm: 0 });
+  }
+  return [{ bullet: { name: bulletName }, points }];
+}
+
+describe('initFrhpTool and renderFrhpTool (S25-14, Variant B)', () => {
+  beforeEach(() => {
+    buildFrhpDOM();
+    setToolsUnitSystem('metric');
+    // Reset module-level cache so tests don't bleed into each other
+    renderFrhpTool(null, {}, 'metric');
+  });
+
+  // ── Empty / null states ──────────────────────────────────────────────────────
+  test('missing #frhpTargetCm makes initFrhpTool return without throwing', () => {
+    document.body.innerHTML = '';
+    expect(() => initFrhpTool()).not.toThrow();
+  });
+
+  test('renderFrhpTool(null) shows empty state without throwing', () => {
+    expect(() => renderFrhpTool(null, {})).not.toThrow();
+    expect(document.getElementById('frhpSummary').textContent).toBe('Run a simulation to see hit probability.');
+  });
+
+  test('renderFrhpTool([]) shows empty state', () => {
+    renderFrhpTool([], {});
+    expect(document.getElementById('frhpSummary').textContent).toBe('Run a simulation to see hit probability.');
+    expect(document.getElementById('frhpCompare').hidden).toBe(true);
+  });
+
+  test('result with empty points shows empty state', () => {
+    renderFrhpTool([{ bullet: { name: 'X' }, points: [] }], {});
+    expect(document.getElementById('frhpSummary').textContent).toBe('Run a simulation to see hit probability.');
+  });
+
+  // ── Metric, single bullet, defaults 25 cm / 1.0 MOA ────────────────────────
+  test('metric: #frhpR95 and #frhpR50 show correct Variant B crossovers', () => {
+    const results = makeResults();
+    renderFrhpTool(results, { zeroRangeMeters: 100 }, 'metric');
+    // Variant B: R95 ≈ 175.56 m → 176 m; R50 ≈ 364.97 m → 365 m
+    expect(document.getElementById('frhpR95').textContent).toBe('176 m');
+    expect(document.getElementById('frhpR50').textContent).toBe('365 m');
+  });
+
+  test('metric: table has 10 body rows', () => {
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 100 }, 'metric');
+    const rows = document.querySelectorAll('#frhpTable tbody tr');
+    expect(rows.length).toBe(10);
+  });
+
+  test('metric: row at 100 m shows (zero) suffix and 100.0%', () => {
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 100 }, 'metric');
+    const tbody = document.querySelector('#frhpTable tbody');
+    const firstRow = tbody.querySelector('tr:first-child');
+    expect(firstRow.cells[0].textContent).toContain('(zero)');
+    expect(firstRow.cells[1].textContent).toBe('100.0%');
+  });
+
+  test('metric: 200 m row shows ~90.1%', () => {
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 100 }, 'metric');
+    const rows = document.querySelectorAll('#frhpTable tbody tr');
+    // row index 1 = 200 m
+    expect(rows[1].cells[1].textContent).toBe('90.1%');
+  });
+
+  test('metric: 100 m row has data-frhp-limit="95" (last row ≥ 0.95)', () => {
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 100 }, 'metric');
+    const rows = document.querySelectorAll('#frhpTable tbody tr');
+    // 100 m: p ≈ 1.0 ≥ 0.95; 200 m: p ≈ 0.90 < 0.95 → limit marker on 100 m row
+    expect(rows[0].dataset.frhpLimit).toBe('95');
+    expect(rows[0].className).toBe('frhp-band-hi');
+  });
+
+  test('metric: 300 m row has data-frhp-limit="50" (last row ≥ 0.5)', () => {
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 100 }, 'metric');
+    const rows = document.querySelectorAll('#frhpTable tbody tr');
+    // 300 m: p ≈ 0.64 ≥ 0.5; 400 m: p ≈ 0.44 < 0.5 → limit marker on 300 m row (index 2)
+    expect(rows[2].dataset.frhpLimit).toBe('50');
+  });
+
+  test('metric: 400 m row has frhp-band-lo class', () => {
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 100 }, 'metric');
+    const rows = document.querySelectorAll('#frhpTable tbody tr');
+    // 400 m: p ≈ 0.44 < 0.5 → frhp-band-lo (index 3)
+    expect(rows[3].className).toBe('frhp-band-lo');
+  });
+
+  test('metric: #frhpCompare is hidden for single bullet', () => {
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 100 }, 'metric');
+    expect(document.getElementById('frhpCompare').hidden).toBe(true);
+  });
+
+  // ── Imperial ────────────────────────────────────────────────────────────────
+  test('imperial: #frhpR95 and #frhpR50 in yards for 10 in target', () => {
+    setToolsUnitSystem('imperial');
+    document.getElementById('frhpTargetCm').value = '10';
+    // 10 in = 25.4 cm; R95 ≈ 178.3 m = 195 yd; R50 ≈ 370.8 m = 406 yd
+    renderFrhpTool(makeResults(), { zeroRangeMeters: 91 }, 'imperial');
+    expect(document.getElementById('frhpR95').textContent).toBe('195 yd');
+    expect(document.getElementById('frhpR50').textContent).toBe('406 yd');
+  });
+
+  test('imperial: range column header shows yd', () => {
+    renderFrhpTool(makeResults(), {}, 'imperial');
+    const header = document.querySelector('#frhpTable thead th');
+    expect(header.textContent).toContain('yd');
+  });
+
+  // ── Clip (trajectory ends before crossover) ─────────────────────────────────
+  test('clip: when trajectory ends at 100 m, R50 shows "> 100 m"', () => {
+    // R50 ≈ 365 m > 100 m → shows "> 100 m"
+    renderFrhpTool(makeResults(100), {}, 'metric');
+    expect(document.getElementById('frhpR50').textContent).toBe('> 100 m');
+  });
+
+  // ── Multi-bullet comparison ──────────────────────────────────────────────────
+  test('multi-bullet: frhpCompare visible, 2 rows; A shows 176, B shows "> 100"', () => {
+    // A ends at 1000 m (R95 ≈ 176 m ≤ 1000 m); B ends at 100 m (R95 ≈ 176 m > 100 m)
+    const resultsA = [{ bullet: { name: 'Bullet A' }, points: makeResults(1000)[0].points }];
+    const resultsB = [{ bullet: { name: 'Bullet B' }, points: makeResults(100)[0].points }];
+    const combined = [...resultsA, ...resultsB];
+    renderFrhpTool(combined, {}, 'metric');
+    expect(document.getElementById('frhpCompare').hidden).toBe(false);
+    const rows = document.querySelectorAll('#frhpCompareTable tbody tr');
+    expect(rows.length).toBe(2);
+    expect(rows[0].cells[1].textContent).toBe('176');
+    expect(rows[1].cells[1].textContent).toBe('> 100');
+  });
+
+  test('multi-bullet: #frhpTableBullet shows first bullet name only', () => {
+    const combined = [
+      { bullet: { name: 'Alpha' }, points: makeResults(1000)[0].points },
+      { bullet: { name: 'Beta' },  points: makeResults(1000)[0].points },
+    ];
+    renderFrhpTool(combined, {}, 'metric');
+    expect(document.getElementById('frhpTableBullet').textContent).toBe('Alpha');
+  });
+
+  // ── XSS safety ──────────────────────────────────────────────────────────────
+  test('XSS: bullet name renders as literal text, not injected HTML', () => {
+    const xssName = '<img src=x onerror=alert(1)>';
+    const combined = [
+      { bullet: { name: xssName }, points: makeResults(1000)[0].points },
+      { bullet: { name: xssName }, points: makeResults(500)[0].points },
+    ];
+    renderFrhpTool(combined, {}, 'metric');
+    expect(document.querySelector('img')).toBeNull();
+    expect(document.getElementById('frhpTableBullet').textContent).toBe(xssName);
+    const compareRows = document.querySelectorAll('#frhpCompareTable tbody tr');
+    expect(compareRows[0].cells[0].textContent).toBe(xssName);
+  });
+
+  // ── Validation ──────────────────────────────────────────────────────────────
+  test('validation: out-of-range target shows metric error, sets aria-invalid, clears table', () => {
+    renderFrhpTool(makeResults(), {}, 'metric');
+    document.getElementById('frhpTargetCm').value = '300';
+    document.getElementById('frhpTargetCm').dispatchEvent(new Event('input'));
+    // No results cached yet from initFrhpTool — render directly:
+    renderFrhpTool(makeResults(), {}, 'metric');
+    expect(document.getElementById('frhpError').textContent).toBe('Target diameter must be between 2.5 and 250 cm.');
+    expect(document.getElementById('frhpTargetCm').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('frhpDispersionMoa').getAttribute('aria-invalid')).toBeNull();
+    expect(document.querySelector('#frhpTable tbody')).toBeNull();
+  });
+
+  test('validation: fixing invalid target clears error and re-renders', () => {
+    renderFrhpTool(makeResults(), {}, 'metric');
+    document.getElementById('frhpTargetCm').value = '300';
+    renderFrhpTool(makeResults(), {}, 'metric');
+    expect(document.getElementById('frhpError').textContent).not.toBe('');
+    document.getElementById('frhpTargetCm').value = '25';
+    renderFrhpTool(makeResults(), {}, 'metric');
+    expect(document.getElementById('frhpError').textContent).toBe('');
+    expect(document.getElementById('frhpTargetCm').getAttribute('aria-invalid')).toBeNull();
+    expect(document.querySelector('#frhpTable tbody')).not.toBeNull();
+  });
+
+  test('validation: out-of-range dispersion sets aria-invalid on dispersion only', () => {
+    document.getElementById('frhpDispersionMoa').value = '15';
+    renderFrhpTool(makeResults(), {}, 'metric');
+    expect(document.getElementById('frhpDispersionMoa').getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById('frhpTargetCm').getAttribute('aria-invalid')).toBeNull();
+    expect(document.getElementById('frhpError').textContent).toBe('Dispersion must be between 0.1 and 10 MOA.');
+  });
+
+  // ── Live update via initFrhpTool ─────────────────────────────────────────────
+  test('live update: initFrhpTool wires input events; before render, input is a no-op', () => {
+    initFrhpTool();
+    document.getElementById('frhpDispersionMoa').value = '2';
+    document.getElementById('frhpDispersionMoa').dispatchEvent(new Event('input'));
+    // No cached results yet — should not throw and summary should be empty / unchanged
+    expect(document.getElementById('frhpR95')).toBeNull();
+  });
+
+  test('live update: after first render, changing dispersion to 2 MOA halves R95', () => {
+    initFrhpTool();
+    renderFrhpTool(makeResults(), {}, 'metric');
+    expect(document.getElementById('frhpR95').textContent).toBe('176 m');
+    document.getElementById('frhpDispersionMoa').value = '2';
+    document.getElementById('frhpDispersionMoa').dispatchEvent(new Event('change'));
+    // R95(2 MOA) ≈ 175.56/2 ≈ 87.78 → 88 m
+    expect(document.getElementById('frhpR95').textContent).toBe('88 m');
+  });
+
+  // ── <details> initial state ──────────────────────────────────────────────────
+  test('<details> starts open when matchMedia matches ≥ 901 px', () => {
+    window.matchMedia = jest.fn().mockReturnValue({ matches: true });
+    initFrhpTool();
+    expect(document.getElementById('frhpTableDetails').open).toBe(true);
+  });
+
+  test('<details> starts closed when matchMedia does not match', () => {
+    window.matchMedia = jest.fn().mockReturnValue({ matches: false });
+    initFrhpTool();
+    expect(document.getElementById('frhpTableDetails').open).toBe(false);
+  });
+
+  test('<details> starts closed when matchMedia is not a function', () => {
+    window.matchMedia = undefined;
+    initFrhpTool();
+    expect(document.getElementById('frhpTableDetails').open).toBe(false);
+  });
+
+  // ── Missing summary element ───────────────────────────────────────────────────
+  test('renderFrhpTool returns early when #frhpSummary is missing', () => {
+    document.getElementById('frhpSummary').remove();
+    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
+  });
+
+  // ── Missing input elements ────────────────────────────────────────────────────
+  test('renderFrhpTool shows empty when #frhpTargetCm is missing', () => {
+    document.getElementById('frhpTargetCm').remove();
+    renderFrhpTool(makeResults(), {}, 'metric');
+    expect(document.getElementById('frhpSummary').textContent).toBe('');
+  });
+
+  test('renderFrhpTool shows empty when #frhpDispersionMoa is missing', () => {
+    document.getElementById('frhpDispersionMoa').remove();
+    renderFrhpTool(makeResults(), {}, 'metric');
+    expect(document.getElementById('frhpSummary').textContent).toBe('');
+  });
+
+  // ── Missing optional elements (showEmpty null guards) ────────────────────────
+  test('showEmpty runs without throwing when optional table elements are absent', () => {
+    document.getElementById('frhpTable').remove();
+    document.getElementById('frhpCompare').remove();
+    document.getElementById('frhpTableBullet').remove();
+    // frhpCompareTable is inside frhpCompare which is now removed
+    renderFrhpTool(null, {}, 'metric');
+    expect(document.getElementById('frhpSummary').textContent).toBe('Run a simulation to see hit probability.');
+  });
+
+  test('showEmpty with valid results but missing errorEl does not throw', () => {
+    document.getElementById('frhpError').remove();
+    // Trigger an invalid state (e.g., out-of-bounds target)
+    document.getElementById('frhpTargetCm').value = '999';
+    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
+  });
+
+  test('showEmpty with valid results and missing errorEl in success path', () => {
+    document.getElementById('frhpError').remove();
+    // Valid inputs — success path without errorEl
+    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
+    expect(document.getElementById('frhpR95')).not.toBeNull();
+  });
+
+  // ── initFrhpTool with missing optional elements ───────────────────────────────
+  test('initFrhpTool with no #frhpTableDetails: open state skipped without throwing', () => {
+    document.getElementById('frhpTableDetails').remove();
+    expect(() => initFrhpTool()).not.toThrow();
+  });
+
+  test('initFrhpTool with no #frhpDispersionMoa: target still wired', () => {
+    document.getElementById('frhpDispersionMoa').remove();
+    expect(() => initFrhpTool()).not.toThrow();
+  });
+
+  // ── Missing optional elements in success path ────────────────────────────────
+  test('renderFrhpTool with valid results but no compare elements does not throw', () => {
+    // Removes #frhpCompare (and child #frhpCompareTable) — covers line 886 false branch
+    document.getElementById('frhpCompare').remove();
+    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
+    expect(document.getElementById('frhpR95')).not.toBeNull();
+  });
+
+  test('renderFrhpTool with valid results but no #frhpTable does not throw', () => {
+    // Covers line 931 false branch
+    document.getElementById('frhpTable').remove();
+    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
+    expect(document.getElementById('frhpR95')).not.toBeNull();
+  });
+
+  test('renderFrhpTool with valid results but no #frhpTableBullet does not throw', () => {
+    // Covers line 933 false branch
+    document.getElementById('frhpTableBullet').remove();
+    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
+    expect(document.querySelector('#frhpTable tbody')).not.toBeNull();
+  });
+});
+
+describe('UX-DOPE-PRINT: one print table per bullet', () => {
+  const { renderDopeCard } = require('../app/tools.js');
+  const result = (name, drop) => ({
+    bullet: { id: name, name },
+    request: { windSpeedKph: 16 },
+    points: [0, 500, 1000].map(rangeMeters => ({
+      rangeMeters, dropCm: -rangeMeters / drop, windDriftCm: rangeMeters / drop,
+    })),
+  });
+  const stackTables = () => [...document.querySelectorAll('#dopePrintStack > table')];
+  const cellsOf = (table, from, to) => [...table.querySelectorAll('tbody tr')]
+    .map(tr => [...tr.children].slice(from, to).map(td => td.textContent));
+
+  beforeEach(() => {
+    document.body.innerHTML = '<div id="dopePrintStack"></div><table id="dopeTable"></table>';
+  });
+
+  test('each stacked table holds the range column and exactly one bullet\'s cells', () => {
+    renderDopeCard([result('Alpha', 10), result('Bravo', 5)], {}, 'metric');
+    const combined = document.getElementById('dopeTable');
+    const tables = stackTables();
+    expect(tables).toHaveLength(2);
+    const width = combined.querySelectorAll('tbody tr:first-child td').length;
+    const perBullet = (width - 1) / 2;
+    tables.forEach((table, i) => {
+      const heads = [...table.querySelectorAll('thead tr:first-child th')].map(th => th.textContent);
+      expect(heads).toEqual(['Range (m)', ['Alpha', 'Bravo'][i]]);
+      expect(table.querySelector('thead th[colspan]').getAttribute('colspan')).toBe(String(perBullet));
+      expect(table.querySelectorAll('thead tr:nth-child(2) th')).toHaveLength(perBullet + 1);
+      expect(cellsOf(table, 0, 1)).toEqual(cellsOf(combined, 0, 1));
+      expect(cellsOf(table, 1)).toEqual(cellsOf(combined, 1 + i * perBullet, 1 + (i + 1) * perBullet));
+    });
+  });
+
+  test('one bullet prints the ordinary table, so the stack stays empty', () => {
+    renderDopeCard([result('Alpha', 10), result('Bravo', 5)], {}, 'metric');
+    renderDopeCard([result('Alpha', 10)], {}, 'metric');
+    expect(document.getElementById('dopePrintStack').childNodes).toHaveLength(0);
+    expect(document.getElementById('dopeTable').textContent).toContain('Alpha');
+  });
+
+  test('emptying the card empties the stack too', () => {
+    renderDopeCard([result('Alpha', 10), result('Bravo', 5)], {}, 'metric');
+    renderDopeCard(null, {}, 'metric');
+    expect(document.getElementById('dopePrintStack').childNodes).toHaveLength(0);
+  });
+
+  test('bullet names are escaped in the stacked tables', () => {
+    const name = '<img src=x onerror=alert(1)>';
+    renderDopeCard([result(name, 10), result('Bravo', 5)], {}, 'metric');
+    expect(document.querySelector('#dopePrintStack img')).toBeNull();
+    expect(stackTables()[0].querySelector('thead th[colspan]').textContent).toBe(name);
+  });
+});
+
+describe('BUG-STALE-TOOLS: emptying the DOPE card', () => {
+  const { renderDopeCard } = require('../app/tools.js');
+
+  test('renderDopeCard without a table does nothing', () => {
+    document.body.innerHTML = '';
+    expect(() => renderDopeCard(null, {}, 'metric')).not.toThrow();
+  });
+
+  test.each([[null], [[]]])('renderDopeCard(%p) empties the table and the click note', results => {
+    document.body.innerHTML = '<table id="dopeTable"><tbody><tr><td>old</td></tr></tbody></table>'
+      + '<div id="dopeClickNote">old clicks</div>';
+    renderDopeCard(results, {}, 'metric');
+    expect(document.getElementById('dopeTable').textContent).toBe('');
+    expect(document.getElementById('dopeClickNote').textContent).toBe('');
+  });
+
+  test('renderDopeCard(null) works without a click note', () => {
+    document.body.innerHTML = '<table id="dopeTable"><tbody><tr><td>old</td></tr></tbody></table>';
+    renderDopeCard(null, {}, 'metric');
+    expect(document.getElementById('dopeTable').textContent).toBe('');
   });
 });

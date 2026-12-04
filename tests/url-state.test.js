@@ -1,6 +1,9 @@
 const {
   URL_PARAM_KEYS, URL_BULLET_KEY, MAX_URL_BULLETS,
   encodeState, decodeState, mergeIntoSearch,
+  URL_CB_KEY, MAX_URL_CB, DEFAULT_MAX_URL_LENGTH,
+  MAX_CB_VALUE_LENGTH,
+  encodeCb, decodeCbRaw, buildShareQuery,
 } = require('../app/url-state.js');
 
 // ── Sample states ──────────────────────────────────────────────────────────────
@@ -589,5 +592,415 @@ describe('S26-5: tab URL state', () => {
 
     const merged = mergeIntoSearch('?utm_source=x&tab=tools', BASE_STATE);
     expect(new URLSearchParams(merged).has('tab')).toBe(false);
+  });
+});
+
+// ── S25-10: URL_CB_KEY, MAX_URL_CB, DEFAULT_MAX_URL_LENGTH ────────────────────
+describe('S25-10 constants', () => {
+  test('URL_CB_KEY is "cb"', () => {
+    expect(URL_CB_KEY).toBe('cb');
+  });
+  test('MAX_URL_CB is 3', () => {
+    expect(MAX_URL_CB).toBe(3);
+  });
+  test('DEFAULT_MAX_URL_LENGTH is 2048', () => {
+    expect(DEFAULT_MAX_URL_LENGTH).toBe(2048);
+  });
+  test('"cb" is treated as an owned key — mergeIntoSearch drops it from existingSearch', () => {
+    const result = mergeIntoSearch('?cb=foo&zero=200', BASE_STATE);
+    const params = new URLSearchParams(result);
+    expect(params.has('cb')).toBe(false);
+    expect(params.get('zero')).toBe('100');
+  });
+});
+
+// ── S25-10: encodeCb ──────────────────────────────────────────────────────────
+const SAMPLE_RECORD = {
+  id:                     'usr-3f2b8c1e9a4d4e6f',
+  name:                   '175gr SMK handload',
+  shortName:              '308 175',
+  bulletWeightGrains:     175,
+  ballisticCoefficientG1: 0.505,
+  ballisticCoefficientG7: 0.243,
+  ballisticCoefficientG5: null,
+  bulletDiameterInches:   0.308,
+  muzzleVelocityFps:      2600,
+};
+
+const RECORD_NO_G7 = {
+  ...SAMPLE_RECORD,
+  id:                     'usr-9c0d1e2f3a4b5c6d',
+  name:                   'BLK subsonic',
+  shortName:              'BLK',
+  bulletWeightGrains:     220,
+  ballisticCoefficientG1: 0.608,
+  ballisticCoefficientG7: null,
+  ballisticCoefficientG5: null,
+  muzzleVelocityFps:      1010,
+};
+
+describe('encodeCb', () => {
+  test('encodes all required fields', () => {
+    const val = encodeCb(SAMPLE_RECORD);
+    const p = new URLSearchParams(val);
+    expect(p.get('i')).toBe(SAMPLE_RECORD.id);
+    expect(p.get('n')).toBe(SAMPLE_RECORD.name);
+    expect(p.get('s')).toBe(SAMPLE_RECORD.shortName);
+    expect(p.get('w')).toBe(String(SAMPLE_RECORD.bulletWeightGrains));
+    expect(p.get('g1')).toBe(String(SAMPLE_RECORD.ballisticCoefficientG1));
+    expect(p.get('d')).toBe(String(SAMPLE_RECORD.bulletDiameterInches));
+    expect(p.get('v')).toBe(String(SAMPLE_RECORD.muzzleVelocityFps));
+  });
+
+  test('includes g7 when not null', () => {
+    const val = encodeCb(SAMPLE_RECORD);
+    const p = new URLSearchParams(val);
+    expect(p.get('g7')).toBe(String(SAMPLE_RECORD.ballisticCoefficientG7));
+  });
+
+  test('omits g7 when null', () => {
+    const val = encodeCb(RECORD_NO_G7);
+    const p = new URLSearchParams(val);
+    expect(p.has('g7')).toBe(false);
+  });
+
+  test('omits g5 when null', () => {
+    const val = encodeCb(SAMPLE_RECORD);
+    const p = new URLSearchParams(val);
+    expect(p.has('g5')).toBe(false);
+  });
+
+  test('includes g5 when not null', () => {
+    const rec = { ...SAMPLE_RECORD, ballisticCoefficientG5: 0.21 };
+    const val = encodeCb(rec);
+    const p = new URLSearchParams(val);
+    expect(p.get('g5')).toBe('0.21');
+  });
+
+  test('returns a string', () => {
+    expect(typeof encodeCb(SAMPLE_RECORD)).toBe('string');
+  });
+});
+
+// ── S25-10: decodeCbRaw ───────────────────────────────────────────────────────
+describe('decodeCbRaw', () => {
+  test('round-trips a full record (with g7, without g5)', () => {
+    const encoded = encodeCb(SAMPLE_RECORD);
+    const decoded = decodeCbRaw(encoded);
+    expect(decoded).not.toBeNull();
+    expect(decoded.id).toBe(SAMPLE_RECORD.id);
+    expect(decoded.name).toBe(SAMPLE_RECORD.name);
+    expect(decoded.shortName).toBe(SAMPLE_RECORD.shortName);
+    expect(decoded.bulletWeightGrains).toBe(SAMPLE_RECORD.bulletWeightGrains);
+    expect(decoded.ballisticCoefficientG1).toBe(SAMPLE_RECORD.ballisticCoefficientG1);
+    expect(decoded.ballisticCoefficientG7).toBe(SAMPLE_RECORD.ballisticCoefficientG7);
+    expect(decoded.ballisticCoefficientG5).toBeNull();
+    expect(decoded.bulletDiameterInches).toBe(SAMPLE_RECORD.bulletDiameterInches);
+    expect(decoded.muzzleVelocityFps).toBe(SAMPLE_RECORD.muzzleVelocityFps);
+  });
+
+  test('round-trips a record without g7 or g5', () => {
+    const encoded = encodeCb(RECORD_NO_G7);
+    const decoded = decodeCbRaw(encoded);
+    expect(decoded).not.toBeNull();
+    expect(decoded.ballisticCoefficientG7).toBeNull();
+    expect(decoded.ballisticCoefficientG5).toBeNull();
+  });
+
+  test('round-trips a record with g5', () => {
+    const rec = { ...SAMPLE_RECORD, ballisticCoefficientG5: 0.21, ballisticCoefficientG7: null };
+    const decoded = decodeCbRaw(encodeCb(rec));
+    expect(decoded).not.toBeNull();
+    expect(decoded.ballisticCoefficientG5).toBe(0.21);
+    expect(decoded.ballisticCoefficientG7).toBeNull();
+  });
+
+  test('returns null for empty string', () => {
+    expect(decodeCbRaw('')).toBeNull();
+  });
+
+  test('returns null when required field i is missing', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.delete('i');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when required field n is missing', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.delete('n');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when required field s is missing', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.delete('s');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when required field w is missing', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.delete('w');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when required field g1 is missing', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.delete('g1');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when required field d is missing', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.delete('d');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when required field v is missing', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.delete('v');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when w is not a finite number', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('w', 'abc');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when g1 is not a finite number', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('g1', 'Infinity');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when d is not a finite number', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('d', 'NaN');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when v is not a finite number', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('v', 'xyz');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when optional g7 is present but not a finite number', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('g7', 'bad');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when optional g5 is present but not a finite number', () => {
+    const rec = { ...SAMPLE_RECORD, ballisticCoefficientG5: 0.21 };
+    const p = new URLSearchParams(encodeCb(rec));
+    p.set('g5', 'bad');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when input is not a string (non-string guard, pre-catch)', () => {
+    // Symbol would have hit the catch; now rejected by the typeof guard
+    expect(decodeCbRaw(Symbol('test'))).toBeNull();
+    expect(decodeCbRaw(null)).toBeNull();
+    expect(decodeCbRaw(undefined)).toBeNull();
+    expect(decodeCbRaw(123)).toBeNull();
+  });
+
+  // S25-10 fix Low 1 / Med 1: per-value char cap
+  test('MAX_CB_VALUE_LENGTH is 512', () => {
+    expect(MAX_CB_VALUE_LENGTH).toBe(512);
+  });
+
+  test('returns null for a cb= value exceeding MAX_CB_VALUE_LENGTH', () => {
+    const oversized = 'x'.repeat(513);
+    expect(decodeCbRaw(oversized)).toBeNull();
+  });
+
+  test('accepts a valid cb= value at exactly MAX_CB_VALUE_LENGTH characters', () => {
+    // Encode a real record and pad the name to push close to (but not over) the limit
+    const encoded = encodeCb(SAMPLE_RECORD);
+    expect(encoded.length).toBeLessThanOrEqual(MAX_CB_VALUE_LENGTH);
+    expect(decodeCbRaw(encoded)).not.toBeNull();
+  });
+
+  // S25-10 fix Low 1: strictNum rejects hex, scientific notation, padded strings
+  test('returns null when w uses hex notation (0x prefix)', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('w', '0xAF');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when g1 uses scientific notation', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('g1', '5e-1');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when optional g7 uses scientific notation', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('g7', '2.4e-1');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when optional g5 uses scientific notation', () => {
+    const rec = { ...SAMPLE_RECORD, ballisticCoefficientG5: 0.21 };
+    const p = new URLSearchParams(encodeCb(rec));
+    p.set('g5', '2.1e-1');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  // S25-10 fix Low 1: duplicate-key guard
+  test('returns null when the same key appears more than once in the encoded value', () => {
+    const encoded = encodeCb(SAMPLE_RECORD);
+    // Append a duplicate 'w' key
+    const withDup = encoded + '&w=99';
+    expect(decodeCbRaw(withDup)).toBeNull();
+  });
+
+  // S25-10 fix Low 2: strictNum rejects negatives and padded strings (contract §3.2 step 5)
+  test('returns null when w is a negative number (contract forbids leading minus)', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('w', '-75');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+
+  test('returns null when w has leading/trailing spaces (contract forbids whitespace)', () => {
+    const p = new URLSearchParams(encodeCb(SAMPLE_RECORD));
+    p.set('w', ' 75');
+    expect(decodeCbRaw(p.toString())).toBeNull();
+  });
+});
+
+// ── S25-10: buildShareQuery ───────────────────────────────────────────────────
+describe('buildShareQuery', () => {
+  test('includes base state keys', () => {
+    const { query: qs } = buildShareQuery('', BASE_STATE, []);
+    const params = new URLSearchParams(qs);
+    expect(params.get('zero')).toBe('100');
+    expect(params.get('dragModel')).toBe('G1');
+  });
+
+  test('appends cb= for each eligible record (up to MAX_URL_CB)', () => {
+    const recs = [SAMPLE_RECORD, RECORD_NO_G7];
+    const { query: qs } = buildShareQuery('', BASE_STATE, recs);
+    const params = new URLSearchParams(qs);
+    const cbVals = params.getAll('cb');
+    expect(cbVals).toHaveLength(2);
+    expect(decodeCbRaw(cbVals[0]).id).toBe(SAMPLE_RECORD.id);
+    expect(decodeCbRaw(cbVals[1]).id).toBe(RECORD_NO_G7.id);
+  });
+
+  test('limits cb= params to MAX_URL_CB (3)', () => {
+    const recs = [
+      SAMPLE_RECORD,
+      RECORD_NO_G7,
+      { ...SAMPLE_RECORD, id: 'usr-aabbccddeeff0011', name: 'Third bullet', shortName: 'Third' },
+      { ...SAMPLE_RECORD, id: 'usr-aabbccddeeff0022', name: 'Fourth bullet', shortName: 'Fourth' },
+    ];
+    const { query: qs } = buildShareQuery('', BASE_STATE, recs);
+    const params = new URLSearchParams(qs);
+    expect(params.getAll('cb')).toHaveLength(3);
+  });
+
+  test('cb= params appear after all state keys', () => {
+    const { query: qs } = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD]);
+    const keys = [...new URLSearchParams(qs).keys()];
+    const cbIdx = keys.lastIndexOf('cb');
+    const zeroIdx = keys.indexOf('zero');
+    expect(cbIdx).toBeGreaterThan(zeroIdx);
+  });
+
+  test('no cb= params when empty records array', () => {
+    const { query: qs } = buildShareQuery('', BASE_STATE, []);
+    expect(new URLSearchParams(qs).has('cb')).toBe(false);
+  });
+
+  test('drops trailing cb= if URL would exceed maxLength', () => {
+    // Build a record with a very long name to push over the limit
+    const longName = 'A'.repeat(200);
+    const recs = [
+      { ...SAMPLE_RECORD, name: longName },
+      { ...RECORD_NO_G7, name: longName + 'B' },
+    ];
+    // Set a very tight maxLength so even one cb= might not fit
+    const { query: qs } = buildShareQuery('', BASE_STATE, recs, {
+      urlPrefix: 'https://example.com/',
+      maxLength: 200,
+    });
+    // The result should have fewer (possibly 0) cb= params
+    const cbCount = new URLSearchParams(qs).getAll('cb').length;
+    expect(cbCount).toBeLessThanOrEqual(2);
+  });
+
+  test('removes existing cb= from existingSearch (owned key)', () => {
+    const { query: qs } = buildShareQuery('?cb=oldvalue&zero=500', BASE_STATE, [SAMPLE_RECORD]);
+    const params = new URLSearchParams(qs);
+    const cbVals = params.getAll('cb');
+    // Should not contain the old 'oldvalue'
+    expect(cbVals.some(v => v === 'oldvalue')).toBe(false);
+    // Should contain new cb
+    expect(cbVals).toHaveLength(1);
+  });
+
+  test('preserves unknown keys from existingSearch before state keys', () => {
+    const { query: qs } = buildShareQuery('?utm_source=x', BASE_STATE, []);
+    const params = new URLSearchParams(qs);
+    expect(params.get('utm_source')).toBe('x');
+    const keys = [...params.keys()];
+    expect(keys.indexOf('utm_source')).toBeLessThan(keys.indexOf('zero'));
+  });
+
+  test('uses DEFAULT_MAX_URL_LENGTH when no opts provided', () => {
+    // With no prefix and lots of records, all 3 should fit in 2048
+    const rec3 = { ...SAMPLE_RECORD, id: 'usr-aabbccddeeff0033', name: 'Third', shortName: 'T3' };
+    const { query: qs } = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD, RECORD_NO_G7, rec3]);
+    expect(new URLSearchParams(qs).getAll('cb')).toHaveLength(3);
+  });
+
+  test('first cb= fits, second does not: only first kept (forEach callback covered)', () => {
+    // Encode the first record to know its size
+    const firstEncoded = encodeCb(SAMPLE_RECORD);
+    // Build a base qs to know its size
+    const baseQs = new URLSearchParams({ zero: '100', maxRange: '1000', wind: '16', windDir: '90',
+      altitude: '0', temp: '15', step: '25', sightHeight: '38.1', angle: '0', dragModel: 'G1' }).toString();
+    // maxLength: just enough for base + first cb= but not second (use a 2nd record with a long name)
+    const longName = 'B'.repeat(300);
+    const bigSecond = { ...RECORD_NO_G7, id: 'usr-bbbbbbbbbbbbbbbb', name: longName };
+    // set maxLength to fit first but not second
+    const prefix = 'https://example.com/';
+    const firstFitLength = prefix.length + 1 + baseQs.length + 4 + encodeURIComponent(firstEncoded).length + 100;
+    const { query: qs } = buildShareQuery('', BASE_STATE, [SAMPLE_RECORD, bigSecond], {
+      urlPrefix: prefix,
+      maxLength: firstFitLength,
+    });
+    const cbVals = new URLSearchParams(qs).getAll('cb');
+    expect(cbVals).toHaveLength(1);
+    expect(decodeCbRaw(cbVals[0]).id).toBe(SAMPLE_RECORD.id);
+  });
+
+  // S25-10 fix Low 1: embeddedCount and per-bullet 512-char cap
+  test('returns embeddedCount equal to number of cb= params appended', () => {
+    const recs = [SAMPLE_RECORD, RECORD_NO_G7];
+    const { embeddedCount } = buildShareQuery('', BASE_STATE, recs);
+    expect(embeddedCount).toBe(2);
+  });
+
+  test('returns embeddedCount 0 when no records', () => {
+    const { embeddedCount } = buildShareQuery('', BASE_STATE, []);
+    expect(embeddedCount).toBe(0);
+  });
+
+  test('skips bullet whose encoded cb= value exceeds MAX_CB_VALUE_LENGTH (512)', () => {
+    // Create a name so long that the encoded cb= value will exceed 512 chars.
+    // UTF-8 non-ASCII chars like é (2 bytes) percent-encode to %C3%A9 (6 chars each),
+    // so a 90-char name of multi-byte chars easily pushes the encoded value over 512.
+    const bigName = 'é'.repeat(90); // 90 × 'é'
+    const bigRec = { ...SAMPLE_RECORD, id: 'usr-bbbbbbbbbbbbbbbb', name: bigName, shortName: 'BIG' };
+    const { query: qs, embeddedCount } = buildShareQuery('', BASE_STATE, [bigRec, RECORD_NO_G7]);
+    const cbVals = new URLSearchParams(qs).getAll('cb');
+    // bigRec should be skipped; RECORD_NO_G7 should be present
+    expect(embeddedCount).toBe(1);
+    expect(cbVals).toHaveLength(1);
+    expect(decodeCbRaw(cbVals[0]).id).toBe(RECORD_NO_G7.id);
   });
 });

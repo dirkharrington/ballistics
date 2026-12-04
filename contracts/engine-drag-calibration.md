@@ -1,6 +1,6 @@
 # Contract: engine drag calibration (standard point-mass retardation)
 
-**Version:** 1.1.1. 1.0.0 was the engine-only draft. 1.1.0 recorded the user's Q1–Q4 decisions (§11) and added the G5 BC, sectional density for custom curves, zero-angle bracket expansion, and the re-truing notice. 1.1.1 (2026-11-24) adds the V4 integration-stability guard (§3.9) after a devsecops Medium finding on PR #221.
+**Version:** 1.1.2. 1.1.2 (2026-11-30) corrects the wind sign in §6.2, §6.3 and §7.3 to match the wind-direction fix (PR #247: positive drift = right, so wind from 90° drifts left), and notes that `dropCm` becomes the line-of-sight path when `elevation-line-of-sight.md` (ELEV-1) merges. No physics change. 1.0.0 was the engine-only draft. 1.1.0 recorded the user's Q1–Q4 decisions (§11) and added the G5 BC, sectional density for custom curves, zero-angle bracket expansion, and the re-truing notice. 1.1.1 (2026-11-24) adds the V4 integration-stability guard (§3.9) after a devsecops Medium finding on PR #221.
 **Status:** Proposed. Q1–Q4 were decided by the user on 2026-11-23. ADR 011 still needs final approval.
 **Date:** 2026-11-23
 **Author:** Architect
@@ -367,21 +367,23 @@ This is .308 Win 168 gr (10.89 g), G1 BC 0.475, 807 m/s, ICAO sea level (`rho` =
 4. Muzzle retardation a = kDrag · C_d · v² = 4.39055e-4 × 0.55071 × 2,647.64² = **1,695 ft/s²** (516.6 m/s², about 53 g). The current engine gives 0.245 ft/s².
 5. Downrange, dv/dx = −kDrag·C_d(M)·v (flat fire). So x(M) = (1/kDrag)·∫ dM / (C_d(M)·M), integrated over the G1 table rows. 1/kDrag = 2,277.6 ft.
 6. Time t(x) = ∫ dx / v. Drop below the bore line D(x) = g·∫₀ˣ ∫₀^ξ dη / v(η)² dξ. This is exact for flat fire, because d(vy/vx)/dx = −g/vx².
-7. Wind drift (lag method, as in the engine) = 14.5815 ft/s × (t − x / v₀). 16 kph = 9.94194 mph = 14.5815 ft/s.
-8. Path relative to the line of sight = `dropCm(x)` + (x/100 m)·(3.81 − `dropCm(100 m)`) − 3.81 cm.
+7. Wind drift (lag method, as in the engine) = 14.5815 ft/s × (t − x / v₀). 16 kph = 9.94194 mph = 14.5815 ft/s. Wind from 90° comes from the shooter's right, so the drift is to the **left: negative** (amended 1.1.2, PR #247).
+8. Path relative to the line of sight = bore-line drop(x) + (x/100 m)·(3.81 − bore-line drop(100 m)) − 3.81 cm. Since ELEV-1 (`elevation-line-of-sight.md`) this path **is** what `dropCm` reports.
 
 ### 6.3 Expected output
 The engine samples at the first step past each range, so `rangeMeters` reads 100.x and so on. Match points with `|rangeMeters − R| < 1`.
 
-| R (m) | `velocityMps` | `timeOfFlightSec` | `dropCm` (bore line) | Path vs LOS (cm, derived) | `windDriftCm` | `energyJoules` |
+| R (m) | `velocityMps` | `timeOfFlightSec` | Bore-line drop (cm; `dropCm` before ELEV-1) | Path vs LOS (cm; `dropCm` since ELEV-1) | `windDriftCm` | `energyJoules` |
 |---|---|---|---|---|---|---|
 | 0 | 807.0 | 0 | 0 | −3.8 | 0 | 3,546 |
-| 100 | 744.5 | 0.1290 | −7.96 | 0.0 | 2.3 | 3,018 |
-| 200 | 684.7 | 0.2691 | −33.7 | −13.9 | 9.4 | 2,553 |
-| 300 | 627.7 | 0.4216 | −80.4 | −48.9 | 22.2 | 2,145 |
-| 400 | 573.6 | 0.5882 | −152.1 | −108.8 | 41.2 | 1,792 |
-| 500 | 522.7 | 0.7709 | −253.7 | −198.6 | 67.3 | 1,488 |
-| 600 | 475.3 | 0.9715 | −391.3 | −324.5 (5.41 mil) | 101.4 | 1,230 |
+| 100 | 744.5 | 0.1290 | −7.96 | 0.0 | −2.3 | 3,018 |
+| 200 | 684.7 | 0.2691 | −33.7 | −14.0 | −9.4 | 2,553 |
+| 300 | 627.7 | 0.4216 | −80.4 | −48.9 | −22.2 | 2,145 |
+| 400 | 573.6 | 0.5882 | −152.1 | −108.8 | −41.2 | 1,792 |
+| 500 | 522.7 | 0.7709 | −253.7 | −198.7 | −67.3 | 1,488 |
+| 600 | 475.3 | 0.9715 | −391.3 | −324.5 (5.41 mil) | −101.4 | 1,230 |
+
+Amended 1.1.2: the `windDriftCm` column was printed with the pre-PR #247 sign (positive for wind from 90°); the magnitudes are unchanged. Two path values (200 m, 500 m) are re-rounded from the bore-line column with slope 0.1177 cm/m (they read −13.9 and −198.6).
 
 For comparison, the current engine (golden case `308-win-168gr condA G1`, MV 807.7) at 600 m gives `velocityMps` 807.7, `timeOfFlightSec` 0.743, `dropCm` −270.9 and `windDriftCm` 0.
 
@@ -392,8 +394,8 @@ The hand integration is accurate to about ±0.5 % in v and t and ±1 % in drop. 
 |---|---|
 | `velocityMps` | ±1.0 % |
 | `timeOfFlightSec` | ±1.0 % |
-| `dropCm` at 200–600 m | ±2.0 % (at 100 m: ±0.3 cm) |
-| `windDriftCm` at 200–600 m | ±5.0 % |
+| `dropCm` at 200–600 m | ±2.0 % (at 100 m: ±0.3 cm). Compare with the bore-line column before ELEV-1 and with the path column after it |
+| `windDriftCm` at 200–600 m | ±5.0 % (signed values, so the sign must match) |
 | `energyJoules` | ±2.0 % |
 
 Extra anchors:
@@ -462,7 +464,7 @@ Do this **last**, after N1–N12 pass.
 2b. The golden loop's `dragModel` fallback expression, `expected.dragModel ?? (params.dragModel === 'G7' ? 'G7' : 'G1')`, **stays as it is**. G7 cases now carry a G7 BC, and the G5 cases carry an explicit `expected.dragModel`.
 3. Set `generatedFrom` to `"<short-sha of the commit before the fixture commit> engine.ts simulate (ADR 011 drag calibration)"`.
 4. Append to `amendments`: `"ADR 011: all expected values re-baselined under standard drag (CD_TO_RETARD, BRL G1/G5/G7 Cd tables, vx stop, SD for custom, zero bracket to 0.5 rad); G7 cases gain ballisticCoefficientG7; 2 G5 cases appended"`.
-5. Spot check: in case `308-win-168gr condA G1` (MV 807.7), the 600.x m point has `velocityMps` within ±1 % of 475.8 and `windDriftCm` > 90. If that fails, stop: the physics is wrong, not the fixture.
+5. Spot check: in case `308-win-168gr condA G1` (MV 807.7), the 600.x m point has `velocityMps` within ±1 % of 475.8 and `windDriftCm` < −90 (amended 1.1.2: the fixture's `windDirectionDeg` is 90, so since PR #247 the drift is negative; this read "> 90" before). If that fails, stop: the physics is wrong, not the fixture.
 6. The golden loop assertion is unchanged (exact `toEqual`).
 
 ## 8. Docs

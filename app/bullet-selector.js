@@ -50,7 +50,8 @@ export function createBulletSelectorController(ctx) {
     const b = ctx.getBulletById(id);
     const name = card.querySelector('.bullet-name')?.textContent ?? '';
     const specs = card.querySelector('.bullet-specs')?.textContent ?? '';
-    return [b?.name, b?.shortName, name, specs].filter(Boolean).join(' ').toLowerCase();
+    const badge = card.querySelector('.bullet-badge')?.textContent ?? '';
+    return [b?.name, b?.shortName, name, badge, specs].filter(Boolean).join(' ').toLowerCase();
   }
 
   function syncBulletFilterChips() {
@@ -228,6 +229,7 @@ export function createBulletSelectorController(ctx) {
       onToggle: ctx.onToggleBullet,
       onEdit:   ctx.onEditCustom,
       onDelete: ctx.onDeleteCustom,
+      onSave:   ctx.onSaveShared,
     });
     syncCustomDeleteGuards(list, selectedIds);
     ctx.clearPendingDelete();

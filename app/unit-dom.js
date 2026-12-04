@@ -12,6 +12,7 @@ const UNIT_INPUT_CONFIG = Object.freeze({
   sightHeight:  { kind: 'sightHeight', metric: { min: '10',  max: '100',  step: '0.1'  }, imperial: { min: '0.4',   max: '4',     step: '0.01'  } },
   mvSens:       { kind: 'mvSens',      metric: { min: '-5.5', max: '5.5',  step: '0.05' }, imperial: { min: '-10.025', max: '10.025', step: '0.1'   } },
   mpbrVitalCm:  { kind: 'vitalZone',   metric: { min: '2',   max: '100',  step: '1'    }, imperial: { min: '0.8',   max: '40',    step: '0.1'   } },
+  frhpTargetCm: { kind: 'vitalZone',   metric: { min: '2.5', max: '250',  step: '0.5'  }, imperial: { min: '1',     max: '100',   step: '0.1'   } },
 });
 
 const ALL_UNIT_INPUTS = Object.freeze({
@@ -25,6 +26,7 @@ const ALL_UNIT_INPUTS = Object.freeze({
   sightHeight:   'sightHeight',
   mvSens:        'mvSens',
   mpbrVitalCm:   'vitalZone',
+  frhpTargetCm:  'vitalZone',
   bcCalcWeightG: 'weight',
   bcCalcMvMps:   'velocity',
   bcCalcDropCm:  'drop',

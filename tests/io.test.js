@@ -168,6 +168,77 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
     expect(parsed[0].points[1].rangeMeters).toBe(100);
   });
 
+  describe('ELEV-2 export format (I18, I19)', () => {
+    const FOOTER = '_Drop is measured from the line of sight (negative = below). Wind drift: positive = right. Format version 2._';
+    const points = [
+      { rangeMeters: 0,   dropCm: -3.8, velocityMps: 800, energyJoules: 3500, windDriftCm: 0,    timeOfFlightSec: 0 },
+      { rangeMeters: 100, dropCm: -5,   velocityMps: 750, energyJoules: 3000, windDriftCm: -3.5, timeOfFlightSec: 0.13 },
+    ];
+    const result = (name, provenance) => ({ bullet: { name }, points, ...(provenance ? { provenance } : {}) });
+    const noElevation = { elevation: 'unverified', wind: 'verified' };
+    const noWind = { elevation: 'corrected', wind: 'unverified' };
+    const output = () => global.Blob.mock.calls[global.Blob.mock.calls.length - 1][0][0];
+    /** Data rows of a CSV or Markdown export, split into cells. */
+    const csvRows = () => output().split('\n').slice(1).map(row => row.split(','));
+    const mdRows = () => output().split('\n').filter(l => /^\| \d/.test(l))
+      .map(row => row.split('|').slice(1, -1).map(c => c.trim()));
+
+    test('I18: every JSON result starts with exportVersion 2 and keeps only its own provenance', () => {
+      const computed = { ...result('A'), request: { zeroRangeMeters: 100 } };
+      const imported = { ...result('B', noElevation), maxRangeMeters: 500 };
+      io.exportJSON([computed, imported]);
+      const exported = JSON.parse(output());
+      expect(exported.map(r => Object.keys(r)[0])).toEqual(['exportVersion', 'exportVersion']);
+      expect(exported.map(r => r.exportVersion)).toEqual([2, 2]);
+      expect(exported[0]).not.toHaveProperty('provenance');
+      expect(exported[0].request).toEqual({ zeroRangeMeters: 100 });
+      expect(exported[1].provenance).toEqual(noElevation);
+      expect(exported[1].maxRangeMeters).toBe(500);
+      // Values are re-exported as stored
+      expect(exported[1].points.map(p => [p.dropCm, p.windDriftCm])).toEqual([[-3.8, 0], [-5, -3.5]]);
+      expect(computed).not.toHaveProperty('exportVersion');
+    });
+
+    test('I19: full CSV empties unverified cells and the muzzle angles', () => {
+      io.exportCSV([result('A'), result('E', noElevation), result('W', noWind)], computeAdjustments);
+      // Drop, Wind Drift, MOA, MRAD
+      expect(csvRows().map(r => [r[2], r[5], r[7], r[8]])).toEqual([
+        ['-3.8', '0',    '',    ''],
+        ['-5',   '-3.5', '1.7', '0.5'],
+        ['',     '0',    '',    ''],
+        ['',     '-3.5', '',    ''],
+        ['-3.8', '',     '',    ''],
+        ['-5',   '',     '1.7', '0.5'],
+      ]);
+    });
+
+    test('I19: Markdown dashes unverified cells and the muzzle angles', () => {
+      io.exportMarkdown([result('A'), result('E', noElevation), result('W', noWind)], { computeAdjustments, escapeHtml });
+      // Drop, Wind Drift, MOA, MRAD
+      expect(mdRows().map(r => [r[1], r[4], r[5], r[6]])).toEqual([
+        ['-3.8', '0',    '–',   '–'],
+        ['-5',   '-3.5', '1.7', '0.5'],
+        ['–',    '0',    '–',   '–'],
+        ['–',    '-3.5', '–',   '–'],
+        ['-3.8', '0',    '–',   '–'],
+        ['-5',   '±3.5', '1.7', '0.5'],
+      ]);
+    });
+
+    test.each([['computed', undefined], ['imported', noElevation]])(
+      'I19: the Markdown footer ends every export (%s)', (_label, provenance) => {
+        io.exportMarkdown([result('A', provenance)], { computeAdjustments, escapeHtml });
+        expect(output().endsWith(`\n\n${FOOTER}`)).toBe(true);
+        expect(output().split(FOOTER)).toHaveLength(2);
+      },
+    );
+
+    test('CSV and Markdown keep their columns', () => {
+      io.exportCSV([result('E', noElevation)], computeAdjustments);
+      for (const row of output().split('\n')) expect(row.split(',')).toHaveLength(10);
+    });
+  });
+
   test('exportPNG skips missing canvas and downloads dataURL when canvas exists', () => {
     const toDataURL = jest.fn(() => 'data:image/png;base64,abc');
     HTMLCanvasElement.prototype.toDataURL = toDataURL;
@@ -182,6 +253,63 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
     io.exportPNG('dropChart');
     expect(toDataURL).toHaveBeenCalledWith('image/png');
     expect(anchorClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('IO-IMPORT-TEMP: temperature survives export and import', () => {
+  const { resultSpeedOfSound, speedOfSound } = require('../app/mach.js');
+  const origBlob = global.Blob;
+  const origFileReader = global.FileReader;
+  let blobs;
+
+  beforeEach(() => {
+    blobs = [];
+    global.Blob = jest.fn(parts => { blobs.push(parts[0]); return { parts }; });
+    global.URL.createObjectURL = jest.fn(() => 'blob:mock-url');
+    global.URL.revokeObjectURL = jest.fn();
+    HTMLAnchorElement.prototype.click = jest.fn();
+  });
+
+  afterEach(() => {
+    global.Blob = origBlob;
+    global.FileReader = origFileReader;
+    delete HTMLAnchorElement.prototype.click;
+  });
+
+  async function reimport(text) {
+    global.FileReader = jest.fn(() => ({ readAsText() { this.onload({ target: { result: text } }); } }));
+    const onImported = jest.fn().mockResolvedValue(undefined);
+    await io.importResultsFromFile({ size: text.length }, {
+      hexColorRe: /^#[0-9a-f]{6}$/i, setError: jest.fn(), onImported,
+    });
+    return onImported.mock.calls[0][0];
+  }
+
+  test('Mach values are the same before export, after import and after a second round trip', async () => {
+    const computed = {
+      bullet: { id: 'a', name: 'A' },
+      request: { temperatureC: 38, maxRangeMeters: 100 },
+      points: [0, 100].map(rangeMeters => ({
+        rangeMeters, dropCm: 0, velocityMps: 400 - rangeMeters, energyJoules: 1, windDriftCm: 0, timeOfFlightSec: 0,
+      })),
+    };
+    const mach = results => {
+      io.exportCSV(results, () => ({ moa: 0, mrad: 0 }));
+      return blobs.at(-1).split('\n').slice(1).map(row => row.split(',').at(-1));
+    };
+    const expected = mach([computed]);
+    // The test is only meaningful if 38 °C and the 15 °C fallback differ at this resolution.
+    expect(mach([{ ...computed, request: undefined }])).not.toEqual(expected);
+
+    let results = [computed];
+    for (let trip = 0; trip < 2; trip++) {
+      io.exportJSON(results);
+      results = await reimport(blobs.at(-1));
+      expect(results[0]).not.toHaveProperty('request');
+      expect(results[0].temperatureC).toBe(38);
+      expect(resultSpeedOfSound(results[0])).toBe(speedOfSound(38));
+      expect(mach(results)).toEqual(expected);
+    }
   });
 });
 
@@ -278,7 +406,8 @@ describe('importResultsFromFile', () => {
       bullet: { id: 'x', name: 'Test', muzzleVelocityMps: 800, ballisticCoefficientG7: 0.224 },
       points: [{ rangeMeters: 0, dropCm: 0, coriolisVerticalCm: 1.2 }],
       maxOrdinateCm: 5,
-    }]);
+      provenance: { elevation: 'unverified', wind: 'verified' },
+    }], expect.any(Set));
   });
 
   test('accepts null for optional BC fields (G5/G7) and omits them from imported bullet', async () => {
@@ -296,7 +425,83 @@ describe('importResultsFromFile', () => {
     expect(onImported).toHaveBeenCalledWith([{
       bullet: { id: 'x', name: 'Test', muzzleVelocityMps: 800 },
       points: [],
-    }]);
+      provenance: { elevation: 'unverified', wind: 'verified' },
+    }], expect.any(Set));
+  });
+
+  describe('max range and temperature', () => {
+    /** Import one result whose extra JSON members are given as raw text. */
+    async function importMembers(members) {
+      const payload = `[{"bullet":{"id":"x","name":"Test"},"points":[]${members}}]`;
+      mockReaderWithText(payload);
+      const setError = jest.fn();
+      const onImported = jest.fn().mockResolvedValue(undefined);
+      await io.importResultsFromFile({ size: payload.length }, {
+        hexColorRe: HEX_COLOR_RE, setError, onImported,
+      });
+      expect(setError.mock.calls).toEqual([[null]]);
+      return onImported.mock.calls[0][0][0];
+    }
+    // A file without exportVersion is legacy; with no points its elevation cannot be converted.
+    const bare = {
+      bullet: { id: 'x', name: 'Test' },
+      points: [],
+      provenance: { elevation: 'unverified', wind: 'verified' },
+    };
+
+    test.each(['0.5', '914.44', '5000'])(
+      'keeps max range %s and the temperature from request, and nothing else of it', async value => {
+        const result = await importMembers(
+          `,"request":{"maxRangeMeters":${value},"zeroRangeMeters":100,"temperatureC":-40}`,
+        );
+        expect(result).toStrictEqual({ ...bare, maxRangeMeters: Number(value), temperatureC: -40 });
+      });
+
+    test.each(['-50', '0', '15.5', '60'])('keeps the temperature %s from request or the top level', async value => {
+      const expected = { ...bare, temperatureC: Number(value) };
+      expect(await importMembers(`,"request":{"temperatureC":${value}}`)).toStrictEqual(expected);
+      expect(await importMembers(`,"temperatureC":${value}`)).toStrictEqual(expected);
+    });
+
+    test('prefers the request temperature over a top-level one', async () => {
+      const result = await importMembers(',"request":{"temperatureC":30},"temperatureC":-10');
+      expect(result.temperatureC).toBe(30);
+    });
+
+    test.each([
+      '"30"', '""', 'true', 'null', '[30]', '{}', '{"valueOf":30}',
+      '-50.01', '60.01', '-273.15', '1e999', '-1e999',
+    ])('ignores the unusable temperature %s without failing the import', async value => {
+      expect(await importMembers(`,"request":{"temperatureC":${value}}`)).toStrictEqual(bare);
+      expect(await importMembers(`,"temperatureC":${value}`)).toStrictEqual(bare);
+    });
+
+    test('ignores a temperature reached only through __proto__', async () => {
+      expect(await importMembers(',"request":{"__proto__":{"temperatureC":30}}')).toStrictEqual(bare);
+    });
+
+    test('keeps the top-level value written when an import is exported again', async () => {
+      expect(await importMembers(',"maxRangeMeters":1200')).toStrictEqual({ ...bare, maxRangeMeters: 1200 });
+    });
+
+    test('prefers the request value over a top-level one', async () => {
+      const result = await importMembers(',"request":{"maxRangeMeters":800},"maxRangeMeters":1200');
+      expect(result.maxRangeMeters).toBe(800);
+    });
+
+    test.each([
+      '"1000"', '""', 'true', 'null', '[1000]', '{}', '{"valueOf":1000}',
+      '0', '-1', '-1e999', '5000.01', '1e999',
+    ])('ignores the unusable value %s without failing the import', async value => {
+      expect(await importMembers(`,"request":{"maxRangeMeters":${value}}`)).toStrictEqual(bare);
+      expect(await importMembers(`,"maxRangeMeters":${value}`)).toStrictEqual(bare);
+    });
+
+    test.each([
+      'null', '"1000"', '1000', 'true', '[1000]', '{}', '{"__proto__":{"maxRangeMeters":1000}}',
+    ])('ignores the request %s', async request => {
+      expect(await importMembers(`,"request":${request}`)).toStrictEqual(bare);
+    });
   });
 
   test('preserves valid hexColor and reports error if onImported rejects', async () => {

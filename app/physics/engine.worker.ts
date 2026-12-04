@@ -1,10 +1,10 @@
 /// <reference no-default-lib="true" />
 /// <reference lib="webworker" />
 import { simulate, solveBC, solveTruedMV, solveTruedBC, TrajectoryInputError } from './engine.ts';
-import { packPoints } from './packed-points.ts';
+import { packPoints, packEnergySamples } from './packed-points.ts';
 import type {
   WorkerRequest, WorkerSuccessResponse, WorkerSolveBCResponse,
-  WorkerSolveTruedMVResponse, WorkerErrorResponse,
+  WorkerSolveTruedMVResponse, WorkerEnergyProfileResponse, WorkerErrorResponse,
 } from './types.ts';
 
 self.addEventListener('message', (evt: MessageEvent<WorkerRequest>) => {
@@ -54,6 +54,11 @@ self.addEventListener('message', (evt: MessageEvent<WorkerRequest>) => {
   const { id, bullet, params } = evt.data;
   try {
     const result = simulate(bullet, params);
+    if (evt.data.type === 'energyProfile') {
+      const samples = packEnergySamples(result.points);
+      self.postMessage({ id, samples } satisfies WorkerEnergyProfileResponse, [samples.buffer]);
+      return;
+    }
     const { buffer, hasCoriolis, hasEotvos } = packPoints(result.points);
     const response: WorkerSuccessResponse = {
       id,

@@ -1,11 +1,11 @@
 import {
-  simulateAsync, solveBCAsync, solveTruedMVAsync, solveTruedBCAsync,
+  simulateAsync, solveBCAsync, solveTruedMVAsync, solveTruedBCAsync, energyProfileAsync,
   _resetForTest, _getMaxPoolSize,
   prewarmPhysicsWorker, simulationCacheKey, _clearCacheForTest, MAX_CACHE_ENTRIES,
 } from '../../app/physics/engine-async.ts';
 import { simulate, TrajectoryInputError } from '../../app/physics/engine.ts';
 import { createPhysicsWorker } from '../../app/physics/create-physics-worker.ts';
-import { packPoints, unpackPoints } from '../../app/physics/packed-points.ts';
+import { packPoints, unpackPoints, packEnergySamples } from '../../app/physics/packed-points.ts';
 import type { EffectiveDragModel, TrajectoryPoint } from '../../app/physics/types.ts';
 import '../../app/physics/engine.worker.ts';
 
@@ -460,6 +460,108 @@ describe('PERF-19: bounded LRU simulation result cache', () => {
     await expect(
       solveBCAsync({ weightG: 10, mvMps: 800, measuredDropCm: -50, rangeM: 500, altM: 0, tempC: 15 }, { signal: ac.signal }),
     ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S25-8: energyProfileAsync', () => {
+  const bullet = { id: 'x', bulletWeightGrams: 9, muzzleVelocityMps: 850, ballisticCoefficient: 0.45 } as any;
+  const params = { zeroRangeMeters: 100, maxRangeMeters: 500, stepMeters: 0.25, windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15 } as any;
+  const sent = (call: number) => workerInst.postMessage.mock.calls[call]![0] as { id: number; type?: string };
+  const reply = (call: number, samples = Float64Array.of(0, 3000)) => {
+    workerInst._emit({ id: sent(call).id, samples });
+    return samples;
+  };
+
+  test('asks the worker for an energy profile and resolves with its samples untouched', async () => {
+    const promise = energyProfileAsync(bullet, params);
+    expect(sent(0)).toEqual({ type: 'energyProfile', id: expect.any(Number), bullet, params });
+    const samples = reply(0);
+    await expect(promise).resolves.toBe(samples);
+  });
+
+  test('is never answered from a cache', async () => {
+    const first = energyProfileAsync(bullet, params);
+    reply(0);
+    await first;
+    const second = energyProfileAsync(bullet, params);
+    expect(workerInst.postMessage).toHaveBeenCalledTimes(2);
+    reply(1);
+    await second;
+    // A simulation with the same inputs is not served by the profile either.
+    void simulateAsync(bullet, params);
+    expect(workerInst.postMessage).toHaveBeenCalledTimes(3);
+    expect(sent(2).type).toBeUndefined();
+  });
+
+  test('does not take room in, or evict from, the simulation cache', async () => {
+    const kept = simulateAsync(bullet, params);
+    workerInst._emit(makePackedResponse(sent(0).id, [SAMPLE_POINT]));
+    await kept;
+    for (let i = 1; i <= MAX_CACHE_ENTRIES + 1; i++) {
+      const run = energyProfileAsync(bullet, { ...params, maxRangeMeters: 500 + i });
+      reply(i);
+      await run;
+    }
+    const posted = workerInst.postMessage.mock.calls.length;
+    await expect(simulateAsync(bullet, params)).resolves.toMatchObject({ points: [SAMPLE_POINT] });
+    expect(workerInst.postMessage).toHaveBeenCalledTimes(posted);
+  });
+
+  test('never sends a run that is cancelled while queued', async () => {
+    const origHc = Object.getOwnPropertyDescriptor(navigator, 'hardwareConcurrency');
+    Object.defineProperty(navigator, 'hardwareConcurrency', { value: 1, configurable: true });
+    try {
+      const first = energyProfileAsync(bullet, params);
+      const controller = new AbortController();
+      const queued = energyProfileAsync(bullet, params, { signal: controller.signal });
+      controller.abort();
+      await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+      reply(0);
+      await first;
+      expect(workerInst.postMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      if (origHc) Object.defineProperty(navigator, 'hardwareConcurrency', origHc);
+    }
+  });
+
+  test('rejects a cancelled run that is in flight and ignores its late reply', async () => {
+    const controller = new AbortController();
+    const promise = energyProfileAsync(bullet, params, { signal: controller.signal });
+    controller.abort();
+    await expect(promise).rejects.toMatchObject({ name: 'AbortError' });
+    expect(() => reply(0)).not.toThrow();
+  });
+
+  test('worker replies with transferred [range, energy] pairs only', () => {
+    const postSpy = jest.spyOn(self, 'postMessage').mockImplementation(() => {});
+    try {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'energyProfile', id: 21, bullet, params }, origin: '',
+      }));
+      expect(postSpy).toHaveBeenCalledTimes(1);
+      const [msg, transfer] = postSpy.mock.calls[0] as unknown as [any, Transferable[]];
+      expect(Object.keys(msg).sort()).toEqual(['id', 'samples']);
+      expect(msg.id).toBe(21);
+      expect(msg.samples).toEqual(packEnergySamples(simulate(bullet, params).points));
+      expect(transfer).toEqual([msg.samples.buffer]);
+    } finally {
+      postSpy.mockRestore();
+    }
+  });
+
+  test('worker reports an invalid profile request as an input error', () => {
+    const postSpy = jest.spyOn(self, 'postMessage').mockImplementation(() => {});
+    try {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'energyProfile', id: 22, bullet, params: { ...params, maxRangeMeters: 99999 } }, origin: '',
+      }));
+      expect(postSpy).toHaveBeenCalledWith({
+        id: 22, error: expect.objectContaining({ field: 'maxRangeMeters' }),
+      });
+    } finally {
+      postSpy.mockRestore();
+    }
   });
 });
 

@@ -1147,6 +1147,134 @@ describe('renderCustomBulletGroup', () => {
   });
 });
 
+// ── M-Shared: shared bullet cards (S25-10) ────────────────────────────────────
+describe('renderCustomBulletGroup — shared bullets (S25-10)', () => {
+  let listEl;
+  const noop = () => {};
+
+  beforeEach(() => {
+    listEl = document.createElement('div');
+    document.body.appendChild(listEl);
+  });
+
+  afterEach(() => {
+    document.body.removeChild(listEl);
+  });
+
+  function makeSharedBullet(overrides = {}) {
+    return {
+      ...toBullet(makeRecord()),
+      source: 'shared',
+      ...overrides,
+    };
+  }
+
+  test('shared card shows "Shared" badge and no Edit/Delete buttons', () => {
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    expect(card.querySelector('.bullet-badge--shared')).not.toBeNull();
+    expect(card.querySelector('.bullet-badge--shared').textContent).toBe('Shared');
+    expect(card.querySelector('.bullet-edit-btn')).toBeNull();
+    expect(card.querySelector('.bullet-delete-btn')).toBeNull();
+  });
+
+  test('shared card shows Save button', () => {
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    const saveBtn = card.querySelector('.bullet-save-btn');
+    expect(saveBtn).not.toBeNull();
+    expect(saveBtn.textContent).toBe('Save');
+    expect(saveBtn.type).toBe('button');
+  });
+
+  test('Save button has accessible aria-label', () => {
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const saveBtn = listEl.querySelector('.bullet-save-btn');
+    expect(saveBtn.getAttribute('aria-label')).toBe('Save ' + b.name + ' to my custom bullets');
+  });
+
+  test('UX-SHARE-COPY: the badge sits between the name and the specs', () => {
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    const badge = card.querySelector('.bullet-badge--shared');
+    expect(badge.parentElement).toBe(card);
+    expect(badge.previousElementSibling.className).toBe('bullet-name');
+    expect(badge.nextElementSibling.className).toBe('bullet-specs');
+    expect(card.querySelector('.bullet-name').textContent).toBe(b.name);
+    expect(card.querySelectorAll('.bullet-badge')).toHaveLength(1);
+  });
+
+  test('UX-SHARE-COPY: the badge is named by its visible text, inside the card\'s name', () => {
+    renderCustomBulletGroup(listEl, [makeSharedBullet()], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    const badge = card.querySelector('.bullet-badge--shared');
+    // ARIA does not allow naming a plain span, and hiding it would drop it from the card's name.
+    expect(badge.hasAttribute('aria-label')).toBe(false);
+    expect(badge.hasAttribute('aria-hidden')).toBe(false);
+    expect(card.hasAttribute('aria-label')).toBe(false);
+    expect(card.textContent).toContain('Shared');
+  });
+
+  test('Save button click calls onSave(id) and not onToggle', () => {
+    const saveFn = jest.fn();
+    const toggleFn = jest.fn();
+    const b = makeSharedBullet();
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: toggleFn, onEdit: noop, onDelete: noop, onSave: saveFn,
+    });
+    const saveBtn = listEl.querySelector('.bullet-save-btn');
+    saveBtn.click();
+    expect(saveFn).toHaveBeenCalledWith(b.id);
+    expect(toggleFn).not.toHaveBeenCalled();
+  });
+
+  test('regular (non-shared) card still shows Edit/Delete, no Shared badge', () => {
+    const b = toBullet(makeRecord());
+    renderCustomBulletGroup(listEl, [b], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const card = listEl.querySelector('.bullet-card--custom');
+    expect(card.querySelector('.bullet-edit-btn')).not.toBeNull();
+    expect(card.querySelector('.bullet-delete-btn')).not.toBeNull();
+    expect(card.querySelector('.bullet-badge--shared')).toBeNull();
+    expect(card.querySelector('.bullet-save-btn')).toBeNull();
+  });
+
+  test('mixed list: regular and shared cards render correctly', () => {
+    const reg = toBullet(makeRecord());
+    const shared = makeSharedBullet({ id: 'usr-aabbccddeeff0011', name: 'Shared Load', shortName: 'SL' });
+    renderCustomBulletGroup(listEl, [reg, shared], {
+      selectedIds: new Set(), storageStatus: 'ok',
+      onToggle: noop, onEdit: noop, onDelete: noop, onSave: noop,
+    });
+    const cards = listEl.querySelectorAll('.bullet-card--custom');
+    expect(cards).toHaveLength(2);
+    expect(cards[0].querySelector('.bullet-edit-btn')).not.toBeNull();
+    expect(cards[1].querySelector('.bullet-badge--shared')).not.toBeNull();
+  });
+});
+
 // ── M2: syncCustomRovingTabindex ──────────────────────────────────────────────
 describe('syncCustomRovingTabindex', () => {
   test('no-op when container missing or empty', () => {

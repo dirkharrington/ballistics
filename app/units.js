@@ -34,8 +34,8 @@ export const J_PER_FTLB   = 1.35582;
 export const G_PER_GRAIN  = 0.06479891;
 export const MM_PER_INCH  = 25.4;
 export const HPA_PER_INHG = 33.8638866667;
-// Forbidden chars: C0/C1 controls and bidi overrides
-export const FORBIDDEN_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
+// Forbidden chars: C0/C1 controls, soft hyphen, zero-width/directional marks, line/para separators, bidi overrides, BOM
+export const FORBIDDEN_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/;
 // 1 fps/°F = 0.3048 m/s per (5/9)°C = 0.54864 m/s/°C
 const MPS_PER_C_PER_FPS_PER_F = M_PER_FOOT * 9 / 5;
 

@@ -2,6 +2,7 @@ import BULLET_CATALOG from 'virtual:bullet-catalog';
 import { escapeHtml, formatNumber, computeAdjustments, _setSimulationError } from './prefs.js';
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { TRANSONIC_MACH, SUBSONIC_MACH, resultSpeedOfSound, machRangeText } from './mach.js';
+import { isElevationTrusted, isWindTrusted, formatUnverified } from './provenance.js';
 
 // ── Constants & colour helpers ────────────────────────────────────────────────
 
@@ -25,6 +26,7 @@ const LIGHT_CHART_PALETTE = Object.freeze({
   legendColor: '#1a2a38',
   axisTitleColor: '#334e68',
   tickColor: '#486581',
+  axisLineColor: '#7090a8',
   gridColor: 'rgba(148,163,184,0.45)',
   tooltipBg: '#ffffff',
   tooltipBorder: '#b0c4d8',
@@ -39,6 +41,7 @@ const DARK_CHART_PALETTE = Object.freeze({
   legendColor: '#c8dde8',
   axisTitleColor: '#7a9eb0',
   tickColor: '#7a9eb0',
+  axisLineColor: '#5a7e92',
   gridColor: 'rgba(30,48,64,0.6)',
   tooltipBg: '#141d26',
   tooltipBorder: '#1e3040',
@@ -97,12 +100,106 @@ export function _warmChart() {
   return _loadChart().catch(() => {});
 }
 
+// ── Axis colours ──────────────────────────────────────────────────────────────
+
+const AXIS_FONT = Object.freeze({ family: 'Share Tech Mono', size: 9 });
+
+/** Charts owned by other modules that follow theme changes. */
+const _themedCharts = new Set();
+
+/** Title, tick and axis-line options for one scale, in the colours of the current theme. */
+export function axisStyle(title) {
+  const palette = getChartThemePalette(_activeTheme());
+  return {
+    title:  { display: true, text: title, color: palette.axisTitleColor, font: { ...AXIS_FONT } },
+    ticks:  { color: palette.tickColor, font: { ...AXIS_FONT } },
+    border: { color: palette.axisLineColor },
+  };
+}
+
+/** Recolour the axes of `chart` on later theme changes; returns a function that stops. */
+export function followChartTheme(chart) {
+  _themedCharts.add(chart);
+  return () => _themedCharts.delete(chart);
+}
+
+function _paintScaleTheme(scales, palette) {
+  if (!scales) return;
+  for (const scale of Object.values(scales)) {
+    if (scale.title) scale.title.color = palette.axisTitleColor;
+    if (scale.ticks) scale.ticks.color = palette.tickColor;
+    if (scale.border) scale.border.color = palette.axisLineColor;
+    if (scale.grid && scale.grid.drawOnChartArea !== false) {
+      scale.grid.color = palette.gridColor;
+    }
+  }
+}
+
 // ── Chart annotation helpers ──────────────────────────────────────────────────
 
-/** Draw a vertical dashed annotation line with a text label. */
-export function drawVLine(ctx, xScale, chartArea, ann) {
-  // Clamp to scale.max so a value beyond the range doesn't escape the chart area
-  const xPx = xScale.getPixelForValue(Math.min(ann.value, xScale.max));
+const ANN_FONT = '9px "Share Tech Mono", monospace';
+// Label layout in pixels: x offset from its line, first baseline below the chart top,
+// row pitch, extent above and below the baseline, and the minimum space between labels.
+const LABEL_OFFSET_X  = 3;
+const LABEL_FIRST_Y   = 10;
+const LABEL_ROW       = 11;
+const LABEL_ASCENT    = 8;
+const LABEL_DESCENT   = 2;
+const LABEL_GAP_X     = 2;
+
+// Clamp to scale.max so a value beyond the range doesn't escape the chart area
+function _vLineX(xScale, ann) {
+  return xScale.getPixelForValue(Math.min(ann.value, xScale.max));
+}
+
+function _labelBox(x, y, width) {
+  return { x, y, right: x + width, top: y - LABEL_ASCENT, bottom: y + LABEL_DESCENT };
+}
+
+function _boxesOverlap(a, b) {
+  return a.x < b.right + LABEL_GAP_X && b.x < a.right + LABEL_GAP_X
+    && a.top < b.bottom && b.top < a.bottom;
+}
+
+/**
+ * Positions for the labels of `stack` annotations so that none overlaps another label or
+ * leaves the chart area. A label sits right of its line, or left of it when no row on the
+ * right is free. Rows are tried starting at `ann.row` (modulo the number that fit),
+ * wrapping around to the top. Labels of other annotations stay where they are always
+ * drawn and are avoided.
+ * @returns {Map<object, {x:number, y:number}|null>} null when no free position exists
+ */
+function _layoutStackedLabels(ctx, { x: xScale, y: yScale }, chartArea, annotations) {
+  const positions = new Map();
+  const stacked = annotations.filter(a => a.stack);
+  if (!stacked.length) return positions;
+  const { left, right, top, bottom } = chartArea;
+  ctx.font = ANN_FONT;
+  const widthOf = ann => ctx.measureText(ann.label).width;
+  const taken = annotations.filter(a => !a.stack).map(a => (a.type === 'vertical'
+    ? _labelBox(_vLineX(xScale, a) + LABEL_OFFSET_X, top + LABEL_FIRST_Y, widthOf(a))
+    : _labelBox(left + LABEL_OFFSET_X, yScale.getPixelForValue(a.value) - 4, widthOf(a))));
+  const rowCount = Math.floor((bottom - top - LABEL_FIRST_Y - LABEL_DESCENT) / LABEL_ROW) + 1;
+  for (const ann of stacked) {
+    const xPx   = _vLineX(xScale, ann);
+    const width = widthOf(ann);
+    const rows  = Array.from({ length: rowCount }, (_, i) => (ann.row + i) % rowCount);
+    const free  = [xPx + LABEL_OFFSET_X, xPx - LABEL_OFFSET_X - width]
+      .filter(x => x >= left && x + width <= right)
+      .flatMap(x => rows.map(row => _labelBox(x, top + LABEL_FIRST_Y + row * LABEL_ROW, width)))
+      .find(box => !taken.some(other => _boxesOverlap(box, other)));
+    if (free) taken.push(free);
+    positions.set(ann, free ?? null);
+  }
+  return positions;
+}
+
+/**
+ * Draw a vertical dashed annotation line with a text label. `position` overrides the
+ * default label position; null draws the line alone.
+ */
+export function drawVLine(ctx, xScale, chartArea, ann, position) {
+  const xPx = _vLineX(xScale, ann);
   ctx.beginPath();
   ctx.moveTo(xPx, chartArea.top);
   ctx.lineTo(xPx, chartArea.bottom);
@@ -110,10 +207,16 @@ export function drawVLine(ctx, xScale, chartArea, ann) {
   ctx.lineWidth = 1;
   ctx.setLineDash([4, 4]);
   ctx.stroke();
+  // No free position: the line, in its bullet's color, is drawn without a label
+  if (position === null) return;
   ctx.fillStyle = ann.color;
-  ctx.font = '9px "Share Tech Mono", monospace';
+  ctx.font = ANN_FONT;
   ctx.textAlign = 'left';
-  ctx.fillText(ann.label, xPx + 3, chartArea.top + 10);
+  ctx.fillText(
+    ann.label,
+    position?.x ?? xPx + LABEL_OFFSET_X,
+    position?.y ?? chartArea.top + LABEL_FIRST_Y,
+  );
 }
 
 /** Draw a horizontal dashed annotation line with a text label. */
@@ -127,15 +230,15 @@ export function drawHLine(ctx, yScale, chartArea, ann) {
   ctx.setLineDash([4, 4]);
   ctx.stroke();
   ctx.fillStyle = ann.color;
-  ctx.font = '9px "Share Tech Mono", monospace';
+  ctx.font = ANN_FONT;
   ctx.textAlign = 'left';
-  ctx.fillText(ann.label, chartArea.left + 3, yPx - 4);
+  ctx.fillText(ann.label, chartArea.left + LABEL_OFFSET_X, yPx - 4);
 }
 
 /**
  * Build a Chart.js plugin that draws dashed annotation lines after each render.
  *
- * @param {Array<{type:'vertical'|'horizontal', value:number, label:string, color:string}>} annotations
+ * @param {Array<{type:'vertical'|'horizontal', value:number, label:string, color:string, row?:number, stack?:boolean}>} annotations
  * @returns {object} Chart.js plugin object
  */
 export function annotationPlugin(annotations) {
@@ -145,13 +248,55 @@ export function annotationPlugin(annotations) {
       if (!annotations.length) return;
       const { ctx, scales: { x, y }, chartArea } = chart;
       ctx.save();
+      const positions = _layoutStackedLabels(ctx, chart.scales, chartArea, annotations);
       for (const ann of annotations) {
-        if (ann.type === 'vertical') drawVLine(ctx, x, chartArea, ann);
+        if (ann.type === 'vertical') drawVLine(ctx, x, chartArea, ann, positions.get(ann));
         else                         drawHLine(ctx, y, chartArea, ann);
       }
       ctx.restore();
     },
   };
+}
+
+const SONIC_SAME_LINE_METERS = 5;
+const SONIC_STAGGER_METERS = 20;
+
+/**
+ * True when the result went subsonic before max range. The engine reports max range
+ * (rounded to 0.1 m) as the limit of a bullet that never did, and a value beyond it
+ * when the crossing came after. Computed results carry max range on `request`, imported
+ * ones on `maxRangeMeters`; unverifiable without either, so false then.
+ */
+function _goesSubsonic(r) {
+  const maxRange = r.request?.maxRangeMeters ?? r.maxRangeMeters;
+  return r.supersonicLimitMeters < maxRange - 0.1;
+}
+
+/**
+ * Supersonic-limit lines for the drop and velocity charts. Returns `sharedAnns` for a
+ * single result, or when every result shares one limit; otherwise one "Trans." line
+ * per distinct limit, skipping results still supersonic at max range.
+ */
+function _compareSonicAnns(results, sys, sharedAnns) {
+  if (results.length < 2) return sharedAnns;
+  const eligible = results.filter(_goesSubsonic)
+    .sort((a, b) => a.supersonicLimitMeters - b.supersonicLimitMeters);
+  const lines = [];
+  let anchor = -Infinity;
+  let row = 0;
+  for (const r of eligible) {
+    const limit = r.supersonicLimitMeters;
+    const gap = Math.round((limit - anchor) * 10) / 10;
+    if (gap <= SONIC_SAME_LINE_METERS) continue;
+    row = gap <= SONIC_STAGGER_METERS ? row + 1 : 0;
+    anchor = limit;
+    const value = toDisplay('range', limit, sys);
+    lines.push({
+      type: 'vertical', value, row, stack: true, color: colorFor(r.bullet),
+      label: `Trans. ${Math.round(value)} ${unitLabel('range', sys)}`,
+    });
+  }
+  return lines.length === 1 && eligible.length === results.length ? sharedAnns : lines;
 }
 
 /** Crosshair plugin — draws a vertical dashed line at the hovered/pinned data index. */
@@ -262,22 +407,27 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
   const fmtAdj = v => `${sign(v)}${v.toFixed(1)}`;
   for (let i = 0; i < results.length; i++) {
     const entry = _readoutCache.rows[i];
-    const p = results[i].points[dataIndex];
+    const r = results[i];
+    const p = r.points[dataIndex];
     if (!p) {
       entry.row.style.display = 'none';
       continue;
     }
     entry.row.style.display = '';
+    const showElev = isElevationTrusted(r);
+    const showWind = isWindTrusted(r);
     const dropVal   = toDisplay('drop', p.dropCm, sys);
     const adj       = computeAdjustments(p.dropCm, p.rangeMeters);
     const velVal    = toDisplay('velocity', p.velocityMps, sys);
     const energyVal = toDisplay('energy', p.energyJoules, sys);
     const windVal   = toDisplay('drift', p.windDriftCm, sys);
-    entry.dropCell.textContent   = `${sign(dropVal)}${dropVal} ${dUnit}`;
-    entry.elevCell.textContent   = `${fmtAdj(adj.moa)} MOA / ${fmtAdj(adj.mrad)} MRAD`;
+    entry.dropCell.textContent   = showElev ? `${sign(dropVal)}${dropVal} ${dUnit}` : '–';
+    entry.elevCell.textContent   = showElev ? `${fmtAdj(adj.moa)} MOA / ${fmtAdj(adj.mrad)} MRAD` : '–';
     entry.velCell.textContent    = `${velVal} ${vUnit}`;
     entry.energyCell.textContent = `${energyVal} ${eUnit}`;
-    entry.windCell.textContent   = `${sign(windVal)}${windVal} ${drUnit}`;
+    entry.windCell.textContent   = showWind
+      ? `${sign(windVal)}${windVal} ${drUnit}`
+      : `${formatUnverified(windVal)} ${drUnit}`;
 
     if (anySpin) {
       entry.spinCell.textContent = p.spinDriftCm > 0
@@ -474,6 +624,9 @@ export function _detectUpdateMode(prevResults, newResults, prevSys, newSys) {
     // Identity and color
     if (prevR.bullet.name     !== newR.bullet.name)     return 'full';
     if (prevR.bullet.hexColor !== newR.bullet.hexColor) return 'full';
+    // Provenance decides which datasets exist
+    if (prevR.provenance?.elevation !== newR.provenance?.elevation) return 'full';
+    if (prevR.provenance?.wind      !== newR.provenance?.wind)      return 'full';
     // Result-level fields that drive annotations and stat cards
     if (prevR.supersonicLimitMeters  !== newR.supersonicLimitMeters)  return 'full';
     if (prevR.maxOrdinateCm          !== newR.maxOrdinateCm)          return 'full';
@@ -525,6 +678,9 @@ function _statCardsHtml(results, unitSystem) {
         const supDisp = toDisplay('range', Number(r.supersonicLimitMeters), sys);
         const maxOrdDisp = toDisplay('drop', Number(r.maxOrdinateCm), sys);
         const maxOrdRangeDisp = toDisplay('range', Number(r.maxOrdinateRangeMeters), sys);
+        const maxOrdLine = isElevationTrusted(r)
+          ? `<span style="color:var(--text)">${maxOrdDisp}</span> ${dUnit} max ordinate @ ${maxOrdRangeDisp} ${rUnit}`
+          : '<span style="color:var(--text)">–</span> max ordinate';
         return `
         <div class="stat-card" style="--bullet-color:${color}">
           <div class="stat-label" style="color:${color}">${escapeHtml(r.bullet.name)}</div>
@@ -534,7 +690,7 @@ function _statCardsHtml(results, unitSystem) {
             <span style="color:var(--text)">⚡ ${formatNumber(meDisp)}</span> ${eUnit} muzzle energy<br>
             ${effMvLine}
             <span style="color:var(--text)">${supDisp}</span> ${rUnit} supersonic${daLine}<br>
-            <span style="color:var(--text)">${maxOrdDisp}</span> ${dUnit} max ordinate @ ${maxOrdRangeDisp} ${rUnit}<br>
+            ${maxOrdLine}<br>
             <span style="color:var(--text)">${machRangeText(r, TRANSONIC_MACH, sys)}</span> transonic (Mach ${TRANSONIC_MACH}, ambient)<br>
             <span style="color:var(--text)">${machRangeText(r, SUBSONIC_MACH, sys)}</span> subsonic (Mach ${SUBSONIC_MACH.toFixed(1)}, ambient)
           </div>
@@ -552,7 +708,9 @@ export function renderStatCards(results, container, unitSystem = 'metric') {
 
 /** Human-readable wind subtitle showing speed and compass direction. */
 export function windChartSubtitle(req, unitSystem = 'metric') {
-  if (!req.windSpeedKph) return 'no wind';
+  // Imported results carry no request: say so rather than claim there was no wind.
+  if (!Number.isFinite(req.windSpeedKph)) return 'wind not recorded';
+  if (req.windSpeedKph === 0) return 'no wind';
   const sys   = normalizeUnitSystem(unitSystem);
   const dir   = req.windDirectionDeg ?? 90;
   const dirs  = ['N','NE','E','SE','S','SW','W','NW','N'];
@@ -579,16 +737,12 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
   const scales = def.scales ?? {
     x: {
       type: 'linear',
-      title: { display: true, text: `Range (${unitLabel('range', sys)})`, color: palette.axisTitleColor,
-               font: { family: 'Share Tech Mono', size: 9 } },
+      ...axisStyle(`Range (${unitLabel('range', sys)})`),
       grid: { color: palette.gridColor },
-      ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } },
     },
     y: {
-      title: { display: true, text: def.yLabel, color: palette.axisTitleColor,
-               font: { family: 'Share Tech Mono', size: 9 } },
+      ...axisStyle(def.yLabel),
       grid: { color: palette.gridColor },
-      ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } },
     },
   };
   return {
@@ -630,9 +784,14 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
   };
 }
 
+/** Series that are withheld from a chart when the result's provenance does not vouch for them. */
+const SERIES_TRUST = Object.freeze({ dropCm: isElevationTrusted, windDriftCm: isWindTrusted });
+
 function _buildTrajectoryDatasets(def, results, unitSystem) {
   const sys = normalizeUnitSystem(unitSystem);
-  const datasets = results.map(r => ({
+  const isShown = SERIES_TRUST[def.key];
+  const shown = isShown ? results.filter(r => isShown(r)) : results;
+  const datasets = shown.map(r => ({
     label:            r.bullet.name,
     bulletId:         r.bullet.id,
     data:             r.points.map(p => ({
@@ -696,7 +855,7 @@ function _buildAdjustmentDatasets(results, unitSystem) {
   const sys          = normalizeUnitSystem(unitSystem);
   const moaDatasets  = [];
   const mradDatasets = [];
-  results.forEach(r => {
+  results.filter(r => isElevationTrusted(r)).forEach(r => {
     const color   = colorFor(r.bullet);
     const tension = _lineTension(r.points);
     const len     = r.points.length;
@@ -704,7 +863,8 @@ function _buildAdjustmentDatasets(results, unitSystem) {
     const mradData = new Array(len);
     for (let i = 0; i < len; i++) {
       const p = r.points[i];
-      const a = computeAdjustments(p.dropCm, p.rangeMeters);
+      // No angle exists at the muzzle: leave a gap
+      const a = p.rangeMeters === 0 ? { moa: null, mrad: null } : computeAdjustments(p.dropCm, p.rangeMeters);
       const x = toDisplay('range', p.rangeMeters, sys);
       moaData[i]  = { x, y: a.moa };
       mradData[i] = { x, y: a.mrad };
@@ -748,7 +908,7 @@ export function destroyCharts() {
   _teardownChartObserver();
 }
 
-/** Update Chart.js legend, scales, gridlines, annotations, and tooltip colours to match the active theme. */
+/** Update Chart.js legend, scales, gridlines, annotations, tooltips, and followed charts to match the active theme. */
 export function _applyChartTheme(theme) {
   const palette = getChartThemePalette(theme);
   for (const [id, chart] of Object.entries(charts)) {
@@ -766,15 +926,7 @@ export function _applyChartTheme(theme) {
       plugins.tooltip.titleColor      = palette.tooltipTitle;
       plugins.tooltip.bodyColor       = palette.tooltipBody;
     }
-    if (opts.scales) {
-      for (const scale of Object.values(opts.scales)) {
-        if (scale.title) scale.title.color = palette.axisTitleColor;
-        if (scale.ticks) scale.ticks.color = palette.tickColor;
-        if (scale.grid && scale.grid.drawOnChartArea !== false) {
-          scale.grid.color = palette.gridColor;
-        }
-      }
-    }
+    _paintScaleTheme(opts.scales, palette);
     const meta = _chartMeta[id];
     if (meta?.annotations) {
       for (const ann of meta.annotations) {
@@ -783,6 +935,10 @@ export function _applyChartTheme(theme) {
         }
       }
     }
+    chart.update('none');
+  }
+  for (const chart of _themedCharts) {
+    _paintScaleTheme(chart.options?.scales, palette);
     chart.update('none');
   }
 }
@@ -847,18 +1003,22 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   const machAnn = first
     ? [{ type: 'horizontal', value: toDisplay('velocity', TRANSONIC_MACH * resultSpeedOfSound(first), sys), label: `Mach ${TRANSONIC_MACH}`, color: SONIC_COLOR }]
     : [];
-  const dropAnns = first
+  const compareSonicAnns = _compareSonicAnns(results, sys, sonicAnn);
+  const ordinate = results.find(r => isElevationTrusted(r));
+  const ordinateAnns = ordinate
     ? [
-        ...sonicAnn,
-        { type: 'horizontal', value: toDisplay('drop', first.maxOrdinateCm, sys),          label: 'MAX ORD', color: ORD_COLOR },
-        { type: 'vertical',   value: toDisplay('range', first.maxOrdinateRangeMeters, sys), label: 'PEAK',    color: ORD_COLOR },
+        { type: 'horizontal', value: toDisplay('drop', ordinate.maxOrdinateCm, sys),          label: 'MAX ORD', color: ORD_COLOR },
+        { type: 'vertical',   value: toDisplay('range', ordinate.maxOrdinateRangeMeters, sys), label: 'PEAK',    color: ORD_COLOR },
       ]
     : [];
+  const dropAnns = [...compareSonicAnns, ...ordinateAnns];
 
-  const zeroDisp = toDisplay('range', req.zeroRangeMeters, sys);
+  const zeroSubtitle = Number.isFinite(req.zeroRangeMeters)
+    ? `zeroed at ${toDisplay('range', req.zeroRangeMeters, sys)} ${rUnit}`
+    : 'zero range not recorded';
   const chartDefs = [
-    { id: 'dropChart',     title: 'BULLET DROP',         subtitle: `zeroed at ${zeroDisp} ${rUnit}`,     yLabel: `Drop (${dUnit})`,      key: 'dropCm',       unitKind: 'drop',     annotations: [...dropAnns] },
-    { id: 'velocityChart', title: 'VELOCITY RETENTION',  subtitle: `${vUnit} downrange`,                 yLabel: `Velocity (${vUnit})`,  key: 'velocityMps',  unitKind: 'velocity', annotations: [...sonicAnn, ...machAnn] },
+    { id: 'dropChart',     title: 'BULLET DROP',         subtitle: zeroSubtitle,                          yLabel: `Drop (${dUnit})`,      key: 'dropCm',       unitKind: 'drop',     annotations: [...dropAnns] },
+    { id: 'velocityChart', title: 'VELOCITY RETENTION',  subtitle: `${vUnit} downrange`,                 yLabel: `Velocity (${vUnit})`,  key: 'velocityMps',  unitKind: 'velocity', annotations: [...compareSonicAnns, ...machAnn] },
     { id: 'energyChart',   title: 'KINETIC ENERGY',      subtitle: `${sys === 'imperial' ? 'ft·lb' : 'joules'} downrange`, yLabel: `Energy (${eUnit})`, key: 'energyJoules', unitKind: 'energy', annotations: [...sonicAnn] },
     { id: 'windChart',     title: 'WIND DRIFT',          subtitle: windChartSubtitle(req, sys),          yLabel: `Drift (${drUnit})`,    key: 'windDriftCm',  unitKind: 'drift',    annotations: [...sonicAnn] },
   ];
@@ -1009,9 +1169,9 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         id: 'adjustChart',
         annotations: adjAnns,
         scales: {
-          x:     { type: 'linear', title: { display: true, text: `Range (${rUnit})`, color: palette.axisTitleColor, font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: palette.gridColor }, ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } } },
-          yMoa:  { type: 'linear', position: 'left',  title: { display: true, text: 'MOA',  color: palette.axisTitleColor, font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: palette.gridColor }, ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } } },
-          yMrad: { type: 'linear', position: 'right', title: { display: true, text: 'MRAD', color: palette.axisTitleColor, font: { family: 'Share Tech Mono', size: 9 } }, grid: { drawOnChartArea: false }, ticks: { color: palette.tickColor, font: { family: 'Share Tech Mono', size: 9 } } },
+          x:     { type: 'linear', ...axisStyle(`Range (${rUnit})`), grid: { color: palette.gridColor } },
+          yMoa:  { type: 'linear', position: 'left',  ...axisStyle('MOA'),  grid: { color: palette.gridColor } },
+          yMrad: { type: 'linear', position: 'right', ...axisStyle('MRAD'), grid: { drawOnChartArea: false } },
         },
       };
       charts.adjustChart = new ChartCtor(adjCanvas.getContext('2d'), buildChartConfig(adjDef, adjDatasets, results, { unitSystem: sys }));
@@ -1019,6 +1179,11 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
       _attachTouchForwarder(adjCanvas);
 
       _observeChartCanvases(TRAJECTORY_CHART_IDS);
+    }
+
+    // Compare-mode legends wrap on small screens; extra height leaves room for "Trans." labels
+    for (const id of ['dropChart', 'velocityChart']) {
+      document.getElementById(id).parentElement.classList.toggle('chart-wrap-compare', results.length > 1);
     }
   }
 

@@ -1,8 +1,17 @@
 // ── Rifle profile selector, apply, save & delete controller ──────────────────
-import { loadProfiles, saveProfile, deleteProfile } from './profiles.js';
+import { loadProfiles, saveProfile, deleteProfile, isValidProfile } from './profiles.js';
 import { syncClickCustomVisibility } from './clicks.js';
 import { showToast } from './prefs.js';
 import { setInputVal, setMetricInputVal } from './unit-dom.js';
+
+function _downloadProfilesBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a   = document.createElement('a');
+  a.href     = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
 
 /** Re-render the `#profileSelect` dropdown options and delete-button disabled state. */
 function renderProfileSelect(selectedName = '') {
@@ -113,5 +122,80 @@ export function initProfileBar(ctx, signal) {
     renderProfileSelect('');
     document.getElementById('profileNameInput').value = '';
     showToast('Profile deleted');
+  }, { signal });
+  document.getElementById('exportProfilesBtn')?.addEventListener('click', () => {
+    const profiles = loadProfiles();
+    if (profiles.length === 0) {
+      showToast('No profiles to export.');
+      return;
+    }
+    const blob = new Blob([JSON.stringify(profiles)], { type: 'application/json' });
+    _downloadProfilesBlob(blob, `ballistics-profiles-${new Date().toISOString().slice(0, 10)}.json`);
+  }, { signal });
+  document.getElementById('importProfilesBtn')?.addEventListener('click', () => {
+    document.getElementById('importProfilesInput')?.click();
+  }, { signal });
+  document.getElementById('importProfilesInput')?.addEventListener('change', e => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 256 * 1024) {
+      showToast('File too large (max 256 KB).');
+      e.target.value = '';
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => showToast('Failed to read file');
+    reader.onload = ev => {
+      let parsed;
+      try {
+        parsed = JSON.parse(ev.target.result);
+      } catch (_) {
+        showToast('Invalid JSON file.');
+        return;
+      }
+      if (!Array.isArray(parsed)) {
+        showToast('File is not a profile array.');
+        return;
+      }
+      const M          = parsed.length;
+      const seenInFile = new Set();
+      let fileDups = 0;
+      const candidates = parsed.filter(item => {
+        if (!isValidProfile(item)) return false;
+        const key = item.name.toLowerCase();
+        if (seenInFile.has(key)) { fileDups++; return false; }
+        seenInFile.add(key);
+        return true;
+      });
+      const existingNames = new Set(loadProfiles().map(p => p.name.toLowerCase()));
+      let successes = 0;
+      let skipped   = 0;
+      let declined  = 0;
+      for (const candidate of candidates) {
+        if (existingNames.has(candidate.name.toLowerCase())) {
+          if (!window.confirm(`Replace existing profile "${candidate.name}"?`)) {
+            declined++;
+            continue;
+          }
+        }
+        const res = saveProfile(candidate.name, candidate.params);
+        if (res.ok) {
+          successes++;
+          existingNames.add(candidate.name.toLowerCase());
+        } else {
+          skipped++;
+        }
+      }
+      const invalid = M - candidates.length - fileDups;
+      const totalSkipped = skipped + invalid;
+      showToast(
+        `Imported ${successes} of ${M} profiles.` +
+        (totalSkipped > 0 ? ` ${totalSkipped} skipped (invalid or limit reached).` : '') +
+        (declined > 0 ? ` ${declined} declined.` : ''),
+      );
+      renderProfileSelect('');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   }, { signal });
 }

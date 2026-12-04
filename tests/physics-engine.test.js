@@ -17,7 +17,9 @@ const {
   STABILITY_LIMIT,
   ZERO_ANGLE_MIN,
   ZERO_ANGLE_MAX,
+  evalDropCmAtRange,
 } = require('../app/physics/engine.ts');
+const { losReference, referenceMisses } = require('./physics/los-reference.js');
 const { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE } = require('./__mocks__/physics-tables.js');
 // Build fps-keyed reference tables for use with compileDragTable / findBracket
 const _ss15 = soundSpeedFps(15);
@@ -514,8 +516,8 @@ describe('integrateTrajectoryFps', () => {
   });
 
   test('uses G7 drag table when specified', () => {
-    const { points: g1Pts } = integrateTrajectoryFps(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 1, G1_TABLE);
-    const { points: g7Pts } = integrateTrajectoryFps(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 1, G7_TABLE);
+    const { points: g1Pts } = integrateTrajectoryFps(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 0, G1_TABLE);
+    const { points: g7Pts } = integrateTrajectoryFps(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 0, G7_TABLE);
     expect(g1Pts.length).toBeGreaterThan(0);
     expect(g7Pts.length).toBeGreaterThan(0);
   });
@@ -975,7 +977,7 @@ describe('FEAT-2 test 14: integrateTrajectoryFps with coriolisK', () => {
   const angle      = 0.002;
 
   test('extras = { coriolisK: 0 } → key present and value 0 on all points', () => {
-    const { points } = _integrateWithExtras(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 1, undefined, { coriolisK: 0 });
+    const { points } = _integrateWithExtras(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 0, undefined, { coriolisK: 0 });
     points.forEach(p => {
       expect('coriolisDeflectionCm' in p).toBe(true);
       expect(p.coriolisDeflectionCm).toBe(0);
@@ -983,7 +985,7 @@ describe('FEAT-2 test 14: integrateTrajectoryFps with coriolisK', () => {
   });
 
   test('extras = {} → coriolisDeflectionCm key absent on all points', () => {
-    const { points } = _integrateWithExtras(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 1, undefined, {});
+    const { points } = _integrateWithExtras(mvFps, angle, bc, rho, wLbs, 0, maxRangeYd, stepYd, 0, undefined, {});
     points.forEach(p => expect('coriolisDeflectionCm' in p).toBe(false));
   });
 });
@@ -1346,9 +1348,10 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
           const v4 = Math.sqrt(vx4 * vx4 + vy4 * vy4);
           const k4 = refInterpolateDrag(v4, G1_TABLE) * kDrag * v4;
           const ax4 = -vx4 * k4, ay4 = -vy4 * k4 - 32.174;
+          x += (0.0005 / 6) * (vx + 2 * vx2 + 2 * vx3 + vx4);   // pre-update vx, vy (§2.2a)
+          y += (0.0005 / 6) * (vy + 2 * vy2 + 2 * vy3 + vy4);
           vx += (0.0005 / 6) * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
           vy += (0.0005 / 6) * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
-          x += vx * 0.0005; y += vy * 0.0005;
         }
         if (y < sightHtFt) lo = mid; else hi = mid;
       }
@@ -1388,6 +1391,44 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
     expect(angle).toBeLessThanOrEqual(0.05);
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// L16: frame check for pinned solveBC results (contracts/elevation-line-of-sight.md §9.1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Line-of-sight path (cm) at query.rangeM for `bc`, under solveBC's 100 m zero and 38.1 mm sight. */
+function solveBcPathCm({ weightG, mvMps, rangeM, altM, tempC }, bc) {
+  const { points } = simulate(
+    { ...BASE_BULLET, bulletWeightGrams: weightG, muzzleVelocityMps: mvMps, ballisticCoefficient: bc },
+    { zeroRangeMeters: 100, maxRangeMeters: rangeM, stepMeters: 1, windSpeedKph: 0,
+      altitudeMeters: altM, temperatureC: tempC, sightHeightMm: 38.1, dragModel: 'G1' });
+  return interpolateAtRange(points, rangeM, 'dropCm');
+}
+
+/** Interior root: the measurement lies between the paths of the neighbouring 4-dp BC values. */
+function expectInteriorRoot(query, bc) {
+  const below = solveBcPathCm(query, bc - 0.0001);
+  const above = solveBcPathCm(query, bc + 0.0001);
+  expect(query.measuredDropCm).toBeGreaterThanOrEqual(Math.min(below, above) - 0.1);
+  expect(query.measuredDropCm).toBeLessThanOrEqual(Math.max(below, above) + 0.1);
+}
+
+/** Lower clamp: the first feasible BC (0.001·2ⁿ), and even there the path is above the measurement. */
+function expectLowerClamp(query, bc) {
+  const doublings = Math.log2(bc / 0.001);
+  expect(doublings).toBeCloseTo(Math.round(doublings), 9);
+  expect(solveBcPathCm(query, bc)).toBeGreaterThanOrEqual(query.measuredDropCm);
+}
+
+/** Upper clamp: even at BC 1.5 the path is below the measurement. */
+function expectUpperClamp(query, bc) {
+  expect(bc).toBe(1.5);
+  expect(solveBcPathCm(query, 1.5)).toBeLessThanOrEqual(query.measuredDropCm);
+}
+
+/** Sea level, 15 °C solveBC input. */
+const bcQuery = (weightG, mvMps, measuredDropCm, rangeM) =>
+  ({ weightG, mvMps, measuredDropCm, rangeM, altM: 0, tempC: 15 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PERF-17: Worker-side G1 BC back-calculator (solveBC)
@@ -1479,18 +1520,26 @@ describe('PERF-30: warm-bracket findZeroAngleFps, safeguarded secant solveBC & h
     expect(root50).toBeLessThan(0.5);
   });
 
-  test('solveBC returns lower-bound BC when drop is too extreme; returns 1.5 when drop is too flat', () => {
-    // Extreme drop (-5000 cm at 500m) is physically infeasible; feasible lower bound < 0.2
-    expect(solveBC({ weightG: 10.89, mvMps: 807, measuredDropCm: -5000, rangeM: 500, altM: 0, tempC: 15 })).toBe(0.034);
+  test('solveBC solves a very steep drop to an interior root; returns 1.5 when drop is too flat', () => {
+    // -5000 cm at 500 m is just reachable above the first feasible BC
+    const steep = bcQuery(10.89, 807, -5000, 500);
+    expect(solveBC(steep)).toBe(0.0337);
+    expectInteriorRoot(steep, 0.0337);
     // Very flat drop (-50 cm at 500m) needs very high BC → 1.5
-    expect(solveBC({ weightG: 10.89, mvMps: 807, measuredDropCm: -50,   rangeM: 500, altM: 0, tempC: 15 })).toBe(1.5);
+    const flat = bcQuery(10.89, 807, -50, 500);
+    expectUpperClamp(flat, solveBC(flat));
   });
 
   test('solveBC solves interior roots across 500m and 1000m (secant + bisection fallback) to 4 decimal places', () => {
-    // Drops measured from new engine; solveBC must recover BC within ±0.001
-    expect(solveBC({ weightG: 10.89, mvMps: 807.7, measuredDropCm: -312.60, rangeM: 500,  altM: 0, tempC: 15 })).toBe(0.2999);
-    expect(solveBC({ weightG: 10.89, mvMps: 807.7, measuredDropCm: -1473.20, rangeM: 1000, altM: 0, tempC: 15 })).toBe(0.4748);
-    expect(solveBC({ weightG: 10.89, mvMps: 807.7, measuredDropCm: -2276.90, rangeM: 1000, altM: 0, tempC: 15 })).toBe(0.3);
+    for (const [drop, range, bc] of [
+      [-312.6, 500, 0.236],
+      [-1473.2, 1000, 0.4342],
+      [-2276.9, 1000, 0.2858],
+    ]) {
+      const query = bcQuery(10.89, 807.7, drop, range);
+      expect(solveBC(query)).toBe(bc);
+      expectInteriorRoot(query, bc);
+    }
   });
 
   test('hoisted dragAt handles sub-vMin, super-vMax, and upward bracket advance across all RK4 paths', () => {
@@ -1516,19 +1565,21 @@ describe('PERF-30: warm-bracket findZeroAngleFps, safeguarded secant solveBC & h
     expect(fastBc).toBeGreaterThanOrEqual(0.001);
     expect(fastBc).toBeLessThanOrEqual(1.5);
 
-    // Upward bracket advance (v > vArr[idx]) in evalDropCmAtRange: 121.9 m/s is too slow to reach 150m, returns hi=1.5
-    const accelBc = solveBC({ weightG: 10, mvMps: 121.9, measuredDropCm: -50, rangeM: 150, altM: 0, tempC: 15 });
-    expect(accelBc).toBe(1.5);
+    // Upward bracket advance (v > vArr[idx]) in evalDropCmAtRange: at 121.9 m/s even BC 1.5 drops
+    // more than 50 cm by 150 m, so the result is the upper clamp
+    const slowQuery = bcQuery(10, 121.9, -50, 150);
+    expectUpperClamp(slowQuery, solveBC(slowQuery));
 
     // v >= vMax (G1 table max is Mach 5.0 ≈ 5580 fps at 15°C) in evalDropCmAtRange: 2000 m/s = 6562 fps exceeds table
     const hypersonicBc = solveBC({ weightG: 10.89, mvMps: 2000, measuredDropCm: -60, rangeM: 500, altM: 0, tempC: 15 });
     expect(hypersonicBc).toBeGreaterThanOrEqual(0.001);
     expect(hypersonicBc).toBeLessThanOrEqual(1.5);
 
-    // solveBC early-exit: short range (10m < zero 100m) with measuredDropCm more negative than
-    // any feasible drop at 10m — computed drop ≈ -0.5 cm, so -1 cm forces fLo >= 0 immediately
-    const earlyExitBc = solveBC({ weightG: 10.89, mvMps: 807, measuredDropCm: -1, rangeM: 10, altM: 0, tempC: 15 });
-    expect(earlyExitBc).toBe(0.008);
+    // solveBC early exit: no feasible BC drops as much as 100 m at 150 m, so the lower clamp
+    const steepQuery = bcQuery(10.89, 807, -10000, 150);
+    const earlyExitBc = solveBC(steepQuery);
+    expect(earlyExitBc).toBe(0.016);
+    expectLowerClamp(steepQuery, earlyExitBc);
   });
 });
 
@@ -1606,16 +1657,16 @@ describe('ENH-2: validation for pressureHpa, humidityPercent, and includeEotvos'
 describe('ENH-2: station pressure & humidity effects in simulate()', () => {
   const DRAG_BULLET = { ...B308, ballisticCoefficient: 0.3 };
   const LONG_COND   = { ...COND_A, maxRangeMeters: 2000, stepMeters: 100 };
+  // compare at the same range: a run may or may not emit one extra sample past maxRange
+  const at2000 = r => r.points.find(p => Math.abs(p.rangeMeters - 2000) < 1);
 
   test('lower station pressure yields flatter trajectory, higher downrange velocity, and higher density altitude', () => {
     const highPress = simulate(DRAG_BULLET, { ...LONG_COND, pressureHpa: 1050, humidityPercent: 0 });
     const stdPress  = simulate(B308,        { ...COND_A,    pressureHpa: 1013.25, humidityPercent: 0 });
     const lowPress  = simulate(DRAG_BULLET, { ...LONG_COND, pressureHpa: 850, humidityPercent: 0 });
 
-    const lastHigh = highPress.points[highPress.points.length - 1];
-    const lastLow  = lowPress.points[lowPress.points.length - 1];
-    expect(lastLow.velocityMps).toBeGreaterThan(lastHigh.velocityMps);
-    expect(lastLow.dropCm).toBeGreaterThan(lastHigh.dropCm);
+    expect(at2000(lowPress).velocityMps).toBeGreaterThan(at2000(highPress).velocityMps);
+    expect(at2000(lowPress).dropCm).toBeGreaterThan(at2000(highPress).dropCm);
 
     expect(stdPress.densityAltitudeMeters).toBe(0);
     expect(lowPress.densityAltitudeMeters).toBeGreaterThan(1000);
@@ -1625,9 +1676,7 @@ describe('ENH-2: station pressure & humidity effects in simulate()', () => {
   test('high humidity yields lower air density, higher retained velocity, and higher density altitude', () => {
     const dry   = simulate(DRAG_BULLET, { ...LONG_COND, temperatureC: 35, pressureHpa: 1013.25, humidityPercent: 0 });
     const humid = simulate(DRAG_BULLET, { ...LONG_COND, temperatureC: 35, pressureHpa: 1013.25, humidityPercent: 100 });
-    const lastDry   = dry.points[dry.points.length - 1];
-    const lastHumid = humid.points[humid.points.length - 1];
-    expect(lastHumid.velocityMps).toBeGreaterThan(lastDry.velocityMps);
+    expect(at2000(humid).velocityMps).toBeGreaterThan(at2000(dry).velocityMps);
     expect(humid.densityAltitudeMeters).toBeGreaterThan(dry.densityAltitudeMeters);
   });
 
@@ -1698,7 +1747,7 @@ describe('ENH-2: opt-in Eotvos vertical Coriolis (coriolisVerticalCm)', () => {
 
   test('integrateTrajectoryFps with extras = { eotvosK: 0 } sets coriolisVerticalCm: 0', () => {
     const mvFps = 807 * 3.28084;
-    const { points } = _integrateWithExtras(mvFps, 0.002, 0.475, 1.0, 10.89 / 453.592, 0, 500 / 0.9144, 100 / 0.9144, 1, undefined, { eotvosK: 0 });
+    const { points } = _integrateWithExtras(mvFps, 0.002, 0.475, 1.0, 10.89 / 453.592, 0, 500 / 0.9144, 100 / 0.9144, 0, undefined, { eotvosK: 0 });
     points.forEach(p => {
       expect('coriolisVerticalCm' in p).toBe(true);
       expect(Object.is(p.coriolisVerticalCm, 0)).toBe(true);
@@ -1738,14 +1787,16 @@ describe('ADR 011: drag calibration', () => {
   // N1: §6.3 worked example rows within §6.4 bands
   test('N1: §6.3 worked example — every row within §6.4 acceptance bands', () => {
     const result = simulate(A011_BULLET, A011_PARAMS);
-    // expected rows from §6.3: [R, velMps, tof, dropCm, windDriftCm, energyJ]
+    // expected rows from §6.3: [R, velMps, tof, dropCm, windDrift magnitude cm, energyJ]
+    // dropCm is the path-vs-line-of-sight column. Wind from 90° (the shooter's right) drifts left,
+    // so windDriftCm is negative.
     const rows = [
-      [100, 744.5, 0.1290, -7.96, 2.3, 3018],
-      [200, 684.7, 0.2691, -33.7, 9.4, 2553],
-      [300, 627.7, 0.4216, -80.4, 22.2, 2145],
-      [400, 573.6, 0.5882, -152.1, 41.2, 1792],
-      [500, 522.7, 0.7709, -253.7, 67.3, 1488],
-      [600, 475.3, 0.9715, -391.3, 101.4, 1230],
+      [100, 744.5, 0.1290, 0.0, 2.3, 3018],
+      [200, 684.7, 0.2691, -14.0, 9.4, 2553],
+      [300, 627.7, 0.4216, -48.9, 22.2, 2145],
+      [400, 573.6, 0.5882, -108.8, 41.2, 1792],
+      [500, 522.7, 0.7709, -198.7, 67.3, 1488],
+      [600, 475.3, 0.9715, -324.5, 101.4, 1230],
     ];
     for (const [R, vel, tof, drop, wind, energy] of rows) {
       const p = result.points.find(pt => Math.abs(pt.rangeMeters - R) < 1);
@@ -1766,8 +1817,8 @@ describe('ADR 011: drag calibration', () => {
       }
       // windDriftCm ±5% (skip 100m: lag method gives tiny value)
       if (R >= 200) {
-        expect(p.windDriftCm).toBeGreaterThanOrEqual(wind * 0.95);
-        expect(p.windDriftCm).toBeLessThanOrEqual(wind * 1.05);
+        expect(-p.windDriftCm).toBeGreaterThanOrEqual(wind * 0.95);
+        expect(-p.windDriftCm).toBeLessThanOrEqual(wind * 1.05);
       }
       // energyJoules ±2%
       expect(p.energyJoules).toBeGreaterThanOrEqual(energy * 0.98);
@@ -2158,13 +2209,17 @@ describe('ADR 011: drag calibration', () => {
     const mvFps4000 = 4000 * (1 / 0.3048); // m/s to fps via 1 ft = 0.3048 m
     const bcStable4000 = CD_TO_RETARD * 1 * maxCdG1 * mvFps4000 * 0.0005 / STABILITY_LIMIT;
     expect(bcStable4000).toBeGreaterThan(0.001); // confirms the floor kicks in
-    const result = solveBC({ weightG: 10.89, mvMps: 4000, measuredDropCm: -100, rangeM: 500, altM: 0, tempC: 15 });
-    expect(result).toBe(0.0683);
+    const query = bcQuery(10.89, 4000, -100, 500);
+    const result = solveBC(query);
+    expect(result).toBe(0.0653);
+    expect(result).toBeGreaterThanOrEqual(bcStable4000);
+    expectInteriorRoot(query, result);
   });
 
   test('N16b: findZeroAngleFps NaN branch — fLo=-Infinity triggers bisection fallback', () => {
-    // Custom Cd=1 table: a 0.5g/10mm bullet at 300 m/s stalls before ~30.8m (ZERO_ANGLE_MIN shot),
-    // so evalHeightAtZero returns -Infinity and fLo enters the bisection loop as NaN via Number.NaN.
+    // Custom Cd=1 table: a 0.5g/10mm bullet at 300 m/s stalls before ~30.87m (ZERO_ANGLE_MIN shot)
+    // but still reaches it at higher angles (window about 30.815–30.915 m), so evalHeightAtZero
+    // returns -Infinity and fLo enters the bisection loop as NaN via Number.NaN.
     const nanBranchTable = [{ mach: 0, cd: 1 }, { mach: 1, cd: 1 }, { mach: 3, cd: 1 }];
     const nanBranchBullet = {
       id: 'nb', name: 'nb',
@@ -2173,7 +2228,7 @@ describe('ADR 011: drag calibration', () => {
       muzzleEnergyJoules: 1,
     };
     const nanBranchParams = {
-      zeroRangeMeters: 30.8, maxRangeMeters: 50, stepMeters: 10,
+      zeroRangeMeters: 30.87, maxRangeMeters: 50, stepMeters: 10,
       windSpeedKph: 0, windDirectionDeg: 0, altitudeMeters: 0, temperatureC: 15,
       sightHeightMm: 38.1, shootingAngleDegrees: 0,
       customDragTable: nanBranchTable,
@@ -2211,7 +2266,7 @@ describe('ADR 011: drag calibration', () => {
       expect(e.field).toBe('zeroRangeMeters');
     }
     if (!threw) {
-      // If resolved, the 3000m point's bore-line drop should be near zero (within ±1 cm of sight line)
+      // If resolved, the trajectory reaches the 3000 m zero
       const p3k = result3k.points.find(p => Math.abs(p.rangeMeters - 3000) < 10);
       expect(p3k).toBeDefined();
     }
@@ -2244,13 +2299,338 @@ describe('ADR 011: drag calibration', () => {
     expect(result).toBeNull();
   });
 
-  // N19: solveBC bisection exact-convergence (|fMid| ≤ 1e-7 early break)
-  test('N19: solveBC bisection exact-convergence exits early via |fMid| ≤ 1e-7 and returns 4-dp BC', () => {
+  // L17: the two solveBC exits that depend on the line-of-sight objective
+  test('L17a: solveBC returns the first feasible BC when no BC drops as much as measured', () => {
     const { solveBC } = require('../app/physics/engine.ts');
-    // weightG=5, mvMps=600, rangeM=300 produces a bisection trajectory where the midpoint
-    // drop matches measuredDropCm to within 1e-7 cm before the interval converges to 1e-5.
-    const result = solveBC({ weightG: 5, mvMps: 600, measuredDropCm: -200, rangeM: 300, altM: 0, tempC: 15 });
-    expect(result).toBe(0.2011);
+    const query = bcQuery(10.89, 800, -1e6, 500);
+    const result = solveBC(query);
+    expect(result).toBe(0.032);
+    expect(result).toBeLessThan(0.2);
+    expectLowerClamp(query, result);
+  });
+
+  test('L17b: solveBC stops early once the path is within SOLVE_BC_PATH_TOL_CM', () => {
+    const { solveBC } = require('../app/physics/engine.ts');
+    // This input meets |path error| <= 1e-4 cm (about 5e-5) before the BC bracket closes, and never
+    // 1e-7 cm; the coverage report shows the early break taken.
+    const query = bcQuery(10.89, 1300, -60, 500);
+    expect(solveBC(query)).toBe(0.5514);
+    expectInteriorRoot(query, 0.5514);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ELEV-1: line-of-sight elevation (contracts/elevation-line-of-sight.md §9.1)
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Linear interpolation of points[*][key] at exactly rangeM. */
+function interpolateAtRange(points, rangeM, key) {
+  const i = points.findIndex(p => p.rangeMeters >= rangeM);
+  expect(i).toBeGreaterThan(0);
+  const a = points[i - 1];
+  const b = points[i];
+  const frac = (rangeM - a.rangeMeters) / (b.rangeMeters - a.rangeMeters);
+  return a[key] + frac * (b[key] - a[key]);
+}
+
+describe('ELEV-1 line of sight', () => {
+  const { solveBC } = require('../app/physics/engine.ts');
+  // engine-drag-calibration.md §6.1 inputs
+  const LOS_BULLET = {
+    id: 'x', name: 'x',
+    bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
+    ballisticCoefficient: 0.475, bulletDiameterMm: 7.82,
+    muzzleEnergyJoules: 3546,
+  };
+  const LOS_PARAMS = {
+    zeroRangeMeters: 100, maxRangeMeters: 600, stepMeters: 100,
+    windSpeedKph: 16, windDirectionDeg: 90, altitudeMeters: 0, temperatureC: 15,
+    sightHeightMm: 38.1, shootingAngleDegrees: 0, dragModel: 'G1',
+  };
+  const SIGHT_CM = 3.81;
+  const nearest = (points, r) =>
+    points.reduce((best, p) => (Math.abs(p.rangeMeters - r) < Math.abs(best.rangeMeters - r) ? p : best));
+  const incline = deg =>
+    simulate(LOS_BULLET, { ...LOS_PARAMS, stepMeters: 5, shootingAngleDegrees: deg });
+  /** tan of the level-ground zero angle for the §6.1 inputs. */
+  const tanLevelZero = () => Math.tan(findZeroAngleFps(
+    807 * 3.28084, 0.475, airDensityRatio(0, 59), 100 * 3.28084, 38.1 / 25.4 / 12,
+    referenceDragTable('G1', soundSpeedFps(15))));
+
+  test('L1: the muzzle row is minus the sight height', () => {
+    const muzzle = mm => simulate(LOS_BULLET, { ...LOS_PARAMS, sightHeightMm: mm }).points[0].dropCm;
+    expect(muzzle(38.1)).toBe(-3.8);
+    expect(muzzle(50)).toBe(-5);
+    expect(Object.is(muzzle(0), 0)).toBe(true);
+  });
+
+  test.each([50, 100, 300])('L2: the path crosses the line of sight at a %i m zero', (zero) => {
+    const { points } = simulate(LOS_BULLET,
+      { ...LOS_PARAMS, zeroRangeMeters: zero, stepMeters: zero / 2, maxRangeMeters: zero * 2 });
+    const p = nearest(points, zero);
+    expect(Math.abs(p.rangeMeters - zero)).toBeLessThan(1);
+    expect(Math.abs(p.dropCm)).toBeLessThanOrEqual(0.15);
+  });
+
+  test('L3: the §3.1 worked example holds within the §6.4 bands', () => {
+    const { points } = simulate(LOS_BULLET, LOS_PARAMS);
+    expect(points[0].dropCm).toBe(-3.8);
+    expect(Math.abs(nearest(points, 100).dropCm)).toBeLessThanOrEqual(0.3);
+    for (const [range, path] of [[200, -14.0], [300, -48.9], [400, -108.8], [500, -198.7], [600, -324.5]]) {
+      const p = nearest(points, range);
+      expect(Math.abs(p.rangeMeters - range)).toBeLessThan(1);
+      expect(Math.abs(p.dropCm - path)).toBeLessThanOrEqual(Math.abs(path) * 0.02);
+    }
+  });
+
+  test('L5: max ordinate is the highest path above the line of sight', () => {
+    const r = simulate(LOS_BULLET, { ...LOS_PARAMS, zeroRangeMeters: 300, stepMeters: 25 });
+    const sampled = Math.max(...r.points.filter(p => p.rangeMeters <= 600).map(p => p.dropCm));
+    expect(r.maxOrdinateCm).toBeGreaterThan(0);
+    expect(r.maxOrdinateRangeMeters).toBeGreaterThan(100);
+    expect(r.maxOrdinateRangeMeters).toBeLessThan(250);
+    expect(r.maxOrdinateCm).toBeGreaterThanOrEqual(sampled);
+    expect(r.maxOrdinateCm).toBeLessThanOrEqual(sampled + 0.5);
+  });
+
+  test('L5: the peak is not searched beyond maxRange', () => {
+    const r = simulate(LOS_BULLET,
+      { ...LOS_PARAMS, zeroRangeMeters: 300, stepMeters: 100, maxRangeMeters: 100 });
+    // the integrator runs one step past maxRange, where this path is still climbing
+    expect(r.maxOrdinateRangeMeters).toBeLessThanOrEqual(100);
+    expect(r.maxOrdinateRangeMeters).toBeGreaterThan(99);
+  });
+
+  test('L5: the peak is tracked at every integration step, not only at output points', () => {
+    const run = step => simulate(LOS_BULLET, { ...LOS_PARAMS, zeroRangeMeters: 300, stepMeters: step });
+    const fine = run(25);
+    const coarse = run(500);
+    expect(coarse.maxOrdinateCm).toBe(fine.maxOrdinateCm);
+    expect(coarse.maxOrdinateRangeMeters).toBe(fine.maxOrdinateRangeMeters);
+    expect(coarse.maxOrdinateCm).toBeGreaterThan(Math.max(...coarse.points.map(p => p.dropCm)) + 1);
+  });
+
+  test('L5: max ordinate is negative when the bullet never reaches the line of sight', () => {
+    const r = simulate(LOS_BULLET, { ...LOS_PARAMS, maxRangeMeters: 0.1 });
+    expect(r.maxOrdinateCm).toBe(-3.8);
+    expect(r.maxOrdinateRangeMeters).toBe(0);
+  });
+
+  test.each([30, -30])('L6: a %i degree shot is high at the zero range', (deg) => {
+    const path = interpolateAtRange(incline(deg).points, 100, 'dropCm');
+    expect(path).toBeGreaterThanOrEqual(0.8);
+    expect(path).toBeLessThanOrEqual(1.4);
+  });
+
+  test.each([30, -30, 15])('L7: a %i degree shot matches the improved rifleman estimate', (deg) => {
+    const tanZero = tanLevelZero();
+    const cos = Math.cos(deg * Math.PI / 180);
+    const level = incline(0).points;
+    const tilted = incline(deg).points;
+    for (const range of [300, 600]) {
+      const sightLineTerm = range * tanZero * 100 - SIGHT_CM;
+      const boreDrop = interpolateAtRange(level, range, 'dropCm') - sightLineTerm;
+      const estimate = cos * boreDrop + sightLineTerm;
+      const band = 0.02 * cos * Math.abs(boreDrop) + 0.5;
+      expect(Math.abs(interpolateAtRange(tilted, range, 'dropCm') - estimate)).toBeLessThanOrEqual(band);
+    }
+  });
+
+  test('L8: uphill drops more and keeps less velocity than downhill', () => {
+    const up = incline(30).points;
+    const down = incline(-30).points;
+    expect(interpolateAtRange(up, 600, 'dropCm')).toBeLessThan(interpolateAtRange(down, 600, 'dropCm'));
+    expect(interpolateAtRange(up, 600, 'velocityMps')).toBeLessThan(interpolateAtRange(down, 600, 'velocityMps'));
+  });
+
+  test('L9: the rifle is zeroed on level ground', () => {
+    const run = deg => nearest(
+      simulate(LOS_BULLET, { ...LOS_PARAMS, shootingAngleDegrees: deg }).points, 100);
+    const level = run(0);
+    const tilted = run(20);
+    const boreDrop = level.dropCm - level.rangeMeters * tanLevelZero() * 100 + SIGHT_CM;
+    const expected = (Math.cos(20 * Math.PI / 180) - 1) * boreDrop;
+    expect(Math.abs((tilted.dropCm - level.dropCm) - expected)).toBeLessThanOrEqual(0.2);
+  });
+
+  test('L10: no golden case reports a negative zero path or max ordinate', () => {
+    for (const { bullet, params } of golden.cases) {
+      const r = simulate(bullet, params);
+      expect(Object.is(r.maxOrdinateCm, -0)).toBe(false);
+      for (const p of r.points) expect(Object.is(p.dropCm, -0)).toBe(false);
+    }
+  });
+
+  test('L10: values that round to zero from below are reported as +0', () => {
+    // A 0.1 mm sight height puts the muzzle 0.01 cm below the line of sight.
+    const r = simulate(LOS_BULLET, { ...LOS_PARAMS, sightHeightMm: 0.1, maxRangeMeters: 0.1 });
+    expect(Object.is(r.points[0].dropCm, 0)).toBe(true);
+    expect(Object.is(r.maxOrdinateCm, 0)).toBe(true);
+  });
+
+  const solveAt = (rangeM, measuredDropCm) => solveBC(
+    { weightG: 10.89, mvMps: 807, measuredDropCm, rangeM, altM: 0, tempC: 15 });
+
+  test('L11: solveBC rejects ranges at or inside its 100 m zero', () => {
+    expect(solveAt(50, -1)).toBeNull();
+    expect(solveAt(100, -0.1)).toBeNull();
+    expect(Number.isFinite(solveAt(150, -5))).toBe(true);
+  });
+
+  test('L11: solveBC round trips a simulated path at 300 m', () => {
+    const p = nearest(simulate(LOS_BULLET, LOS_PARAMS).points, 300);
+    expect(Math.abs(solveAt(p.rangeMeters, p.dropCm) - 0.475)).toBeLessThanOrEqual(0.003);
+  });
+
+  test('L12: solveBC reads the measured drop from the line of sight', () => {
+    const bc = solveAt(500, -198.7);
+    expect(Math.abs(bc - 0.475)).toBeLessThanOrEqual(0.02);
+    expectInteriorRoot(bcQuery(10.89, 807, -198.7, 500), bc);
+  });
+
+  test('L13: a direct integrator call measures height above the muzzle', () => {
+    const args = [807 * 3.28084, 0.002, 0.475, 1.0, 10.89 / 453.592, 0, 500 / 0.9144, 100 / 0.9144];
+    const plain = integrateTrajectoryFps(...args);
+    const sighted = integrateTrajectoryFps(...args, 0, undefined, undefined, undefined, 0.125);
+    expect(plain.points[0].dropCm).toBe(0);
+    // 0.002 rad over 100 m climbs about 20 cm and falls about 8 cm.
+    expect(plain.points[1].dropCm).toBeGreaterThan(10);
+    expect(plain.maxOrdIn).toBeGreaterThan(0);
+    plain.points.forEach((p, i) => {
+      expect(Math.abs(p.dropCm - sighted.points[i].dropCm - SIGHT_CM)).toBeLessThanOrEqual(0.1);
+    });
+    expect(plain.maxOrdIn - sighted.maxOrdIn).toBeCloseTo(0.125 * 12, 9);
+  });
+
+  test.each([45, -45])('L14: a steep %i degree low-BC shot terminates with finite values', (deg) => {
+    const r = simulate(
+      { ...LOS_BULLET, ballisticCoefficient: 0.05, muzzleVelocityMps: 900 },
+      { ...LOS_PARAMS, maxRangeMeters: 5000, stepMeters: 100, shootingAngleDegrees: deg });
+    expect(r.points.length).toBeGreaterThan(0);
+    expect(Number.isFinite(r.maxOrdinateCm)).toBe(true);
+    for (const p of r.points) {
+      for (const v of Object.values(p)) expect(Number.isFinite(v)).toBe(true);
+    }
+  }, 5000);
+
+  // ── §3.3a: agreement with an independent full-RK4 reference (tests/physics/los-reference.js) ──
+  const bulletCase = deg => [`§6.1 bullet at ${deg} degrees`, LOS_BULLET,
+    { ...LOS_PARAMS, shootingAngleDegrees: deg, maxRangeMeters: 1000, stepMeters: 50 }];
+  const goldenCase = name => {
+    const { bullet, params } = golden.cases.find(c => c.name === name);
+    return [name, bullet, params];
+  };
+  const LEVEL_CASES = [bulletCase(0), goldenCase('223-rem-55gr condA G1')];
+  const CONDD_CASES = ['223-rem-55gr condD G1', '223-rem-55gr condD G7', '308-win-168gr condD G1']
+    .map(goldenCase);
+  const INCLINED_CASES = [
+    ...[30, -30, 15].map(bulletCase), ...CONDD_CASES, goldenCase('308-win-168gr condB G1'),
+  ];
+
+  /** The engine run and the reference sampled at the engine's own ranges. */
+  function againstReference(bullet, params, variant) {
+    const { points } = simulate(bullet, params);
+    expect(points[points.length - 1].rangeMeters).toBeGreaterThanOrEqual(params.maxRangeMeters - 0.1);
+    return { points, reference: losReference(bullet, params, points.map(p => p.rangeMeters), variant) };
+  }
+
+  test.each([...LEVEL_CASES, ...INCLINED_CASES])(
+    'L18: %s agrees with the full-RK4 reference to rounding level', (_name, bullet, params) => {
+      const { points, reference } = againstReference(bullet, params);
+      expect(referenceMisses(points, reference)).toEqual([]);
+    }, 20000);
+
+  // L15: the L18 gate must be able to see a frame error and a return of the old integrator.
+  test.each(INCLINED_CASES)(
+    'L15: %s rejects a reference with along-path gravity dropped or sign-flipped',
+    (_name, bullet, params) => {
+      for (const alongGravity of [0, -1]) {
+        const { points, reference } = againstReference(bullet, params, { alongGravity });
+        const i = points.indexOf(nearest(points, 600));
+        expect(referenceMisses([points[i]], [reference[i]], ['dropCm'])).toHaveLength(1);
+      }
+    }, 20000);
+
+  test.each(CONDD_CASES)(
+    'L15: %s rejects a reference with the old first-order position update',
+    (_name, bullet, params) => {
+      const { points, reference } = againstReference(bullet, params, { position: 'first-order', dt: 0.0005 });
+      const far = referenceMisses(points, reference, ['dropCm']).filter(m => m.range >= 1000);
+      expect(far.length).toBeGreaterThan(0);
+    }, 20000);
+
+  // L19: with a ballistic coefficient of 1e9 drag is negligible, and classic RK4 is exact for
+  // constant acceleration, so each integration loop must reproduce the vacuum parabola.
+  const VACUUM_BC = 1e9;
+  const G = 32.174;
+  const vacuumHeightFt = (xFt, angle, vFps) =>
+    xFt * Math.tan(angle) - G * xFt * xFt / (2 * vFps * vFps * Math.cos(angle) ** 2);
+
+  test('L19a: the trajectory loop follows the vacuum parabola', () => {
+    const angle = 0.01;
+    const { points } = integrateTrajectoryFps(
+      3000, angle, VACUUM_BC, 1, 10.89 / 453.592, 0, 1000, 100);
+    expect(points).toHaveLength(11);
+    for (const p of points) {
+      const x = p.rangeMeters * 3.28084;
+      const slope = Math.tan(angle) - G * x / (3000 * 3000 * Math.cos(angle) ** 2);
+      expect(Math.abs(p.dropCm - vacuumHeightFt(x, angle, 3000) * 30.48))
+        .toBeLessThanOrEqual(0.05 + 5 * Math.abs(slope));
+    }
+  });
+
+  test('L19b: the zero finder integrates the vacuum parabola', () => {
+    const angle = findZeroAngleFps(
+      3000, VACUUM_BC, 1, 300, 0.125, referenceDragTable('G1', soundSpeedFps(15)));
+    // the finder reads the height at the first step at or past the zero range
+    const stepFt = 3000 * Math.cos(angle) * 0.0005;
+    const x = Math.ceil(300 / stepFt) * stepFt;
+    expect(Math.abs(vacuumHeightFt(x, angle, 3000) - 0.125)).toBeLessThanOrEqual(2e-9);
+  });
+
+  test('L19c: the solveBC objective integrates the vacuum parabola', () => {
+    const table = referenceDragTable('G1', soundSpeedFps(15));
+    const compiled = compileDragTable(table);
+    const { dropCm, angle } = evalDropCmAtRange(
+      3000, VACUUM_BC, 1, 300, 0.125, 3000, table, findBracket(3000, compiled, compiled.last));
+    expect(Math.abs(dropCm - (vacuumHeightFt(3000, angle, 3000) - 0.125) * 30.48))
+      .toBeLessThanOrEqual(1e-4);
+  });
+
+  // L20: the zero is not interpolated (Q6), so at exactly the zero range the path may miss the
+  // line of sight by at most one engine step of travel along the local slope.
+  test.each(LEVEL_CASES)('L20: %s places the zero within one integration step', (_name, bullet, params) => {
+    const [atZero] = losReference(bullet, params, [params.zeroRangeMeters]);
+    const bound = Math.abs(atZero.pathSlope) * atZero.alongMps * 100 * 0.0005 + 1e-4;
+    expect(Math.abs(atZero.pathCm)).toBeLessThanOrEqual(bound);
+  });
+
+  // E-EXT (§3.2): Federal Gold Medal Match GM308M published table, inches and fps.
+  describe('E-EXT: Federal GM308M published table', () => {
+    const bullet = {
+      id: 'gm308m', name: 'GM308M', bulletWeightGrams: 10.886, muzzleVelocityMps: 807.72,
+      ballisticCoefficient: 0.462, bulletDiameterMm: 7.82, muzzleEnergyJoules: 3551,
+    };
+    const YARDS_100_M = 91.44;
+    const velocityFps = [2460, 2277, 2103, 1936, 1778];
+    test.each([
+      ['100 yd', 91.44, [0, -4.3, -15.3]],
+      ['200 yd', 182.88, [2.1, 0, -8.9, -25.5, -51.5]],
+    ])('%s zero: path within max(0.3 in, 3 percent) and velocity within 1.5 percent', (_label, zero, pathIn) => {
+      const { points } = simulate(bullet, {
+        zeroRangeMeters: zero, maxRangeMeters: 457.2, stepMeters: YARDS_100_M, windSpeedKph: 0,
+        altitudeMeters: 0, temperatureC: 15, sightHeightMm: 38.1, shootingAngleDegrees: 0,
+        dragModel: 'G1',
+      });
+      pathIn.forEach((published, i) => {
+        const inches = interpolateAtRange(points, (i + 1) * YARDS_100_M, 'dropCm') / 2.54;
+        expect(Math.abs(inches - published)).toBeLessThanOrEqual(Math.max(0.3, Math.abs(published) * 0.03));
+      });
+      velocityFps.forEach((published, i) => {
+        const fps = interpolateAtRange(points, (i + 1) * YARDS_100_M, 'velocityMps') * 3.28084;
+        expect(Math.abs(fps - published)).toBeLessThanOrEqual(published * 0.015);
+      });
+    });
   });
 });
 

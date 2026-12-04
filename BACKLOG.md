@@ -3062,7 +3062,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-1 — E2E smoke tests for ADR 011 drag engine and BC truing tool · FE · Size S [Must Have]
+### S25-1 — E2E smoke tests for ADR 011 drag engine and BC truing tool · FE · Size S [Must Have] ✅ Done (PR #229)
 
 **As a** developer maintaining the physics engine, **I want** Puppeteer smoke tests that verify the standard drag formula produces physically plausible drop and that BC truing resolves to a numeric result, **so that** a silent regression in the drag constants, the solver, or the BC truing wire-up is caught in CI before it reaches users.
 
@@ -3094,7 +3094,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-3 — Catalog G5 BCs for all 37 rounds · FE · Size S [Should Have] ⚠️ Needs architect pass
+### S25-3 — Catalog G5 BCs for all 37 rounds · FE · Size S [Should Have] ✓ Done (PR #231)
 
 **As a** shooter comparing VLD boat-tail bullets using the G5 drag model, **I want** every catalog round to carry a G5 BC, **so that** selecting G5 drag actually uses the G5 Cd table rather than silently falling back to G1 for every built-in round.
 
@@ -3111,7 +3111,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-4 — Per-bullet supersonic limit annotations in multi-bullet compare mode · FE · Size XS [Should Have]
+### S25-4 — Per-bullet supersonic limit annotations in multi-bullet compare mode · FE · Size XS [Should Have] ✓ Done (PR #243)
 
 **As a** shooter comparing two bullets with different transonic thresholds, **I want** each bullet's supersonic limit annotated on the drop and velocity charts, **so that** I can see at a glance which comparison round is still supersonic at my intended engagement distance.
 
@@ -3125,7 +3125,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-5 — CHANGELOG update for Sprints 23–24 · DX · Size XS [Must Have] (`.md`-only — no devsecops)
+### S25-5 — CHANGELOG update for Sprints 23–24 · DX · Size XS [Must Have] (`.md`-only — no devsecops) ✓ Done (PR #225)
 
 **As a** developer or deployer checking what physics version is running in production, **I want** the `[Unreleased]` section of `CHANGELOG.md` to document every engine change since v3.0.0, **so that** I know all trajectory values changed when the standard drag formula was introduced.
 
@@ -3137,20 +3137,21 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have]
+### S25-6 — Wind hold per unit speed column in DOPE card · FE · Size S [Should Have] ✅ Done (PR #244)
 
 **As a** long-range shooter whose field wind speed differs from my modeled wind speed, **I want** the DOPE card to show a "hold per 10 mph" (or per 10 kph) column, **so that** I can quickly scale my windage correction to any observed wind speed without mental arithmetic.
 
 **Acceptance criteria:**
-- DOPE table shows "Hold/10 MPH" (metric: "Hold/10 KPH") column immediately after the Wind MRAD column: `windDriftMOA ÷ (windSpeedInChosenUnits / 10)`, one decimal place.
-- When simulated wind speed is zero the entire column (including header) is omitted from the table, COPY TEXT output, and printed card.
+- DOPE table shows "Hold MOA/10 MPH" (metric: "Hold MOA/10 KPH") column immediately after the Wind MRAD column: `windDriftMOA ÷ (windSpeedInChosenUnits / 10)`, one decimal place. The header names the unit (user-accepted change from "Hold/10 MPH").
+- The cell shows the correction, opposite to drift, as an unsigned value with a direction letter, matching Wind Clicks: right drift "2.9 L", left drift "2.9 R". A value that rounds to zero shows "0.0" with no letter.
+- When the simulated wind speed, judged in the displayed unit, is below 5 km/h (metric) or 3 mph (imperial), the entire column (including header) is omitted from the table, COPY TEXT output, and printed card. A small tolerance keeps exactly 3 mph visible after unit conversion. The column is also omitted for imported results with no simulated speed and in a pure head or tail wind.
 - Column is included in COPY TEXT and `@media print` layout.
 - Column respects Metric / Imperial unit toggle.
-- `npm test` passes at 100/100/100/100 including tests for the column value at a known wind speed and for absence when wind speed is zero.
+- `npm test` passes at 100/100/100/100 including tests for the column value at a known wind speed, for absence when wind speed is zero, and for both sides of both light-wind limits.
 
 ---
 
-### S25-7 — Multi-bullet sweep comparison · FE · Size M [Should Have] ⚠️ Needs architect pass
+### S25-7 — Multi-bullet sweep comparison · FE · Size M [Should Have] ✅ Done — PR #234
 
 **As a** shooter comparing two or three loads, **I want** to sweep wind or altitude across all selected bullets simultaneously, **so that** I can see how each load performs across the sweep range without running sweep manually per bullet.
 
@@ -3165,22 +3166,22 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-8 — Terminal / effective range calculator · Full · Size M [Should Have]
+### S25-8 — Terminal / effective range calculator · Full · Size M [Should Have] ✅ Done (PR #246)
 
 **As a** hunter, **I want** to see the exact range at which my load drops below the minimum ethical kinetic energy for my target game, **so that** I can make an ethical shot-distance decision from real physics rather than a rule-of-thumb chart.
 
 **Acceptance criteria:**
 - Tools tab gains an "Effective Range" card with an energy-threshold input (100–5000 ft-lbf, default 1500) and a game preset selector: Small Game (500), Deer (1500), Elk (2500), Large Bear (3000 ft-lbf). Selecting a preset populates the input; editing the input deselects the preset.
-- Card shows the range (yards or meters per unit toggle) at which KE crosses the threshold, linearly interpolated; if KE never drops below the threshold within `maxRange`, displays "> maxRange".
+- Card shows the range (yards or meters per unit toggle) at which KE crosses the threshold, computed by re-simulating the trajectory at a fine step so it is accurate to one display unit whatever step is selected and never rounded up past the true crossing; if KE never drops below the threshold within `maxRange`, displays "> maxRange". No straight-line estimate is shown, including while the calculation is pending or if it fails. Results that cannot be re-simulated (imports) show "≥" the last stored point still at or above the threshold.
 - When multiple bullets are selected, each bullet's effective range is shown in a compact per-row table (bullet name | range | energy at that range).
 - Result updates live on every simulation rerun; no separate "Calculate" button.
 - `npm test` passes at 100/100/100/100.
 
-**Notes:** `energyJoules` is already in the packed `Float64Array` (POINT_STRIDE slot [3]). No new physics needed.
+**Notes:** `energyJoules` is already in the packed `Float64Array` (POINT_STRIDE slot [3]). No new physics needed: the fine calculation reuses the existing physics worker.
 
 ---
 
-### S25-9 — Profile file backup and restore · FE · Size M [Must Have]
+### S25-9 — Profile file backup and restore · FE · Size M [Must Have] ✓ Done (PR #228)
 
 **As a** shooter who moves to a new device, **I want** to export all saved profiles to a JSON file and import them on the new device, **so that** I do not have to re-enter every rifle profile manually.
 
@@ -3195,7 +3196,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-10 — Share URL custom bullet embedding · FE · Size L [Should Have] ⚠️ Needs architect pass
+### S25-10 — Share URL custom bullet embedding · FE · Size L [Should Have] ✅ Done (PR #232)
 
 **As a** shooter who creates a custom load, **I want** to share a link that opens the exact configuration on a recipient's device, **so that** the recipient does not need to have the same custom bullet saved locally.
 
@@ -3210,7 +3211,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-11 — Atmospheric condition presets · FE · Size S [Must Have]
+### S25-11 — Atmospheric condition presets · FE · Size S [Must Have] ✓ Done (PR #227)
 
 **As a** shooter adjusting for a known location or weather condition, **I want** to populate altitude, temperature, and pressure in one click, **so that** I do not have to look up and enter three numbers manually.
 
@@ -3223,7 +3224,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-12 — Printable step-interval range card · FE · Size M [Should Have]
+### S25-12 — Printable step-interval range card · FE · Size M [Should Have] ✅ Done (PR #249)
 
 **As a** shooter heading to the range, **I want** to print a clean single-page data card at every step interval, **so that** I have drop, drift, and energy without manually entering individual distances in the DOPE tool.
 
@@ -3238,7 +3239,7 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-13 — Drag curve (Cd vs Mach) preview for custom bullets · FE · Size M [Could Have]
+### S25-13 — Drag curve (Cd vs Mach) preview for custom bullets · FE · Size M [Could Have] ✅ Done (PR #248)
 
 **As an** advanced user importing a custom drag CSV, **I want** to see a preview of my Cd values before saving, **so that** I can catch data entry errors that would otherwise silently produce wrong trajectories.
 
@@ -3253,18 +3254,132 @@ Merge order guidance: S25-5 (`.md`-only, no devsecops) → S25-2 → S25-1 (adds
 
 ---
 
-### S25-14 — First-round hit probability (FRHP) card · Full · Size L [Could Have] ⚠️ Needs architect pass
+### S25-14 — First-round hit probability (FRHP) card · Full · Size L [Could Have] ✅ Done (PR #233)
 
 **As a** precision shooter, **I want** to enter my system's expected dispersion and a target size to see at what range my first-round hit probability drops below 95%, **so that** I can derive a true effective-range verdict from real physics rather than a rule-of-thumb chart.
 
 **Acceptance criteria:**
 - Tools tab gains an "FRHP" card with two inputs: target diameter (1–100 in or 2.5–250 cm per unit toggle, default 10 in / 25 cm) and system dispersion (0.1–10 MOA, default 1.0 MOA). Both validate inline.
 - Card shows FRHP % at the current zero range and at each step-interval range to `maxRange`; the 95% and 50% crossover ranges are highlighted or labeled.
-- FRHP is computed on the main thread synchronously: `P = erf(r_target / (√2 × σ_linear))` where `σ_linear = range_m × tan(dispersion_moa × π / (60 × 180))` and `r_target` is half target diameter in meters.
+- FRHP is computed on the main thread synchronously using Variant B (Rayleigh formula): `P = 1 − exp(−x²)` where `x = r_target_m / (√2 · σ_linear_m)`, per architect Q1 decision. (Note: original story described an erf/1D Gaussian formula; the architect selected Variant B at Q1.)
 - When multiple bullets are selected, each bullet's 95% crossover range is shown as a single comparison row; the full per-range table shows only the first selected bullet.
 - Card updates live on every simulation rerun and whenever either input changes.
 
 **Notes for architect:** Key decisions before builder starts: (1) UX treatment of the per-range table vs. sparkline on mobile viewports; (2) whether the circular Gaussian assumption is called out explicitly in a tooltip; (3) whether to use a native JS Horner-series `erf` approximation (error < 1.5×10⁻⁷) — the codebase currently has no `erf` implementation. Architect must provide the formula constant derivation and the `erf` approximation in a contract so both the builder and test author use the same reference.
+
+---
+
+### ~~BUG-WIND-DIR · Wind drift and DOPE wind clicks reversed · FE / Physics · Size XS [Must Have, safety]~~ ✅ Done (PR #247)
+
+Wind direction is where the wind comes from, but wind from the right produced rightward drift and "dial L". The engine sign is flipped (positive drift = right), the E/W menu labels and tooltip are corrected, and direction is pinned by `tests/wind-direction.test.js`.
+
+---
+
+### ~~ELEV-2 · Line-of-sight elevation: versioned result files and interface · FE · Size M [Must Have, safety]~~ ✅ Done (PR #252)
+
+UI and file half of the line-of-sight fix (contract `contracts/elevation-line-of-sight.md` §6–§10, ADR 012); ships together with ELEV-1 (engine). JSON exports carry `exportVersion: 2`; older files are corrected only under the contract's rules and are otherwise hidden; a one-time notice tells returning users to discard old DOPE cards; truing and the BC back-calculator require a range beyond the zero; the muzzle row shows no angles.
+
+**Follow-up:** set `lastReq` only after a successful run (§10.3).
+
+---
+
+### ~~ELEV-1 · Drop measured from the line of sight (engine) · Physics · Size M [Must Have, safety]~~ ✅ Done (PR #253)
+
+The engine reported bore-line drop as line-of-sight drop, so elevation corrections made shots land about 2–4 MOA high. `dropCm` and the maximum ordinate are now measured from the line of sight, the rifle is zeroed on level ground with inclined shots integrated in the line-of-sight frame, `solveBC` uses the same frame (range beyond 100 m), and position is integrated by full RK4. Contract: `contracts/elevation-line-of-sight.md`. Ships to `main` together with the ELEV-2 files and UI work.
+
+---
+
+### ENG-TRAIL-ROW · Phase-dependent extra row past maximum range · Physics · Size XS [Could Have, low priority]
+
+`integrateTrajectoryFps` sometimes emits one extra row at `maxRange + step`: only when an integration step lands within 0.01 yd of the loop's exit. The row reaches the table, chart and exports. Suggested fix (contract `elevation-line-of-sight.md` Q7): emit sample rows only while `nextYd ≤ maxRangeYd + 0.01`, keeping the loop bound so max-ordinate and supersonic tracking do not change. Check every consumer of the last point; the golden fixture needs a structural re-baseline.
+
+---
+
+### ~~RANGE-IMPORT-CAP · Range card caps every imported bullet at the first one's max range · FE · Size XS [Could Have, low priority]~~ ✅ Done
+
+An imported file whose results have different max ranges (hand-edited or merged; the app writes one per file) cut later bullets' rows at the first result's limit. The card now caps each result at `r.request?.maxRangeMeters ?? r.maxRangeMeters`, as the charts do, with mixed-range tests. The contract text is amended separately by the architect: `contracts/s25-12-range-card.md` §4.2 step 3 (including its stale "fall back to `req`" text) and the stale `s25-12` 1.1.0 references in `contracts/elevation-line-of-sight.md`.
+
+---
+
+### ~~BUG-SWEEP-MULTI · Sweep draws nothing when two or more bullets are selected · FE · Size XS [Must Have]~~ ✅ Done (PR #256)
+
+Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bullet legend's `generateLabels` reads `_getChartMeta(def.id).sweepHidden`, but the metadata is stored by `_setChartEntry` only after `new ChartCtor(...)` returns. Chart.js calls `generateLabels` inside the constructor, so it throws `TypeError: Cannot read properties of undefined (reading 'sweepHidden')` (reproduced with chart.js 4.6.1). Fix: have the legend callbacks use the local `sweepHidden` object, or store the metadata first. Tests missed it because the mock chart never calls `generateLabels` during construction and the E2E sweep selects one bullet; add both a unit test that does and a two-bullet E2E sweep.
+
+---
+
+### ~~BUG-LASTREQ · A failed run leaves its settings in use · FE · Size S [Should Have]~~ ✅ Done
+
+`lastReq` is set only when a run succeeds, and redraws of imported results (unit toggle, clearing a sweep) get no request: the chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. Truing and sweeps act on the selected bullets, so they keep using the last successful run after an import (`contracts/elevation-line-of-sight.md` §10.3).
+
+---
+
+### ~~BUG-STALE-TOOLS · Tool cards and sweeps keep old content · FE · Size S [Should Have]~~ ✅ Done
+
+With auto-compute on, deselecting every bullet empties only the Effective Range card; the DOPE, MPBR, hit probability and range cards keep showing, and can print, the old bullets. A unit toggle during a sweep updates the range card but leaves the DOPE, MPBR and hit probability cards in the old units. `clearSweep` also does not abort a sweep that is still running, so it can re-enter sweep mode after being cleared.
+
+`clearSweep` abort fixed in PR #256; both tool-card items (empty on deselect-all, unit toggle redraw during a sweep) fixed in PR #257.
+
+---
+
+### UX-DOPE-WIND-SIGN · DOPE card mixes drift direction and correction direction · FE · Size S [Should Have]
+
+On one row, "MOA↑" and "Wind Clicks" show the correction to dial, while "Wind MOA" and "Wind MRAD" show signed drift (positive = right), so the signs read as contradictory. The wind chart and Data table also have no "+ = right" legend. Decide one convention or label each, and align the range card.
+
+---
+
+### ~~UX-DOPE-PRINT · Two-bullet DOPE card is cut off when printed · FE · Size S [Should Have]~~ ✅ Done
+
+A two-bullet DOPE card needed about 830 px against about 500 px on A5. Print now stacks one table per bullet (landscape A5, about 730 px, would still have clipped). Measured in headless Chrome print media: two bullets with every column fit A5 (498 px) and Letter (755 px) on one page. Firefox, Safari and a physical printer remain with QA-PRINT-BROWSERS.
+
+---
+
+### QA-PRINT-BROWSERS · Check printing and drag preview outside Chrome · QA · Size XS [Should Have]
+
+The range card print (`contracts/s25-12-range-card.md` §5.1a) was checked only in headless Chrome; the user skipped the Firefox and Safari check before release. Check Firefox, Safari and a physical printer on A5 and A4, plus the drag curve preview in Firefox and Safari (S25-13).
+
+---
+
+### ~~A11Y-DARK-CONTRAST · Dark theme secondary text and chart axes are below WCAG AA · FE · Size S [Should Have]~~ ✅ Done
+
+`--text-dim` (`#4a7080`) measured about 3.2–3.7:1 and the chart axis colour (`#3a5060`) about 2.0–2.3:1 on the dark panels. Now `--text-dim` and axis text are `#7397ac` (5.5–6.3:1) and the axis line `#5a7e92` (3.9:1 on the panel); the light theme keeps `#3a5060` axis text (8.4:1). Axis colours moved to `axisStyle()` in `app/charts.js`, which S26-3 can extend. Still open: the "MAX ORD" / "PEAK" annotation labels (about 2.6:1 in dark), and the architect to update the literal `#3a5060` in `contracts/s25-13-drag-preview.md`.
+
+---
+
+### ENG-CORIOLIS · Coriolis and Eötvös deflections overstated at long range · Physics · Size S [Should Have]
+
+The engine uses `Ω·v₀·t²` terms, which overstate the effect as the bullet slows: about 1.08× at 200 m, 1.3× at 600 m and 1.6× at 1000 m for the .308 test load (review estimate against the Litz form). Directions are correct. First-order fix in `contracts/elevation-line-of-sight.md` Q1: integrate `∫x dt` in the RK4 loop. Needs a golden re-baseline; consider bundling with ENG-ZERO-INTERP and ENG-INCLINE-WIND.
+
+---
+
+### ENG-INCLINE-WIND · Wind drift slightly off on inclined shots · Physics · Size S [Could Have]
+
+The drift formula treats the slowing caused by gravity along the path as drag: about 7 cm (1.4 %) off a full 3-D wind run at ±30° and 1200 m, about 10 cm at ±45°. The committed reference integrator copies the same formula, so L18 cannot detect it.
+
+---
+
+### ENG-ZERO-INTERP · Zero placed up to one integration step past the requested range · Physics · Size XS [Could Have]
+
+At most about 0.005 mrad (`contracts/elevation-line-of-sight.md` Q6). Interpolate the zero crossing; needs a golden re-baseline.
+
+---
+
+### ENG-SOLVEBC-BOUNDS · BC back-calculator has no upper limit on range or altitude · Physics · Size XS [Could Have]
+
+`solveBC` accepts any positive `rangeM` and non-negative `altM`; for example `rangeM` 1e6 with `altM` 3e4 blocks the worker for about 3.4 s, growing with range. Add upper bounds matching the engine's limits.
+
+---
+
+### ~~IO-IMPORT-TEMP · Imported results assume 15 °C for Mach values · FE · Size XS [Could Have]~~ ✅ Done
+
+Import keeps a validated top-level `temperatureC` (−50 to 60 °C), as is done for `maxRangeMeters`, and `resultSpeedOfSound` (`app/mach.js`) reads it. Architect: add the field to the result format in `contracts/elevation-line-of-sight.md` §6.1.
+
+---
+
+### ~~UX-SHARE-COPY · Shared bullet badge and messages differ from the contract · FE · Size XS [Could Have]~~ ✅ Done
+
+The badge sits between name and specs with no `aria-label`, the round filter matches it, the Save button carries the contract's accessible name, save toasts use curly quotes, and tests cover the invisible code points stripped from shared names (`contracts/s25-10-share-url-custom-bullets.md` §6.1, §6.2).
+
+**Follow-up (outside this story):** the code still differs from §6.1 in card order (shared cards render after saved ones) and in the blocked-storage state (the Save button is not disabled and has no title); §6.2 step 2 and the §6.2 step 8 roving-tabindex sync are also absent.
 
 ---
 

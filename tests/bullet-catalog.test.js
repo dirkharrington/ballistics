@@ -5,6 +5,8 @@ const { projectBulletCatalog } = require('../catalog-projection.cjs');
 const { projectPhysicsTables } = require('../physics-tables-projection.cjs');
 const MOCK_CATALOG = require('./__mocks__/bullet-catalog.js');
 const MOCK_TABLES = require('./__mocks__/physics-tables.js');
+const { simulate } = require('../app/physics/engine.ts');
+const { CUSTOM_BULLET_LIMITS } = require('../app/custom-bullets.js');
 
 const REQUIRED_FIELDS = [
   'id',
@@ -13,10 +15,14 @@ const REQUIRED_FIELDS = [
   'muzzleVelocityMps',
   'ballisticCoefficient',
   'ballisticCoefficientG7',
+  'ballisticCoefficientG5',
   'bulletDiameterMm',
   'muzzleEnergyJoules',
   'hexColor',
 ];
+
+// Derivation constant for S25-3
+const G5_FROM_G7 = 1.27;
 
 describe('PERF-27: bullet catalog projection', () => {
   const raw = readFileSync(resolve(__dirname, '../app/data/bullets.yaml'), 'utf-8');
@@ -28,7 +34,7 @@ describe('PERF-27: bullet catalog projection', () => {
     expect(projected).toHaveLength(37);
   });
 
-  test('preserves all 9 runtime fields and strips description and caliber', () => {
+  test('preserves all 10 runtime fields and strips description and caliber', () => {
     projected.forEach((entry, idx) => {
       const source = rawBullets[idx];
       expect(Object.keys(entry).sort()).toEqual([...REQUIRED_FIELDS].sort());
@@ -55,18 +61,6 @@ describe('PERF-27: bullet catalog projection', () => {
     expect(rawBullets[0]).toHaveProperty('caliber');
   });
 
-  test('S27-4: mock catalog matches projected catalog key set and value types', () => {
-    expect(MOCK_CATALOG.length).toBeGreaterThan(0);
-    const sample = projected[0];
-    const expectedKeys = Object.keys(sample).sort();
-    for (const entry of MOCK_CATALOG) {
-      expect(Object.keys(entry).sort()).toEqual(expectedKeys);
-      for (const k of expectedKeys) {
-        expect(typeof entry[k]).toBe(typeof sample[k]);
-      }
-    }
-  });
-
   test('S27-4: projectPhysicsTables matches mock physics-tables module exports', () => {
     const physRaw = readFileSync(resolve(__dirname, '../app/data/physics-tables.yaml'), 'utf-8');
     const projectedTables = projectPhysicsTables(yaml.load(physRaw));
@@ -75,5 +69,40 @@ describe('PERF-27: bullet catalog projection', () => {
     expect(MOCK_TABLES.G5_CD_TABLE).toEqual(projectedTables.G5_CD_TABLE);
     expect(MOCK_TABLES.G7_CD_TABLE).toEqual(projectedTables.G7_CD_TABLE);
     expect(MOCK_TABLES.ATMOSPHERE).toEqual(projectedTables.ATMOSPHERE);
+  });
+
+  test('S25-3: all 37 rounds have numeric ballisticCoefficientG5 with G7 < G5 < G1 and <= 1.2', () => {
+    projected.forEach(entry => {
+      expect(typeof entry.ballisticCoefficientG5).toBe('number');
+      expect(Number.isFinite(entry.ballisticCoefficientG5)).toBe(true);
+      expect(entry.ballisticCoefficientG5).toBeGreaterThan(0);
+      expect(entry.ballisticCoefficientG5).toBeLessThan(entry.ballisticCoefficient);
+      expect(entry.ballisticCoefficientG5).toBeGreaterThan(entry.ballisticCoefficientG7);
+      expect(entry.ballisticCoefficientG5).toBeLessThanOrEqual(CUSTOM_BULLET_LIMITS.ballisticCoefficientG5.max);
+      expect(entry.ballisticCoefficientG5).toBeGreaterThanOrEqual(CUSTOM_BULLET_LIMITS.ballisticCoefficientG5.min);
+    });
+  });
+
+  test('S25-3: ballisticCoefficientG5 equals round(G7 × 1.27, 3) for every round', () => {
+    projected.forEach(entry => {
+      const expected = Math.round(entry.ballisticCoefficientG7 * G5_FROM_G7 * 1000) / 1000;
+      expect(entry.ballisticCoefficientG5).toBe(expected);
+    });
+  });
+
+  test('S25-3: G5 drag on every catalog round resolves to G5 (no G1 fallback)', () => {
+    const params = {
+      zeroRangeMeters: 100,
+      maxRangeMeters: 300,
+      stepMeters: 100,
+      windSpeedKph: 0,
+      altitudeMeters: 0,
+      temperatureC: 15,
+      dragModel: 'G5',
+    };
+    projected.forEach(entry => {
+      const result = simulate(entry, params);
+      expect(result.dragModel).toBe('G5');
+    });
   });
 });

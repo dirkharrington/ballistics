@@ -1,6 +1,11 @@
 // ── Export & import helpers (lazy-loaded on demand via ballistics.js) ─────────
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { resultSpeedOfSound, formatMach } from './mach.js';
+import { EXPORT_VERSION, classifyImportedResult } from './import-migrate.js';
+import { isElevationTrusted, isWindTrusted, formatUnverified } from './provenance.js';
+
+const MARKDOWN_FOOTER =
+  '_Drop is measured from the line of sight (negative = below). Wind drift: positive = right. Format version 2._';
 
 /** Bullet-level numeric fields copied from imported JSON. */
 const BULLET_NUMERIC_FIELDS = [
@@ -23,6 +28,11 @@ const MAX_IMPORT_BYTES   = 5 * 1024 * 1024;
 const MAX_IMPORT_RESULTS = 10;
 const MAX_IMPORT_POINTS  = 2000;
 const MAX_BULLET_STR_LEN = 200;
+/** Upper bound on max range, as enforced by the engine, share URLs and profiles. */
+const MAX_IMPORT_RANGE_METERS = 5000;
+/** Temperature bounds, as enforced by the engine, share URLs and profiles. */
+const MIN_IMPORT_TEMP_C = -50;
+const MAX_IMPORT_TEMP_C = 60;
 
 /**
  * Escape a CSV cell per RFC 4180 and neutralize spreadsheet formula triggers.
@@ -87,24 +97,37 @@ export function exportCSV(results, computeAdjustments, unitSystem = 'metric', re
   const rows = [`Round,Range (${rUnit}),Drop (${dUnit}),Velocity (${vUnit}),Energy (${eUnit}),Wind Drift (${drUnit}),Time (s),MOA,MRAD,Mach`];
   results.forEach(r => {
     const sos = resultSpeedOfSound(r);
+    const showElevation = isElevationTrusted(r);
+    const showWind = isWindTrusted(r);
     r.points.forEach(p => {
-      const adj  = computeAdjustments(p.dropCm, p.rangeMeters);
+      // No angle exists at the muzzle.
+      const adj  = showElevation && p.rangeMeters !== 0
+        ? computeAdjustments(p.dropCm, p.rangeMeters)
+        : { moa: '', mrad: '' };
       const rng  = toDisplay('range', p.rangeMeters, sys);
-      const drop = toDisplay('drop', p.dropCm, sys);
+      const drop = showElevation ? toDisplay('drop', p.dropCm, sys) : '';
       const vel  = toDisplay('velocity', p.velocityMps, sys);
       const en   = toDisplay('energy', p.energyJoules, sys);
-      const wind = toDisplay('drift', p.windDriftCm, sys);
+      const wind = showWind ? toDisplay('drift', p.windDriftCm, sys) : '';
       rows.push(`${csvCell(r.bullet.name)},${rng},${drop},${vel},${en},${wind},${p.timeOfFlightSec},${adj.moa},${adj.mrad},${formatMach(p.velocityMps, sos)}`);
     });
   });
   _downloadBlob(new Blob([rows.join('\n')], { type: 'text/csv' }), buildCsvFilename(results, req, sys));
 }
 
-/** Copy of results with a `mach` field added to every point (ignored on import). */
-function withMach(results) {
+/**
+ * Copy of results in the exported file format: `exportVersion` first, and a
+ * `mach` field on every point (ignored on import). Imported results keep their
+ * `provenance`, so withheld values stay withheld when the file is read again.
+ */
+function toExportFormat(results) {
   return results.map(r => {
     const sos = resultSpeedOfSound(r);
-    return { ...r, points: r.points.map(p => ({ ...p, mach: Number(formatMach(p.velocityMps, sos)) })) };
+    return {
+      exportVersion: EXPORT_VERSION,
+      ...r,
+      points: r.points.map(p => ({ ...p, mach: Number(formatMach(p.velocityMps, sos)) })),
+    };
   });
 }
 
@@ -115,7 +138,7 @@ function withMach(results) {
 export function exportJSON(results) {
   if (!results.length) return;
   _downloadBlob(
-    new Blob([JSON.stringify(withMach(results), null, 2)], { type: 'application/json' }),
+    new Blob([JSON.stringify(toExportFormat(results), null, 2)], { type: 'application/json' }),
     'trajectory.json',
   );
 }
@@ -139,17 +162,24 @@ export function exportMarkdown(results, { computeAdjustments, escapeHtml, unitSy
     lines.push(`| Range (${rUnit}) | Drop (${dUnit}) | Velocity (${vUnit}) | Energy (${eUnit}) | Wind Drift (${drUnit}) | MOA | MRAD | Mach |`);
     lines.push('|----------:|----------:|---------------:|-----------:|----------------:|----:|-----:|-----:|');
     const sos = resultSpeedOfSound(r);
+    const showElevation = isElevationTrusted(r);
+    const showWind = isWindTrusted(r);
     r.points.forEach(p => {
-      const adj  = computeAdjustments(p.dropCm, p.rangeMeters);
+      // No angle exists at the muzzle.
+      const adj  = showElevation && p.rangeMeters !== 0
+        ? computeAdjustments(p.dropCm, p.rangeMeters)
+        : { moa: '–', mrad: '–' };
       const rng  = toDisplay('range', p.rangeMeters, sys);
-      const drop = toDisplay('drop', p.dropCm, sys);
+      const drop = showElevation ? toDisplay('drop', p.dropCm, sys) : '–';
       const vel  = toDisplay('velocity', p.velocityMps, sys);
       const en   = toDisplay('energy', p.energyJoules, sys);
-      const wind = toDisplay('drift', p.windDriftCm, sys);
+      const driftDisp = toDisplay('drift', p.windDriftCm, sys);
+      const wind = showWind ? driftDisp : formatUnverified(driftDisp);
       lines.push(`| ${rng} | ${drop} | ${vel} | ${en} | ${wind} | ${adj.moa} | ${adj.mrad} | ${formatMach(p.velocityMps, sos)} |`);
     });
     lines.push('');
   });
+  lines.push(MARKDOWN_FOOTER);
   _downloadBlob(new Blob([lines.join('\n')], { type: 'text/markdown' }), 'trajectory.md');
 }
 
@@ -205,6 +235,26 @@ function _sanitizeBullet(rawBullet, hexColorRe) {
   return { bullet };
 }
 
+/**
+ * The two values kept from an imported result's request: its max range and its
+ * temperature, read from `request` in an exported computation or from the top level
+ * in a re-exported import. Kept at the top level so that no partial `request` is
+ * created; unusable values are ignored.
+ * @returns {{ maxRangeMeters?: number, temperatureC?: number }}
+ */
+function _importedConditions(item) {
+  const kept = {};
+  const maxRange = item.request?.maxRangeMeters ?? item.maxRangeMeters;
+  if (Number.isFinite(maxRange) && maxRange > 0 && maxRange <= MAX_IMPORT_RANGE_METERS) {
+    kept.maxRangeMeters = maxRange;
+  }
+  const temp = item.request?.temperatureC ?? item.temperatureC;
+  if (Number.isFinite(temp) && temp >= MIN_IMPORT_TEMP_C && temp <= MAX_IMPORT_TEMP_C) {
+    kept.temperatureC = temp;
+  }
+  return kept;
+}
+
 function _sanitizeResult(item, hexColorRe) {
   if (!item || typeof item !== 'object' || !item.bullet || !item.points) {
     return { error: 'Import failed: each result must have a "bullet" and "points" property.' };
@@ -237,6 +287,7 @@ function _sanitizeResult(item, hexColorRe) {
       bullet: bulletRes.bullet,
       points,
       ...resultNumeric.fields,
+      ..._importedConditions(item),
     },
   };
 }
@@ -249,17 +300,23 @@ function _validateImportedPayload(parsed, hexColorRe) {
     return { error: 'Import failed: file contains more than 10 results.' };
   }
 
-  const sanitized = [];
+  const results = [];
+  const migrated = new Set();
   for (const item of parsed) {
     const res = _sanitizeResult(item, hexColorRe);
     if (res.error) return { error: res.error };
-    sanitized.push(res.result);
+    const classified = classifyImportedResult(item, res.result);
+    if (classified.error) return { error: classified.error };
+    results.push(classified.result);
+    if (classified.migrated) migrated.add(classified.result);
   }
-  return { results: sanitized };
+  return { results, migrated };
 }
 
 /**
- * Read, validate, and sanitize an imported JSON trajectory file, then invoke `onImported`.
+ * Read, validate, and sanitize an imported JSON trajectory file, then invoke `onImported`
+ * with the results (each carrying `provenance`) and the set of those migrated from an
+ * older file format.
  * @param {File|null|undefined} file
  * @param {{ hexColorRe: RegExp, setError: Function, onImported: Function }} deps
  * @returns {Promise<void>}
@@ -291,7 +348,7 @@ export function importResultsFromFile(file, { hexColorRe, setError, onImported }
 
         setError(null);
         try {
-          await onImported(validated.results);
+          await onImported(validated.results, validated.migrated);
         } catch (_) {
           setError('Import failed: could not render the imported data.');
         }

@@ -7,6 +7,12 @@ import {
 import { showToast } from './prefs.js';
 import { G_PER_GRAIN, M_PER_FOOT, MM_PER_INCH } from './units.js';
 
+const PHYSICS_NOTICE_KEY     = 'bv_physicsNotice';
+const PHYSICS_NOTICE_VALUE   = 'los1';
+const PHYSICS_NOTICE_MSG     = 'Important: elevation was wrong in earlier versions of this app. Drop and come-ups were measured from the bore instead of your line of sight, so the DOPE card told you to dial about 2 to 4 MOA too much elevation. This version fixes that. Throw away DOPE cards and exported tables made before this update.';
+const PHYSICS_NOTICE_TRUED_MSG = 'These trued bullets were calculated from the wrong values. Re-run MV or BC truing with your own observed drops before you use them:';
+const MAX_NOTICE_BULLETS     = 10;
+
 const CB_FIELD_IDS = [
   'cbName', 'cbShortName', 'cbBulletWeightGrains', 'cbBcG1',
   'cbBcG7', 'cbBcG5', 'cbBulletDiameterInches', 'cbMuzzleVelocityFps',
@@ -59,6 +65,22 @@ export function createCustomBulletFormController(ctx) {
     if (addBtn) addBtn.disabled = customStorageStatus === 'unavailable';
   }
 
+  function _syncCbDragPreview() {
+    const box   = document.getElementById('cbDragPreview');
+    const errEl = document.getElementById('cbDragPreviewError');
+    if (!_cbPendingDragTable) {
+      if (box) box.hidden = true;
+      if (!ctx.isDragPreviewLoaded?.()) return Promise.resolve();
+    }
+    return ctx.loadDragPreview().then(
+      m => (_cbPendingDragTable ? m.showDragPreview(_cbPendingDragTable) : m.hideDragPreview()),
+      () => {
+        if (!_cbPendingDragTable) return;
+        if (box && errEl) { box.hidden = false; errEl.textContent = ctx.dragPreviewErrorMsg; }
+      },
+    );
+  }
+
   function syncDragCsvUI(errMsg) {
     document.getElementById('cbDragCsv-error').textContent = errMsg;
     const statusEl = document.getElementById('cbDragCsvStatus');
@@ -70,6 +92,7 @@ export function createCustomBulletFormController(ctx) {
         : `Custom curve (${_cbPendingDragTable.length} rows) — uses sectional density, not BC.`)
       : '';
     if (!_cbPendingDragTable) document.getElementById('cbDragCsv').value = '';
+    _syncCbDragPreview();
   }
 
   function _syncCbUnitUI() {
@@ -389,45 +412,53 @@ export function createCustomBulletFormController(ctx) {
     ctx.rebuildCatalog(customRecords);
   }
 
-  function renderPhysicsNotice(signal) {
-    let noticeKey;
-    try { noticeKey = localStorage.getItem('bv_physicsNotice'); } catch (_) { noticeKey = 'adr011'; }
-    if (noticeKey === 'adr011') return;
+  function _acknowledgePhysicsNotice() {
+    try { localStorage.setItem(PHYSICS_NOTICE_KEY, PHYSICS_NOTICE_VALUE); } catch (_) { /* ignore */ }
+  }
+
+  function renderPhysicsNotice(hadStoredStateAtLoad, signal) {
+    if (hadStoredStateAtLoad === null) return;
+    try {
+      if (localStorage.getItem(PHYSICS_NOTICE_KEY) === PHYSICS_NOTICE_VALUE) return;
+    } catch (_) {
+      return;
+    }
     const truedRecords = customRecords.filter(r => /\(trued(?:-BC)?\)/i.test(r.name));
-    if (truedRecords.length === 0) {
-      try { localStorage.setItem('bv_physicsNotice', 'adr011'); } catch (_) { /* ignore */ }
+    if (!hadStoredStateAtLoad && truedRecords.length === 0) {
+      _acknowledgePhysicsNotice();
       return;
     }
     const noticeEl = document.getElementById('physicsNotice');
-    const shown = truedRecords.slice(0, 10);
-    const overflow = truedRecords.length - shown.length;
-    const msgEl = document.createElement('span');
-    msgEl.textContent = 'Drag physics were corrected in this version. These trued bullets were calculated with the old model — re-run MV/BC truing to update them:';
-    const listEl = document.createElement('ul');
-    shown.forEach(r => {
-      const li = document.createElement('li');
-      li.textContent = r.name;
-      listEl.appendChild(li);
-    });
-    if (overflow > 0) {
-      const li = document.createElement('li');
-      li.textContent = `…and ${overflow} more`;
-      listEl.appendChild(li);
+    if (!noticeEl) return;
+    const paragraph = text => {
+      const el = document.createElement('p');
+      el.textContent = text;
+      return el;
+    };
+    const parts = [paragraph(PHYSICS_NOTICE_MSG)];
+    if (truedRecords.length > 0) {
+      const listEl = document.createElement('ul');
+      const names = truedRecords.slice(0, MAX_NOTICE_BULLETS).map(r => r.name);
+      const overflow = truedRecords.length - names.length;
+      if (overflow > 0) names.push(`…and ${overflow} more`);
+      for (const name of names) {
+        const li = document.createElement('li');
+        li.textContent = name;
+        listEl.appendChild(li);
+      }
+      parts.push(paragraph(PHYSICS_NOTICE_TRUED_MSG), listEl);
     }
     const dismissBtn = document.createElement('button');
     dismissBtn.type = 'button';
     dismissBtn.id = 'physicsNoticeDismiss';
     dismissBtn.textContent = 'Got it';
     dismissBtn.addEventListener('click', () => {
-      try { localStorage.setItem('bv_physicsNotice', 'adr011'); } catch (_) { /* ignore */ }
+      _acknowledgePhysicsNotice();
       noticeEl.hidden = true;
       const focusTarget = document.getElementById('addCustomBulletBtn') ?? document.body;
       focusTarget.focus();
     }, { signal });
-    noticeEl.textContent = '';
-    noticeEl.appendChild(msgEl);
-    noticeEl.appendChild(listEl);
-    noticeEl.appendChild(dismissBtn);
+    noticeEl.replaceChildren(...parts, dismissBtn);
     noticeEl.hidden = false;
   }
 

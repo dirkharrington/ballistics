@@ -421,10 +421,12 @@ function evalHeightAtZero(
     const ax4 = -vx4 * k4;
     const ay4 = -vy4 * k4 - G_FPS2;
 
+    const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
+    const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
     vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
     vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
-    x  += vx * DT_S;
-    y  += vy * DT_S;
+    x  += dx;
+    y  += dy;
   }
   return x >= zeroFt ? y : Number.NEGATIVE_INFINITY;
 }
@@ -487,13 +489,21 @@ export function findZeroAngleFps(
   return (lo + hi) / 2;
 }
 
-/** @internal */
+/**
+ * Integrates in the line-of-sight frame (ADR 012): x runs along the line of sight, y is
+ * perpendicular to it, the muzzle is at (0, 0) and the line of sight is y = sightHtFt.
+ * `angle` is the bore angle above the line of sight; `losAngleRad` is the line of sight's
+ * angle above level (positive = uphill) and only rotates gravity. `dropCm` and `maxOrdIn`
+ * are measured from the line of sight, so sightHtFt = 0 gives height above the muzzle.
+ * @internal
+ */
 export function integrateTrajectoryFps(
   mvFps: number, angle: number, bc: number, rho: number,
   wLbs: number, windMph: number, maxRangeYd: number, stepYd: number,
-  cosAngle: number = 1, dragTable: DragTable = referenceDragTable('G1', soundSpeedFps(15)),
+  losAngleRad: number = 0, dragTable: DragTable = referenceDragTable('G1', soundSpeedFps(15)),
   extras: PointExtras = {},
-  soundFps: number = soundSpeedFps(15)
+  soundFps: number = soundSpeedFps(15),
+  sightHtFt: number = 0
 ): { points: TrajectoryPoint[]; maxOrdIn: number; maxOrdRangeYd: number; supersonicLimYd: number } {
   const ct    = getCompiledDragTable(dragTable);
   const vArr  = ct.v;
@@ -509,8 +519,10 @@ export function integrateTrajectoryFps(
   const kDrag         = CD_TO_RETARD * rho / bc;
   const halfDt        = 0.5 * DT_S;
   const sixthDt       = DT_S / 6;
-  const tanAngle      = Math.tan(angle);
   const halfMassOverG = 0.5 * (wLbs / G_FPS2);
+  // gravity resolved along and across the line of sight; level fire gives exactly (0, G_FPS2)
+  const gAlong        = G_FPS2 * Math.sin(losAngleRad);
+  const gPerp         = G_FPS2 * Math.cos(losAngleRad);
   const sg = extras.stabilityFactor ?? null;
   const ck = extras.coriolisK ?? null;
   const ek = extras.eotvosK ?? null;
@@ -518,7 +530,7 @@ export function integrateTrajectoryFps(
   let x = 0, y = 0, t = 0;
   const points: TrajectoryPoint[] = [];
   let nextYd = 0;
-  let maxOrdIn = 0, maxOrdRangeYd = 0, supersonicLimYd = maxRangeYd;
+  let maxPathFt = -sightHtFt, maxPathX = 0, supersonicLimYd = maxRangeYd;
   let supersonicLogged = false;
   const mvHorizFps = vx;
   const windFps    = windMph * MPH_TO_FPS;
@@ -529,13 +541,12 @@ export function integrateTrajectoryFps(
     const vel     = Math.sqrt(vx * vx + vy * vy);
 
     if (rangeYd >= nextYd - 0.01) {
-      const dropIn    = (y - x * tanAngle) * 12 * cosAngle;
-      const energy    = halfMassOverG * vel * vel;
+      const energy   = halfMassOverG * vel * vel;
       const vacuumTof = x / mvHorizFps;
       const windDrift = windFps * (t - vacuumTof) * 12;
       const point: TrajectoryPoint = {
         rangeMeters:     Math.round(rangeYd * M_PER_YARD * 10) / 10,
-        dropCm:          Math.round(dropIn * CM_PER_INCH * 10) / 10,
+        dropCm:          Math.round((y - sightHtFt) * 12 * CM_PER_INCH * 10) / 10 + 0,
         velocityMps:     Math.round(vel / FPS_PER_MPS * 10) / 10,
         energyJoules:    Math.round(energy * J_PER_FTLB * 10) / 10,
         windDriftCm:     Math.round(windDrift * CM_PER_INCH * 10) / 10 + 0,
@@ -550,8 +561,13 @@ export function integrateTrajectoryFps(
         point.coriolisVerticalCm = Math.round(ek * t * t * 100 * 10) / 10 + 0;
       }
       points.push(point);
-      if (y * 12 > maxOrdIn) { maxOrdIn = y * 12; maxOrdRangeYd = rangeYd; }
       nextYd += stepYd;
+    }
+
+    // peak path above the line of sight, checked at every integration step within maxRange
+    if (rangeYd <= maxRangeYd && y - sightHtFt > maxPathFt) {
+      maxPathFt = y - sightHtFt;
+      maxPathX  = x;
     }
 
     if (!supersonicLogged && vel < soundFps) {
@@ -568,8 +584,8 @@ export function integrateTrajectoryFps(
       drag1 = fArr[idx - 1]! + ((vel - vArr[idx - 1]!) / dvArr[idx]!) * dfArr[idx]!;
     }
     const k1  = drag1 * kDrag * vel;
-    const ax1 = -vx * k1;
-    const ay1 = -vy * k1 - G_FPS2;
+    const ax1 = -vx * k1 - gAlong;
+    const ay1 = -vy * k1 - gPerp;
 
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
     const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
@@ -582,8 +598,8 @@ export function integrateTrajectoryFps(
       drag2 = fArr[i2 - 1]! + ((v2 - vArr[i2 - 1]!) / dvArr[i2]!) * dfArr[i2]!;
     }
     const k2  = drag2 * kDrag * v2;
-    const ax2 = -vx2 * k2;
-    const ay2 = -vy2 * k2 - G_FPS2;
+    const ax2 = -vx2 * k2 - gAlong;
+    const ay2 = -vy2 * k2 - gPerp;
 
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
     const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
@@ -596,8 +612,8 @@ export function integrateTrajectoryFps(
       drag3 = fArr[i3 - 1]! + ((v3 - vArr[i3 - 1]!) / dvArr[i3]!) * dfArr[i3]!;
     }
     const k3  = drag3 * kDrag * v3;
-    const ax3 = -vx3 * k3;
-    const ay3 = -vy3 * k3 - G_FPS2;
+    const ax3 = -vx3 * k3 - gAlong;
+    const ay3 = -vy3 * k3 - gPerp;
 
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
     const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
@@ -610,17 +626,21 @@ export function integrateTrajectoryFps(
       drag4 = fArr[i4 - 1]! + ((v4 - vArr[i4 - 1]!) / dvArr[i4]!) * dfArr[i4]!;
     }
     const k4  = drag4 * kDrag * v4;
-    const ax4 = -vx4 * k4;
-    const ay4 = -vy4 * k4 - G_FPS2;
+    const ax4 = -vx4 * k4 - gAlong;
+    const ay4 = -vy4 * k4 - gPerp;
 
+    const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
+    const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
     vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
     vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
-    x  += vx * DT_S; y += vy * DT_S; t += DT_S;
+    x  += dx;
+    y  += dy;
+    t  += DT_S;
     // horizontal-speed stop: guarantees termination under terminal-velocity fall (ADR 011)
     if (vx < MIN_VEL_FPS) break;
   }
 
-  return { points, maxOrdIn, maxOrdRangeYd, supersonicLimYd };
+  return { points, maxOrdIn: maxPathFt * 12, maxOrdRangeYd: maxPathX / 3, supersonicLimYd };
 }
 
 export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryResult {
@@ -672,18 +692,22 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
   };
 
   const sightHtFt = (params.sightHeightMm ?? 38.1) / 25.4 / 12;
-  const cosAngle  = Math.cos((params.shootingAngleDegrees ?? 0) * Math.PI / 180);
-  const zeroFt    = params.zeroRangeMeters * FT_PER_M * cosAngle;
+  const losRad    = (params.shootingAngleDegrees ?? 0) * Math.PI / 180;
+  // zeroed once, on level ground: the bore-to-sight angle does not depend on the shooting angle
+  const zeroFt    = params.zeroRangeMeters * FT_PER_M;
   const angle     = findZeroAngleFps(mvFps, divisor, rho, zeroFt, sightHtFt, dragTable);
   if (Number.isNaN(angle)) throw new TrajectoryInputError('zeroRangeMeters', 'within reach of this projectile (no launch angle between -0.05 and 0.5 rad zeroes it)');
 
   const totalWindMph  = params.windSpeedKph * MPH_PER_KPH;
   const windDirRad    = ((params.windDirectionDeg ?? 90) * Math.PI) / 180;
-  const windMph       = totalWindMph * Math.sin(windDirRad);
+  // windDirectionDeg is where the wind comes FROM, relative to the line of fire (0 = headwind,
+  // 90 = from the shooter's right). The integrator takes crosswind as positive toward the right,
+  // and wind from the right blows the bullet left, hence the minus sign.
+  const windMph       = -totalWindMph * Math.sin(windDirRad);
   const maxRangeYd = params.maxRangeMeters / M_PER_YARD;
   const stepYd     = params.stepMeters / M_PER_YARD;
   const { points, maxOrdIn, maxOrdRangeYd, supersonicLimYd } =
-    integrateTrajectoryFps(mvFps, angle, divisor, rho, wLbs, windMph, maxRangeYd, stepYd, cosAngle, dragTable, extras, soundFps);
+    integrateTrajectoryFps(mvFps, angle, divisor, rho, wLbs, windMph, maxRangeYd, stepYd, losRad, dragTable, extras, soundFps, sightHtFt);
 
   let densityAltitudeMeters: number;
   if (params.pressureHpa == null && params.humidityPercent == null) {
@@ -698,7 +722,7 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
     bullet,
     request:                params,
     points,
-    maxOrdinateCm:          Math.round(maxOrdIn * CM_PER_INCH * 10) / 10,
+    maxOrdinateCm:          Math.round(maxOrdIn * CM_PER_INCH * 10) / 10 + 0,
     maxOrdinateRangeMeters: Math.round(maxOrdRangeYd * M_PER_YARD * 10) / 10,
     supersonicLimitMeters:  Math.round(supersonicLimYd * M_PER_YARD * 10) / 10,
     densityAltitudeMeters,
@@ -707,10 +731,12 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
 }
 
 /**
- * Lightweight single-scalar drop evaluation at targetFt for BC back-calculation (PERF-17).
+ * Lightweight single-scalar evaluation of the path relative to the line of sight at targetFt,
+ * on level fire, for BC back-calculation (PERF-17).
  * Avoids allocating TrajectoryPoint objects or computing unused spin/Coriolis/energy fields.
+ * @internal
  */
-function evalDropCmAtRange(
+export function evalDropCmAtRange(
   mvFps: number, bc: number, rho: number, zeroFt: number,
   sightHtFt: number, targetFt: number, dragTable: DragTable, startIdx: number,
   hintAngle?: number
@@ -729,7 +755,6 @@ function evalDropCmAtRange(
   const kDrag     = CD_TO_RETARD * rho / bc;
   const halfDt    = 0.5 * DT_S;
   const sixthDt   = DT_S / 6;
-  const tanAngle  = Math.tan(angle);
   let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
   let x = 0, y = 0;
   let prevX = 0, prevY = 0;
@@ -792,24 +817,36 @@ function evalDropCmAtRange(
     const ax4 = -vx4 * k4;
     const ay4 = -vy4 * k4 - G_FPS2;
 
+    const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
+    const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
     vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
     vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
-    x  += vx * DT_S;
-    y  += vy * DT_S;
+    x  += dx;
+    y  += dy;
   }
 
   const frac = (targetFt - prevX) / (x - prevX);
   const yAtTarget = prevY + frac * (y - prevY);
   return {
-    dropCm: (yAtTarget - targetFt * tanAngle) * 12 * CM_PER_INCH,
+    dropCm: (yAtTarget - sightHtFt) * 12 * CM_PER_INCH,
     angle,
   };
 }
 
+/** Zero range assumed by the BC back-calculator (m). */
+const SOLVE_BC_ZERO_M = 100;
+/**
+ * Path error (cm) at which the BC back-calculator stops early. The line-of-sight path depends on
+ * the zero angle, whose solver leaves about 1.5e-7 cm of noise at 500 m; this is about 1000 times
+ * that floor and under 1e-6 in BC, far below the 4-dp rounding of the result.
+ */
+const SOLVE_BC_PATH_TOL_CM = 1e-4;
+
 /**
  * Worker-side G1 BC back-calculator (PERF-17, PERF-30).
- * Finds the G1 BC in [0.001, 1.5] matching `measuredDropCm` at `rangeM` to 4 decimal places
- * via Illinois-damped safeguarded secant with warm-bracket zero-angle reuse.
+ * Finds the G1 BC in [0.001, 1.5] matching `measuredDropCm` (path relative to the line of sight,
+ * negative = below) at `rangeM` to 4 decimal places via Illinois-damped safeguarded secant with
+ * warm-bracket zero-angle reuse. `rangeM` must be beyond the zero, where the path is monotonic in BC.
  */
 export function solveBC(params: SolveBCParams): number | null {
   const { weightG, mvMps, measuredDropCm, rangeM, altM, tempC } = params;
@@ -823,11 +860,12 @@ export function solveBC(params: SolveBCParams): number | null {
   ) {
     return null;
   }
+  if (!(rangeM > SOLVE_BC_ZERO_M)) return null;
 
   const mvFps     = mvMps * FPS_PER_MPS;
   const rho       = airDensityRatio(altM * FT_PER_M, tempC * 9 / 5 + 32);
   const sightHtFt = 38.1 / 25.4 / 12;
-  const zeroFt    = 100 * FT_PER_M;
+  const zeroFt    = SOLVE_BC_ZERO_M * FT_PER_M;
   const targetFt  = rangeM * FT_PER_M;
   const g1       = referenceDragTable('G1', soundSpeedFps(tempC));
   const g1Ct     = getCompiledDragTable(g1);
@@ -865,7 +903,7 @@ export function solveBC(params: SolveBCParams): number | null {
     const resMid = evalDropCmAtRange(mvFps, mid, rho, zeroFt, sightHtFt, targetFt, g1, startIdx, hintAngle)!;
     hintAngle = resMid.angle;
     const fMid = resMid.dropCm - measuredDropCm;
-    if (Math.abs(fMid) <= 1e-7) break;
+    if (Math.abs(fMid) <= SOLVE_BC_PATH_TOL_CM) break;
     if (fMid < 0) {
       lo = mid;
       fLo = fMid;
