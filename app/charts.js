@@ -61,6 +61,46 @@ export function _warmChart() {
   return _loadChart().catch(() => {});
 }
 
+// ── Axis colours ──────────────────────────────────────────────────────────────
+
+/**
+ * Per theme, on the chart panel: tick and title text reach 4.5:1 and the axis line
+ * 3:1 (WCAG 1.4.3 and 1.4.11). Canvas cannot read CSS custom properties.
+ */
+const AXIS_COLORS = Object.freeze({
+  dark:  Object.freeze({ text: '#7397ac', line: '#5a7e92' }),
+  light: Object.freeze({ text: '#3a5060', line: '#7090a8' }),
+});
+const AXIS_FONT = Object.freeze({ family: 'Share Tech Mono', size: 9 });
+
+/** Charts owned by other modules that follow theme changes. */
+const _themedCharts = new Set();
+
+/** Title, tick and axis-line options for one scale, in the colours of the current theme. */
+export function axisStyle(title) {
+  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
+  const { text, line } = AXIS_COLORS[isLight ? 'light' : 'dark'];
+  return {
+    title:  { display: true, text: title, color: text, font: { ...AXIS_FONT } },
+    ticks:  { color: text, font: { ...AXIS_FONT } },
+    border: { color: line },
+  };
+}
+
+/** Recolour the axes of `chart` on later theme changes; returns a function that stops. */
+export function followChartTheme(chart) {
+  _themedCharts.add(chart);
+  return () => _themedCharts.delete(chart);
+}
+
+function _paintAxes(chart, { text, line }) {
+  for (const scale of Object.values(chart.options.scales ?? {})) {
+    scale.title.color  = text;
+    scale.ticks.color  = text;
+    scale.border.color = line;
+  }
+}
+
 // ── Chart annotation helpers ──────────────────────────────────────────────────
 
 const ANN_FONT = '9px "Share Tech Mono", monospace';
@@ -626,7 +666,9 @@ export function renderStatCards(results, container, unitSystem = 'metric') {
 
 /** Human-readable wind subtitle showing speed and compass direction. */
 export function windChartSubtitle(req, unitSystem = 'metric') {
-  if (!req.windSpeedKph) return 'no wind';
+  // Imported results carry no request: say so rather than claim there was no wind.
+  if (!Number.isFinite(req.windSpeedKph)) return 'wind not recorded';
+  if (req.windSpeedKph === 0) return 'no wind';
   const sys   = normalizeUnitSystem(unitSystem);
   const dir   = req.windDirectionDeg ?? 90;
   const dirs  = ['N','NE','E','SE','S','SW','W','NW','N'];
@@ -652,16 +694,12 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
   const scales = def.scales ?? {
     x: {
       type: 'linear',
-      title: { display: true, text: `Range (${unitLabel('range', sys)})`, color: '#3a5060',
-               font: { family: 'Share Tech Mono', size: 9 } },
+      ...axisStyle(`Range (${unitLabel('range', sys)})`),
       grid: { color: 'rgba(30,48,64,0.6)' },
-      ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } },
     },
     y: {
-      title: { display: true, text: def.yLabel, color: '#3a5060',
-               font: { family: 'Share Tech Mono', size: 9 } },
+      ...axisStyle(def.yLabel),
       grid: { color: 'rgba(30,48,64,0.6)' },
-      ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } },
     },
   };
   return {
@@ -827,21 +865,27 @@ export function destroyCharts() {
   _teardownChartObserver();
 }
 
-/** Update Chart.js tooltip colours to match the active theme. */
+/** Update chart tooltip and axis colours to match the active theme. */
 export function _applyChartTheme(theme) {
   const isDark = theme === 'dark';
   const bg     = isDark ? '#141d26' : '#ffffff';
   const border = isDark ? '#1e3040' : '#b0c4d8';
   const title  = isDark ? '#00d4ff' : '#0077aa';
   const body   = isDark ? '#c8dde8' : '#1a2a38';
+  const axis   = AXIS_COLORS[isDark ? 'dark' : 'light'];
   Object.values(charts).forEach(chart => {
     if (chart.options?.plugins?.tooltip) {
       chart.options.plugins.tooltip.backgroundColor = bg;
       chart.options.plugins.tooltip.borderColor     = border;
       chart.options.plugins.tooltip.titleColor      = title;
       chart.options.plugins.tooltip.bodyColor       = body;
+      _paintAxes(chart, axis);
       chart.update('none');
     }
+  });
+  _themedCharts.forEach(chart => {
+    _paintAxes(chart, axis);
+    chart.update('none');
   });
 }
 
@@ -915,9 +959,11 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
     : [];
   const dropAnns = [...compareSonicAnns, ...ordinateAnns];
 
-  const zeroDisp = toDisplay('range', req.zeroRangeMeters, sys);
+  const zeroSubtitle = Number.isFinite(req.zeroRangeMeters)
+    ? `zeroed at ${toDisplay('range', req.zeroRangeMeters, sys)} ${rUnit}`
+    : 'zero range not recorded';
   const chartDefs = [
-    { id: 'dropChart',     title: 'BULLET DROP',         subtitle: `zeroed at ${zeroDisp} ${rUnit}`,     yLabel: `Drop (${dUnit})`,      key: 'dropCm',       unitKind: 'drop',     annotations: [...dropAnns] },
+    { id: 'dropChart',     title: 'BULLET DROP',         subtitle: zeroSubtitle,                          yLabel: `Drop (${dUnit})`,      key: 'dropCm',       unitKind: 'drop',     annotations: [...dropAnns] },
     { id: 'velocityChart', title: 'VELOCITY RETENTION',  subtitle: `${vUnit} downrange`,                 yLabel: `Velocity (${vUnit})`,  key: 'velocityMps',  unitKind: 'velocity', annotations: [...compareSonicAnns, ...machAnn] },
     { id: 'energyChart',   title: 'KINETIC ENERGY',      subtitle: `${sys === 'imperial' ? 'ft·lb' : 'joules'} downrange`, yLabel: `Energy (${eUnit})`, key: 'energyJoules', unitKind: 'energy', annotations: [...sonicAnn] },
     { id: 'windChart',     title: 'WIND DRIFT',          subtitle: windChartSubtitle(req, sys),          yLabel: `Drift (${drUnit})`,    key: 'windDriftCm',  unitKind: 'drift',    annotations: [...sonicAnn] },
@@ -1076,9 +1122,9 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         id: 'adjustChart',
         annotations: adjAnns,
         scales: {
-          x:     { type: 'linear', title: { display: true, text: `Range (${rUnit})`, color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: 'rgba(30,48,64,0.6)' }, ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } } },
-          yMoa:  { type: 'linear', position: 'left',  title: { display: true, text: 'MOA',  color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } }, grid: { color: 'rgba(30,48,64,0.6)' }, ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } } },
-          yMrad: { type: 'linear', position: 'right', title: { display: true, text: 'MRAD', color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } }, grid: { drawOnChartArea: false }, ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } } },
+          x:     { type: 'linear', ...axisStyle(`Range (${rUnit})`), grid: { color: 'rgba(30,48,64,0.6)' } },
+          yMoa:  { type: 'linear', position: 'left',  ...axisStyle('MOA'),  grid: { color: 'rgba(30,48,64,0.6)' } },
+          yMrad: { type: 'linear', position: 'right', ...axisStyle('MRAD'), grid: { drawOnChartArea: false } },
         },
       };
       charts.adjustChart = new ChartCtor(adjCanvas.getContext('2d'), buildChartConfig(adjDef, adjDatasets, results, { unitSystem: sys }));

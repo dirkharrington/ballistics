@@ -28,9 +28,12 @@ export function findMachCrossing(rows, machThreshold, sos) {
   return null;
 }
 
-/** Speed of sound (m/s) for the ambient temperature a result was computed at. */
+/**
+ * Speed of sound (m/s) for the ambient temperature a result was computed at:
+ * `request.temperatureC` when computed, `temperatureC` when imported.
+ */
 export function resultSpeedOfSound(result) {
-  const t = result?.request?.temperatureC;
+  const t = result?.request?.temperatureC ?? result?.temperatureC;
   return speedOfSound(Number.isFinite(t) ? t : DEFAULT_TEMP_C);
 }
 

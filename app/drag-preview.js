@@ -2,7 +2,7 @@
 // Loaded on demand by ballistics.js. The table comes from an untrusted CSV or
 // from localStorage, so it is re-validated here and only ever written to the DOM
 // as text.
-import { _loadChart, CHART_LOAD_ERROR_MSG } from './charts.js';
+import { _loadChart, CHART_LOAD_ERROR_MSG, axisStyle, followChartTheme } from './charts.js';
 import { isValidCustomDragTable } from './custom-bullets.js';
 import { REFERENCE_DRAG_MODELS, referenceCdCurve } from './drag-tables.js';
 
@@ -20,6 +20,7 @@ let _seq       = 0;        // render token; incremented on every show and hide
 let _refModel  = 'G1';
 let _table     = null;     // the table currently shown
 let _listeners = null;     // AbortController for the radio 'change' listener
+let _unfollowTheme = null; // stops theme updates for _chart
 
 const _normalizeRefModel = model => (REFERENCE_DRAG_MODELS.includes(model) ? model : 'G1');
 const _toPoints = table => table.map(p => ({ x: p.mach, y: p.cd }));
@@ -39,13 +40,12 @@ function _axis(title, extra) {
   return {
     type: 'linear',
     ...extra,
-    title: { display: true, text: title, color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } },
+    ...axisStyle(title),
     grid: { color: 'rgba(30,48,64,0.6)' },
-    ticks: { color: '#3a5060', font: { family: 'Share Tech Mono', size: 9 } },
   };
 }
 
-/** Pure Chart.js config. No DOM, no Chart.js import. */
+/** Chart.js config. Reads only the theme from the DOM; no Chart.js import. */
 export function buildDragPreviewConfig(table, refModel = 'G1') {
   const model  = _normalizeRefModel(refModel);
   const colors = table.map(p => (isUnusualCd(p.cd) ? UNUSUAL_COLOR : USER_COLOR));
@@ -195,6 +195,7 @@ export async function showDragPreview(table) {
     _chart.update('none');
   } else {
     _chart = new Chart(document.getElementById('cbDragPreviewChart'), cfg);
+    _unfollowTheme = followChartTheme(_chart);
   }
 }
 
@@ -202,6 +203,7 @@ export async function showDragPreview(table) {
 export function hideDragPreview() {
   _seq++;
   if (_chart) {
+    _unfollowTheme();
     _chart.destroy();
     _chart = null;
   }

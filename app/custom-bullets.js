@@ -485,7 +485,8 @@ export function mergeCatalog(builtIns, records) {
 /**
  * Append the custom bullet group to listEl.
  * ctx: { selectedIds, storageStatus, onToggle, onEdit, onDelete, onSave? }
- * Bullets with source === 'shared' render a "Shared" badge + Save button instead of Edit/Delete.
+ * Bullets with source === 'shared' render a "Shared" badge below the name, and a
+ * Save button instead of Edit/Delete.
  */
 export function renderCustomBulletGroup(listEl, customBullets, ctx) {
   const { selectedIds, storageStatus, onToggle, onEdit, onDelete, onSave } = ctx;
@@ -570,6 +571,15 @@ export function renderCustomBulletGroup(listEl, customBullets, ctx) {
     nameEl.textContent = b.name;
     card.appendChild(nameEl);
 
+    // Visible text between name and specs, so it joins the card's accessible name
+    // while .bullet-name stays the clean bullet name (S25-10 §6.1).
+    if (b.source === 'shared') {
+      const badge = document.createElement('span');
+      badge.className = 'bullet-badge bullet-badge--shared';
+      badge.textContent = 'Shared';
+      card.appendChild(badge);
+    }
+
     const specs = document.createElement('div');
     specs.className = 'bullet-specs';
     let specText = `${b.shortName} · ${displayGrains} gr · ${displayFps} fps · G1 ${displayBcG1}`;
@@ -589,18 +599,12 @@ export function renderCustomBulletGroup(listEl, customBullets, ctx) {
     actions.className = 'bullet-card-actions';
 
     if (b.source === 'shared') {
-      // Shared bullets: badge + Save, no Edit/Delete
-      const badge = document.createElement('span');
-      badge.className = 'bullet-badge bullet-badge--shared';
-      badge.textContent = 'Shared';
-      badge.setAttribute('aria-label', 'Shared bullet');
-      actions.appendChild(badge);
-
+      // Shared bullets: Save only, no Edit/Delete
       const saveBtn = document.createElement('button');
       saveBtn.type = 'button';
       saveBtn.className = 'bullet-save-btn';
       saveBtn.textContent = 'Save';
-      saveBtn.setAttribute('aria-label', 'Save ' + b.name);
+      saveBtn.setAttribute('aria-label', 'Save ' + b.name + ' to my custom bullets');
       saveBtn.addEventListener('click', e => {
         e.stopPropagation();
         /* istanbul ignore else -- onSave is always provided when shared bullets are present */

@@ -280,3 +280,65 @@ describe('printed DOPE card headers (S25-6)', () => {
     expect(printCss).toMatch(/#dopeTable td\s*\{[^}]*letter-spacing\s*:\s*0\s*;/);
   });
 });
+
+describe('dark theme contrast (A11Y-DARK-CONTRAST)', () => {
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const tokens = /:root\s*\{([^}]*)\}/.exec(cssNoComments)[1];
+  const colour = name => new RegExp(`${name}\\s*:\\s*(#[0-9a-fA-F]{6})`).exec(tokens)[1];
+
+  function contrast(a, b) {
+    const lum = hex => [1, 3, 5]
+      .map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  test.each(['--bg', '--bg2', '--bg3', '--panel'])('secondary text reaches 4.5:1 on %s', background => {
+    expect(contrast(colour('--text-dim'), colour(background))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('secondary text stays dimmer than body text', () => {
+    expect(contrast(colour('--text'), colour('--panel')))
+      .toBeGreaterThan(contrast(colour('--text-dim'), colour('--panel')));
+  });
+
+  test('placeholders use the secondary text colour at full opacity', () => {
+    const block = blockFor('::placeholder');
+    expect(block).toMatch(/(^|;)\s*color\s*:\s*var\(--text-dim\)/);
+    expect(block).toMatch(/opacity\s*:\s*1\s*;/);
+  });
+
+  test('the recent-combinations disclosure marker uses the secondary text colour', () => {
+    expect(blockFor('#recentCombos > summary::before')).toMatch(/(^|;)\s*color\s*:\s*var\(--text-dim\)/);
+  });
+});
+
+describe('two-bullet DOPE card print (UX-DOPE-PRINT)', () => {
+  const cssNoComments = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const printStart = cssNoComments.indexOf('@media print');
+  const screenCss = cssNoComments.slice(0, printStart);
+  const printCss = cssNoComments.slice(printStart);
+
+  test('the stacked tables are hidden on screen', () => {
+    expect(screenCss).toMatch(/#dopePrintStack\s*\{\s*display\s*:\s*none\s*;?\s*\}/);
+  });
+
+  test('print shows a filled stack in place of the side-by-side table', () => {
+    expect(printCss).toMatch(/#dopePrintStack:not\(:empty\)\s*\{\s*display\s*:\s*block/);
+    expect(printCss).toMatch(
+      /#dopePrintStack:not\(:empty\)\s*\+\s*#dopeTableWrap\s*\{\s*display\s*:\s*none/);
+    expect(printCss).toMatch(/#dopePrintStack table\s*\{[^}]*break-inside\s*:\s*avoid/);
+    // The adjacent-sibling rule depends on this order, with nothing in between.
+    expect(html).toMatch(/<div id="dopePrintStack"><\/div>\s*<div id="dopeTableWrap"/);
+  });
+
+  test('stacked tables share the print cell style and headings wrap', () => {
+    expect(printCss).toMatch(
+      /#dopePrintStack th,\s*#dopePrintStack td,\s*#dopeTable th,\s*#dopeTable td\s*\{[^}]*padding/);
+    expect(printCss).toMatch(/#dopePrintStack th,\s*#dopeTable th\s*\{\s*white-space\s*:\s*normal/);
+    expect(printCss).toMatch(
+      /#dopePrintStack th\[colspan\],\s*#dopeTable th\[colspan\]\s*\{\s*overflow-wrap\s*:\s*anywhere/);
+  });
+});

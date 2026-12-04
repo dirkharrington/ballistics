@@ -141,7 +141,10 @@ function _fullWidthRow(className, tag, text, scope) {
   return tr;
 }
 
-function _buildSection(result, index, maxM, sys) {
+function _buildSection(result, index, sys) {
+  // Each bullet is cut at its own max range, as in the charts: a hand-edited or
+  // merged import can hold results with different ones.
+  const maxM = result.request?.maxRangeMeters ?? result.maxRangeMeters;
   const tbody = document.createElement('tbody');
   tbody.className = 'range-card-section';
   tbody.dataset.bulletIndex = String(index);
@@ -220,12 +223,9 @@ export function renderRangeCard(results, _req, unitSystem = 'metric') {
     return;
   }
 
-  // Only the request these rows were computed from. An imported result has none,
-  // just the max range io.js kept from its file.
-  const { request, maxRangeMeters } = results[0];
-  const effReq = _hasZero(request) ? request : null;
-  const maxM   = effReq ? effReq.maxRangeMeters : maxRangeMeters;
-  const line   = formatRangeCardConditions(effReq, sys);
+  // Only the request these rows were computed from. An imported result has none.
+  const { request } = results[0];
+  const line = formatRangeCardConditions(_hasZero(request) ? request : null, sys);
 
   const fragment = document.createDocumentFragment();
   const thead = document.createElement('thead');
@@ -236,7 +236,7 @@ export function renderRangeCard(results, _req, unitSystem = 'metric') {
     _row(rangeCardHeaders(sys).map(label => _cell('th', label, 'col'))),
   );
   fragment.appendChild(thead);
-  results.forEach((result, i) => fragment.appendChild(_buildSection(result, i, maxM, sys)));
+  results.forEach((result, i) => fragment.appendChild(_buildSection(result, i, sys)));
   table.replaceChildren(fragment);
 
   empty.hidden = true;

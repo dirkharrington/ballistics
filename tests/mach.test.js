@@ -53,6 +53,12 @@ describe('resultSpeedOfSound / formatMach', () => {
     expect(resultSpeedOfSound({ request: {} })).toBeCloseTo(speedOfSound(15), 6);
     expect(resultSpeedOfSound(undefined)).toBeCloseTo(speedOfSound(15), 6);
   });
+  test('IO-IMPORT-TEMP: an imported result uses its top-level temperature, 0 °C included', () => {
+    expect(resultSpeedOfSound({ temperatureC: 0 })).toBeCloseTo(331.3, 5);
+    expect(resultSpeedOfSound({ temperatureC: 38 })).toBeCloseTo(speedOfSound(38), 6);
+    expect(resultSpeedOfSound({ request: { temperatureC: 10 }, temperatureC: 38 })).toBeCloseTo(speedOfSound(10), 6);
+    expect(resultSpeedOfSound({ temperatureC: '38' })).toBeCloseTo(speedOfSound(15), 6);
+  });
   test('formatMach gives two decimals', () => {
     expect(formatMach(340, 340)).toBe('1.00');
     expect(formatMach(510, 340)).toBe('1.50');

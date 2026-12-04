@@ -109,7 +109,15 @@ function _saveDopeDistances() {
 
 function _buildDopeTable(results, unitSystem) {
   const table = document.getElementById('dopeTable');
-  if (!table || !results || results.length === 0) return;
+  if (!table) return;
+  const note = document.getElementById('dopeClickNote');
+  const stack = document.getElementById('dopePrintStack');
+  if (!results || results.length === 0) {
+    table.replaceChildren();
+    stack?.replaceChildren();
+    if (note) note.textContent = '';
+    return;
+  }
 
   const sys   = normalizeUnitSystem(unitSystem);
   const rUnit = unitLabel('range', sys);
@@ -132,75 +140,79 @@ function _buildDopeTable(results, unitSystem) {
   const windSpan = hasWind ? (hasHold ? 4 : 3) : 0;
   const colSpan = 3 + windSpan + (hasCoriolis ? 1 : 0) + (hasEotvos ? 1 : 0);
 
-  const thCols = results.map(r => `<th colspan="${colSpan}">${escapeHtml(r.bullet.name)}</th>`).join('');
-  const thSub  = results.map(() =>
-    `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? `<th>Wind MOA</th><th>Wind MRAD</th>${holdTh}<th>Wind Clicks</th>` : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`
-  ).join('');
+  const subHeaders = `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? `<th>Wind MOA</th><th>Wind MRAD</th>${holdTh}<th>Wind Clicks</th>` : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`;
 
-  const bodyRows = dists.map(dist => {
-    const distMeters = fromDisplay('range', dist, sys);
-    const tds = results.map(r => {
-      const drop = interpolateAt(r.points, distMeters, 'dropCm');
-      if (drop == null) return '<td>–</td>'.repeat(colSpan);
-      let elevCells = '<td>–</td>'.repeat(3);
-      if (isElevationTrusted(r)) {
-        const { moa, mrad } = computeAdjustments(drop, distMeters);
-        const elevSign   = drop < 0 ? 1 : (drop > 0 ? -1 : 0);
-        const rawElevMoa = elevSign * Math.atan2(Math.abs(drop) / 100, distMeters) * (180 / Math.PI) * 60;
-        elevCells = `<td>${moa > 0 ? '+' : ''}${moa}</td><td>${mrad > 0 ? '+' : ''}${mrad}</td><td>${formatElevClicks(toClicks(rawElevMoa, click.moa))}</td>`;
-      }
-      let windCells = '';
-      if (hasWind) {
-        const wind = interpolateAt(r.points, distMeters, 'windDriftCm');
-        if (wind == null) {
-          windCells = '<td>–</td>'.repeat(windSpan);
-        } else {
-          const wRad    = Math.atan2(wind / 100, distMeters);
-          const rawWMoa = wRad * (180 / Math.PI) * 60;
-          const wMoa    = Math.round(rawWMoa * 10) / 10 + 0;
-          const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
-          // Without a known wind direction, angles are shown as ± size and corrections as L/R?.
-          const known   = isWindTrusted(r);
-          const angle   = v => (known ? `${v > 0 ? '+' : ''}${v}` : formatUnverified(v));
-          const correct = (v, decimals) => (known ? formatWindClicks(-v, decimals) : formatUnverifiedClicks(v, decimals));
-          let holdCell = '';
-          if (hasHold) {
-            const hold = Math.round(rawWMoa / (holdSpeed(r) / 10) * 10) / 10;
-            holdCell = `<td>${correct(hold, 1)}</td>`;
-          }
-          // Hold and wind clicks are corrections: drift right (+) is corrected to the left.
-          windCells = `<td>${angle(wMoa)}</td><td>${angle(wMrad)}</td>${holdCell}<td>${correct(toClicks(rawWMoa, click.moa), 0)}</td>`;
+  /** The cells of every bullet at one distance. */
+  const resultCells = distMeters => results.map(r => {
+    const drop = interpolateAt(r.points, distMeters, 'dropCm');
+    if (drop == null) return '<td>–</td>'.repeat(colSpan);
+    let elevCells = '<td>–</td>'.repeat(3);
+    if (isElevationTrusted(r)) {
+      const { moa, mrad } = computeAdjustments(drop, distMeters);
+      const elevSign   = drop < 0 ? 1 : (drop > 0 ? -1 : 0);
+      const rawElevMoa = elevSign * Math.atan2(Math.abs(drop) / 100, distMeters) * (180 / Math.PI) * 60;
+      elevCells = `<td>${moa > 0 ? '+' : ''}${moa}</td><td>${mrad > 0 ? '+' : ''}${mrad}</td><td>${formatElevClicks(toClicks(rawElevMoa, click.moa))}</td>`;
+    }
+    let windCells = '';
+    if (hasWind) {
+      const wind = interpolateAt(r.points, distMeters, 'windDriftCm');
+      if (wind == null) {
+        windCells = '<td>–</td>'.repeat(windSpan);
+      } else {
+        const wRad    = Math.atan2(wind / 100, distMeters);
+        const rawWMoa = wRad * (180 / Math.PI) * 60;
+        const wMoa    = Math.round(rawWMoa * 10) / 10 + 0;
+        const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
+        // Without a known wind direction, angles are shown as ± size and corrections as L/R?.
+        const known   = isWindTrusted(r);
+        const angle   = v => (known ? `${v > 0 ? '+' : ''}${v}` : formatUnverified(v));
+        const correct = (v, decimals) => (known ? formatWindClicks(-v, decimals) : formatUnverifiedClicks(v, decimals));
+        let holdCell = '';
+        if (hasHold) {
+          const hold = Math.round(rawWMoa / (holdSpeed(r) / 10) * 10) / 10;
+          holdCell = `<td>${correct(hold, 1)}</td>`;
         }
+        // Hold and wind clicks are corrections: drift right (+) is corrected to the left.
+        windCells = `<td>${angle(wMoa)}</td><td>${angle(wMrad)}</td>${holdCell}<td>${correct(toClicks(rawWMoa, click.moa), 0)}</td>`;
       }
-      let corCell = '';
-      if (hasCoriolis) {
-        const cor = interpolateAt(r.points, distMeters, 'coriolisDeflectionCm');
-        const corDisp = cor != null ? toDisplay('drift', cor, sys) : null;
-        corCell = corDisp != null
-          ? `<td>${corDisp >= 0 ? '+' : ''}${corDisp.toFixed(1)}</td>`
-          : '<td>–</td>';
-      }
-      let eotCell = '';
-      if (hasEotvos) {
-        const eot = interpolateAt(r.points, distMeters, 'coriolisVerticalCm');
-        const eotDisp = eot != null ? toDisplay('drop', eot, sys) : null;
-        eotCell = eotDisp != null
-          ? `<td>${eotDisp >= 0 ? '+' : ''}${eotDisp.toFixed(1)}</td>`
-          : '<td>–</td>';
-      }
-      return `${elevCells}${windCells}${corCell}${eotCell}`;
-    }).join('');
-    return `<tr><td><strong>${dist}</strong></td>${tds}</tr>`;
-  }).join('');
+    }
+    let corCell = '';
+    if (hasCoriolis) {
+      const cor = interpolateAt(r.points, distMeters, 'coriolisDeflectionCm');
+      const corDisp = cor != null ? toDisplay('drift', cor, sys) : null;
+      corCell = corDisp != null
+        ? `<td>${corDisp >= 0 ? '+' : ''}${corDisp.toFixed(1)}</td>`
+        : '<td>–</td>';
+    }
+    let eotCell = '';
+    if (hasEotvos) {
+      const eot = interpolateAt(r.points, distMeters, 'coriolisVerticalCm');
+      const eotDisp = eot != null ? toDisplay('drop', eot, sys) : null;
+      eotCell = eotDisp != null
+        ? `<td>${eotDisp >= 0 ? '+' : ''}${eotDisp.toFixed(1)}</td>`
+        : '<td>–</td>';
+    }
+    return `${elevCells}${windCells}${corCell}${eotCell}`;
+  });
+  // One entry per distance, each holding the cells of every bullet.
+  const rows = dists.map(dist => ({ dist, cells: resultCells(fromDisplay('range', dist, sys)) }));
 
-  table.innerHTML = `
+  /** Table contents for the bullets at `indexes`. */
+  const tableHtml = indexes => `
     <thead>
-      <tr><th>Range (${rUnit})</th>${thCols}</tr>
-      <tr><th></th>${thSub}</tr>
+      <tr><th>Range (${rUnit})</th>${indexes.map(i => `<th colspan="${colSpan}">${escapeHtml(results[i].bullet.name)}</th>`).join('')}</tr>
+      <tr><th></th>${indexes.map(() => subHeaders).join('')}</tr>
     </thead>
-    <tbody>${bodyRows}</tbody>
+    <tbody>${rows.map(({ dist, cells }) => `<tr><td><strong>${dist}</strong></td>${indexes.map(i => cells[i]).join('')}</tr>`).join('')}</tbody>
   `;
-  const note = document.getElementById('dopeClickNote');
+
+  table.innerHTML = tableHtml(results.map((_, i) => i));
+  // Side-by-side bullets are too wide for a printed page, so print gets one table each.
+  if (stack) {
+    stack.innerHTML = results.length > 1
+      ? results.map((_, i) => `<table>${tableHtml([i])}</table>`).join('')
+      : '';
+  }
   if (note) note.textContent = `${click.label} clicks`;
 }
 
@@ -260,7 +272,7 @@ function initDopeCard() {
 
   const onClickValueChange = () => {
     syncClickCustomVisibility();
-    _buildDopeTable(_lastDopeResults, _toolsUnitSystem); // no-ops until results exist
+    _buildDopeTable(_lastDopeResults, _toolsUnitSystem); // stays empty until results exist
   };
   document.getElementById('clickValue')?.addEventListener('change', onClickValueChange);
   document.getElementById('clickValueCustom')?.addEventListener('input', onClickValueChange);
@@ -273,7 +285,7 @@ function initDopeCard() {
 /**
  * Render (or re-render) the DOPE come-ups table from the latest simulation results.
  * Called by renderResults in ballistics.js after each simulation.
- * @param {object[]} results  - trajectory results array
+ * @param {object[]|null} results  - trajectory results array; none empties the card
  * @param {object}   _baseReq - base request (unused; reserved for future use)
  * @param {'metric'|'imperial'} [unitSystem='metric']
  */

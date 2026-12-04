@@ -30,6 +30,9 @@ const MAX_IMPORT_POINTS  = 2000;
 const MAX_BULLET_STR_LEN = 200;
 /** Upper bound on max range, as enforced by the engine, share URLs and profiles. */
 const MAX_IMPORT_RANGE_METERS = 5000;
+/** Temperature bounds, as enforced by the engine, share URLs and profiles. */
+const MIN_IMPORT_TEMP_C = -50;
+const MAX_IMPORT_TEMP_C = 60;
 
 /**
  * Escape a CSV cell per RFC 4180 and neutralize spreadsheet formula triggers.
@@ -241,17 +244,23 @@ function _sanitizeBullet(rawBullet, hexColorRe) {
 }
 
 /**
- * The one value kept from an imported result's request: its max range, read from
- * `request` in an exported computation or from the top level in a re-exported import.
- * Kept as `maxRangeMeters` so that no partial `request` is created; unusable values
- * are ignored.
- * @returns {{ maxRangeMeters?: number }}
+ * The two values kept from an imported result's request: its max range and its
+ * temperature, read from `request` in an exported computation or from the top level
+ * in a re-exported import. Kept at the top level so that no partial `request` is
+ * created; unusable values are ignored.
+ * @returns {{ maxRangeMeters?: number, temperatureC?: number }}
  */
-function _importedMaxRange(item) {
-  const val = item.request?.maxRangeMeters ?? item.maxRangeMeters;
-  return Number.isFinite(val) && val > 0 && val <= MAX_IMPORT_RANGE_METERS
-    ? { maxRangeMeters: val }
-    : {};
+function _importedConditions(item) {
+  const kept = {};
+  const maxRange = item.request?.maxRangeMeters ?? item.maxRangeMeters;
+  if (Number.isFinite(maxRange) && maxRange > 0 && maxRange <= MAX_IMPORT_RANGE_METERS) {
+    kept.maxRangeMeters = maxRange;
+  }
+  const temp = item.request?.temperatureC ?? item.temperatureC;
+  if (Number.isFinite(temp) && temp >= MIN_IMPORT_TEMP_C && temp <= MAX_IMPORT_TEMP_C) {
+    kept.temperatureC = temp;
+  }
+  return kept;
 }
 
 function _sanitizeResult(item, hexColorRe) {
@@ -286,7 +295,7 @@ function _sanitizeResult(item, hexColorRe) {
       bullet: bulletRes.bullet,
       points,
       ...resultNumeric.fields,
-      ..._importedMaxRange(item),
+      ..._importedConditions(item),
     },
   };
 }

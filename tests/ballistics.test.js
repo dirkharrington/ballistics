@@ -3822,22 +3822,24 @@ describe('MH-4: runSimulation uses twistRate input', () => {
     },
   ];
 
-  test('includes twistRateInchesPerTurn when twistRate input has a value', () => {
+  test('includes twistRateInchesPerTurn when twistRate input has a value', async () => {
     mod._setSelectedIds(new Set(['308-win-168gr']));
     mod._setBullets(mod.getBuiltInBullets());
     document.getElementById('twistRate').value = '10';
 
-    mod.runSimulation();
+    await mod.runSimulation();
+    jest.runAllTimers();
 
     expect(mod._getState().lastReq.twistRateInchesPerTurn).toBe(10);
   });
 
-  test('omits twistRateInchesPerTurn when twistRate input is empty', () => {
+  test('omits twistRateInchesPerTurn when twistRate input is empty', async () => {
     mod._setSelectedIds(new Set(['308-win-168gr']));
     mod._setBullets(mod.getBuiltInBullets());
     document.getElementById('twistRate').value = '';
 
-    mod.runSimulation();
+    await mod.runSimulation();
+    jest.runAllTimers();
 
     expect(mod._getState().lastReq.twistRateInchesPerTurn).toBeUndefined();
   });
@@ -6591,7 +6593,7 @@ describe('S25-10: saveSharedBullet', () => {
     const rec = makeSharedRecord();
     mod._setSharedRecords([rec]);
     mod.saveSharedBullet(rec.id);
-    expect(document.getElementById('toast').textContent).toBe('Saved "Shared Load" to your custom bullets');
+    expect(document.getElementById('toast').textContent).toBe('Saved “Shared Load” to your custom bullets');
   });
 
   test('shows toast on storage failure and does not update state', () => {
@@ -6758,7 +6760,7 @@ describe('S25-10 fix: Med 3 — saveSharedBullet duplicate-name guard', () => {
     const rec = makeSharedRecord({ name: 'shared load' });
     mod._setSharedRecords([rec]);
     mod.saveSharedBullet(rec.id);
-    expect(document.getElementById('toast').textContent).toBe('You already have a custom bullet named "shared load". Rename or delete it, then save again.');
+    expect(document.getElementById('toast').textContent).toBe('You already have a custom bullet named “shared load”. Rename or delete it, then save again.');
     expect(mod._getState().sharedRecords.some(r => r.id === rec.id)).toBe(true);
   });
 });
@@ -6786,6 +6788,60 @@ describe('S25-10 fix: Med 2 — Unicode anti-spoof normalization', () => {
     mod.init();
     expect(mod._getState().sharedRecords).toHaveLength(0);
     history.replaceState(null, '', '/');
+  });
+});
+
+describe('UX-SHARE-COPY: invisible code points cannot disguise a built-in name', () => {
+  // Default-ignorable characters beyond the older zero-width and direction-mark list.
+  test.each([
+    ['U+034F combining grapheme joiner', 0x034F],
+    ['U+115F Hangul choseong filler', 0x115F],
+    ['U+17B4 Khmer inherent vowel', 0x17B4],
+    ['U+180E Mongolian vowel separator', 0x180E],
+    ['U+2061 function application', 0x2061],
+    ['U+2062 invisible times', 0x2062],
+    ['U+2063 invisible separator', 0x2063],
+    ['U+2064 invisible plus', 0x2064],
+    ['U+206A inhibit symmetric swapping', 0x206A],
+    ['U+3164 Hangul filler', 0x3164],
+    ['U+FE0F variation selector 16', 0xFE0F],
+    ['U+FFA0 halfwidth Hangul filler', 0xFFA0],
+    ['U+1D173 musical begin beam', 0x1D173],
+    ['U+E0001 language tag', 0xE0001],
+    ['U+E0041 tag capital A', 0xE0041],
+    ['U+E0100 variation selector 17', 0xE0100],
+  ])('a shared name hiding %s is rejected as a built-in lookalike', (_label, codePoint) => {
+    const builtInName = mod.getBuiltInBullets()[0].name;
+    const hidden = String.fromCodePoint(codePoint);
+    const spoofName = builtInName.slice(0, 2) + hidden + builtInName.slice(2);
+    expect(mod._normalizeName(spoofName)).toBe(mod._normalizeName(builtInName));
+
+    const rec = makeSharedRecord({ name: spoofName });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    expect(mod._getState().sharedRecords).toHaveLength(0);
+  });
+
+  test('two shared names differing only by an invisible character count as one', () => {
+    const records = [
+      makeSharedRecord({ id: 'usr-aabb112233445566', name: 'My Load' }),
+      makeSharedRecord({ id: 'usr-bbcc334455667788', name: `My${String.fromCodePoint(0x2063)} Load` }),
+    ];
+    history.replaceState(null, '', '/?' + records.map(r => 'cb=' + encodeURIComponent(encodeCb(r))).join('&'));
+    mod.init();
+    expect(mod._getState().sharedRecords.map(r => r.name)).toEqual(['My Load']);
+  });
+});
+
+describe('UX-SHARE-COPY: searching for shared bullets', () => {
+  test('the badge text matches the round filter', () => {
+    const rec = makeSharedRecord({ name: 'Borrowed Load', shortName: 'BL' });
+    history.replaceState(null, '', '/?cb=' + encodeURIComponent(encodeCb(rec)));
+    mod.init();
+    document.getElementById('bulletSearch').value = 'shared';
+    mod.filterBulletList();
+    const visible = [...document.querySelectorAll('.bullet-card')].filter(card => !card.hidden);
+    expect(visible.map(card => card.querySelector('.bullet-name').textContent)).toEqual(['Borrowed Load']);
   });
 });
 
@@ -7313,5 +7369,330 @@ describe('S25-13: drag curve preview wiring', () => {
     expect(el('cbDragPreview').hidden).toBe(true);
     expect(el('cbDragPreviewSummary').textContent).toBe('');
     expect(chartJs._mockDestroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-LASTREQ: only a successful run's settings are used, and never for imports
+// (contracts/elevation-line-of-sight.md §10.3)
+// ─────────────────────────────────────────────────────────────────────────────
+describe('BUG-LASTREQ', () => {
+  const { TrajectoryInputError } = require('../app/physics/errors.ts');
+  const el = id => document.getElementById(id);
+  const openTools = () => mod.switchTab('tools', el('tab-tools'));
+  const subtitle = id => el(id).closest('.chart-panel').querySelector('.chart-subtitle').textContent;
+  const zeroRows = () => [...document.querySelectorAll('#frhpTable tbody td:first-child')]
+    .map(td => td.textContent).filter(t => t.includes('(zero)'));
+
+  const POINTS = [0, 100, 200, 300].map(rangeMeters => ({
+    rangeMeters, dropCm: -rangeMeters / 10, velocityMps: 800 - rangeMeters,
+    energyJoules: 3500 - rangeMeters, windDriftCm: rangeMeters / 20, timeOfFlightSec: rangeMeters / 800,
+  }));
+
+  beforeEach(() => {
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve({
+      bullet, request: params, points: POINTS,
+      maxOrdinateCm: 1, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 900,
+    }));
+    mod.init();
+    mod._setBullets(mod.getBuiltInBullets());
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    el('maxRange').value = '300';
+    el('step').value = '100';
+    el('windSpeed').value = '16';
+    el('toolsPanel').classList.add('active');
+  });
+
+  async function run(zero) {
+    el('zeroRange').value = String(zero);
+    await mod.runSimulation();
+    jest.runAllTimers();
+    await flushMicrotasks(30);
+  }
+
+  async function failingRun(zero) {
+    simulateAsync.mockImplementationOnce(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await run(zero);
+    expect(el('simulationError').hasAttribute('hidden')).toBe(false);
+  }
+
+  async function importFile() {
+    const json = JSON.stringify([{
+      exportVersion: 2, bullet: { id: 'from-file', name: 'From file' }, points: POINTS,
+      supersonicLimitMeters: 900, maxOrdinateCm: 1, maxOrdinateRangeMeters: 50,
+    }]);
+    global.FileReader = jest.fn(() => ({
+      onload: null,
+      readAsText() { this.onload({ target: { result: json } }); },
+    }));
+    await mod.importResultsFromFile({ size: json.length });
+    await flushMicrotasks(30);
+  }
+
+  test('a failed first run leaves no settings behind', async () => {
+    await failingRun(200);
+    expect(mod._getState().lastReq).toBeNull();
+  });
+
+  test('a failed run keeps the settings of the run that produced the shown results', async () => {
+    await run(100);
+    await failingRun(200);
+    expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
+
+    await mod.setUnitSystem('imperial');
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zeroed at 109 yd');
+    expect(zeroRows()).toEqual(['109 (zero)']);
+  });
+
+  test('truing after a failed run checks the successful run\'s zero', async () => {
+    await run(100);
+    await failingRun(250);
+    await openTools();
+    el('truingRange').value = '90';
+    el('truingDrop').value = '1';
+    el('truingCalc').click();
+    await flushMicrotasks(30);
+    expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
+  });
+
+  test('a superseded run never becomes the last settings', async () => {
+    await run(100);
+    el('zeroRange').value = '200';
+    const superseded = mod.runSimulation(); // aborted by the next run
+    el('zeroRange').value = '300';
+    simulateAsync.mockImplementationOnce(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await Promise.all([superseded, mod.runSimulation()]);
+    jest.runAllTimers();
+    await flushMicrotasks(30);
+    expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
+  });
+
+  test('imported results get no settings from the previous run, even after a unit toggle', async () => {
+    await run(100);
+    expect(subtitle('dropChart')).toBe('zeroed at 100 m');
+    expect(subtitle('windChart')).toBe('16 km/h from E');
+    expect(zeroRows()).toEqual(['100 (zero)']);
+
+    await importFile();
+    for (const sys of ['metric', 'imperial', 'metric']) {
+      await mod.setUnitSystem(sys);
+      await flushMicrotasks(30);
+      expect(subtitle('dropChart')).toBe('zero range not recorded');
+      expect(subtitle('windChart')).toBe('wind not recorded');
+      expect(zeroRows()).toEqual([]);
+    }
+  });
+
+  test('a failed run after an import still leaves the imported results without settings', async () => {
+    await run(100);
+    await importFile();
+    await failingRun(200);
+    await mod.setUnitSystem('imperial');
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zero range not recorded');
+  });
+
+  test('the next successful run applies its own settings again', async () => {
+    await run(100);
+    await importFile();
+    await run(200);
+    await mod.setUnitSystem('imperial');
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zeroed at 219 yd');
+    expect(zeroRows()).toHaveLength(1);
+  });
+
+  test('clearing a sweep after an import redraws it without the previous settings', async () => {
+    await run(100);
+    await importFile();
+    await mod.clearSweep();
+    await flushMicrotasks(30);
+    expect(subtitle('dropChart')).toBe('zero range not recorded');
+  });
+
+  test('truing still uses the last successful run after an import', async () => {
+    await run(100);
+    await importFile();
+    await openTools();
+    el('truingRange').value = '90';
+    el('truingDrop').value = '1';
+    el('truingCalc').click();
+    await flushMicrotasks(30);
+    expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-STALE-TOOLS: result cards follow the selection and the unit system
+// ─────────────────────────────────────────────────────────────────────────────
+describe('BUG-STALE-TOOLS: tool cards', () => {
+  const el = id => document.getElementById(id);
+  const openTools = () => mod.switchTab('tools', el('tab-tools'));
+  const openCharts = () => mod.switchTab('charts', el('tab-charts'));
+  const RANGE_EMPTY = 'Run a simulation to build the range card.';
+  const FRHP_EMPTY = 'Run a simulation to see hit probability.';
+  const POINTS = [0, 100, 200, 300].map(rangeMeters => ({
+    rangeMeters, dropCm: -rangeMeters / 10, velocityMps: 800 - rangeMeters,
+    energyJoules: 3500 - rangeMeters, windDriftCm: rangeMeters / 20, timeOfFlightSec: rangeMeters / 800,
+  }));
+
+  beforeEach(() => {
+    const shell = new DOMParser().parseFromString(
+      require('fs').readFileSync(require('path').resolve(__dirname, '../app/index.html'), 'utf-8'),
+      'text/html',
+    );
+    // Swap the stub cards for the real Tools panel.
+    for (const id of ['dopeCard', 'mpbrCard', 'frhpCard', 'mvTruingCard', 'bcTruingCard', 'bcCalcCard',
+      'clickValue', 'clickValueCustom', 'toolsPanel']) el(id).remove();
+    document.body.append(document.importNode(shell.getElementById('toolsPanel'), true));
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve({
+      bullet, request: params, points: POINTS,
+      maxOrdinateCm: 1, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 900,
+    }));
+    energyProfileAsync.mockReset();
+    energyProfileAsync.mockImplementation(() => new Promise(() => {}));
+    mod.init();
+    mod._setBullets(mod.getBuiltInBullets());
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    el('maxRange').value = '300';
+    el('step').value = '100';
+  });
+
+  async function run() {
+    await mod.runSimulation();
+    jest.runAllTimers();
+    await flushMicrotasks(30);
+  }
+
+  function expectFilled() {
+    expect(el('dopeTable').textContent).toContain('.308');
+    expect(el('dopeClickNote').textContent).not.toBe('');
+    expect(el('mpbrResults').textContent).toContain('MPBR');
+    expect(el('frhpTable').textContent).toContain('FRHP');
+    expect(el('rangeCardTable').textContent).toContain('.308');
+    expect(el('rangeCardPrintBtn').disabled).toBe(false);
+  }
+
+  function expectEmpty() {
+    expect(el('dopeTable').textContent).toBe('');
+    expect(el('dopeClickNote').textContent).toBe('');
+    expect(el('mpbrResults').textContent).toBe('');
+    expect(el('frhpTable').textContent).toBe('');
+    expect(el('frhpTableBullet').textContent).toBe('');
+    expect(el('frhpSummary').textContent).toBe(FRHP_EMPTY);
+    expect(el('rangeCardTable').textContent).toBe('');
+    expect(el('rangeCardEmpty').hidden).toBe(false);
+    expect(el('rangeCardEmpty').textContent).toBe(RANGE_EMPTY);
+    expect(el('rangeCardPrintBtn').disabled).toBe(true);
+    expect(el('effRangeResults').textContent).toBe('Run a simulation to see effective range.');
+  }
+
+  test.each([
+    ['clearing the selection', () => mod.clearSelection()],
+    ['deselecting the last bullet', () => mod.toggleBullet('308-win-168gr')],
+  ])('%s empties every result card', async (_label, deselect) => {
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    expectFilled();
+    expect(el('solveBcBtn').disabled).toBe(false);
+    deselect();
+    await flushMicrotasks(30);
+    expectEmpty();
+    expect(el('solveBcBtn').disabled).toBe(true);
+  });
+
+  test('cards behind a hidden Tools tab are emptied at once, so printing shows nothing old', async () => {
+    await openTools();
+    await run();
+    await openTools();
+    expectFilled();
+    await openCharts();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    expectEmpty();
+  });
+
+  test('changing the click value or a vital zone afterwards does not bring the old bullets back', async () => {
+    await openTools();
+    await run();
+    await openTools();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    el('clickValue').dispatchEvent(new Event('change'));
+    el('mpbrVitalCm').dispatchEvent(new Event('input'));
+    el('frhpTargetCm').dispatchEvent(new Event('input'));
+    expectEmpty();
+  });
+
+  test('a render still waiting for the Tools tab stays empty', async () => {
+    await run();
+    mod.clearSelection();
+    await openTools();
+    await flushMicrotasks(30);
+    expectEmpty();
+  });
+
+  test('a deselection made while a render is running wins', async () => {
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    const results = mod._getState().lastResults;
+    const rendering = mod.renderResults(results, {});
+    mod.clearSelection();
+    await rendering;
+    await flushMicrotasks(30);
+    expectEmpty();
+  });
+
+  test('the next run fills the cards again', async () => {
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    mod._setSelectedIds(new Set(['308-win-168gr']));
+    await run();
+    expectFilled();
+  });
+
+  test('with auto-compute off the cards stay, like the results they describe', async () => {
+    el('autoComputeToggle').checked = false;
+    el('toolsPanel').classList.add('active');
+    await openTools();
+    await run();
+    mod.clearSelection();
+    await flushMicrotasks(30);
+    expectFilled();
+  });
+
+  test('a unit toggle during a sweep redraws every result card in the new units', async () => {
+    await openTools();
+    await run();
+    await openTools();
+    await openCharts();
+    // Enter sweep mode through a stand-in: sweep.js has its own suite.
+    const renderSweepCharts = jest.fn();
+    jest.doMock('../app/sweep.js', () => ({
+      runSweep: ({ onSweepStateChange }) => onSweepStateChange(true, [{}]),
+      renderSweepCharts,
+    }));
+    try {
+      await mod.runSweep();
+      expect(el('dopeTable').textContent).toContain('Range (m)');
+
+      await mod.setUnitSystem('imperial');
+      await flushMicrotasks(30);
+    } finally {
+      jest.dontMock('../app/sweep.js');
+    }
+
+    expect(renderSweepCharts).toHaveBeenCalledTimes(1);
+    expect(el('dopeTable').textContent).toContain('Range (yd)');
+    expect(el('mpbrResults').textContent).toContain(' yd');
+    expect(el('frhpTable').textContent).toContain('Range (yd)');
+    expect(el('frhpSummary').textContent).toContain(' yd');
+    expect(el('rangeCardTable').textContent).toContain('Range (yd)');
   });
 });

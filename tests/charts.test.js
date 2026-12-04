@@ -1113,3 +1113,94 @@ describe('S25-4: per-bullet supersonic limit annotations in compare mode', () =>
     });
   });
 });
+
+describe('BUG-LASTREQ: subtitles when a result has no request', () => {
+  test.each([
+    [{}, 'wind not recorded'],
+    [{ windSpeedKph: NaN }, 'wind not recorded'],
+    [{ windSpeedKph: 0 }, 'no wind'],
+  ])('windChartSubtitle(%p) is %p', (req, expected) => {
+    expect(windChartSubtitle(req)).toBe(expected);
+  });
+});
+
+describe('A11Y-DARK-CONTRAST: chart axis colours', () => {
+  const { axisStyle, followChartTheme } = require('../app/charts.js');
+  const css = require('fs').readFileSync(require('path').resolve(__dirname, '../app/ballistics.css'), 'utf-8');
+
+  // --panel (the chart background) of each theme, read from the stylesheet.
+  const panelOf = theme => {
+    const block = theme === 'dark' ? /:root\s*\{([^}]*)\}/ : /\[data-theme="light"\]\s*\{([^}]*)\}/;
+    return /--panel:\s*(#[0-9a-fA-F]{6})/.exec(block.exec(css)[1])[1];
+  };
+
+  function contrast(a, b) {
+    const lum = hex => [1, 3, 5]
+      .map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+      .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  /** Every scale of every live chart must be readable on the panel of `theme`. */
+  function expectReadableAxes(charts, theme) {
+    const scales = charts.flatMap(chart => Object.values(chart.options.scales));
+    expect(scales.length).toBeGreaterThan(0);
+    for (const scale of scales) {
+      expect(contrast(scale.title.color, panelOf(theme))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(scale.ticks.color, panelOf(theme))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(scale.border.color, panelOf(theme))).toBeGreaterThanOrEqual(3);
+    }
+  }
+
+  const setTheme = theme => document.documentElement.setAttribute('data-theme', theme);
+  afterEach(() => document.documentElement.removeAttribute('data-theme'));
+
+  test.each([['dark'], ['light']])('all five charts are created readable in the %s theme', async theme => {
+    setTheme(theme);
+    await renderCharts([makeResult(3)], { zeroRangeMeters: 100, windSpeedKph: 0 });
+    const charts = Object.values(_getChartState().charts);
+    expect(charts).toHaveLength(5);
+    expectReadableAxes(charts, theme);
+  });
+
+  test('with no theme set the dark colours apply', () => {
+    expect(contrast(axisStyle('x').ticks.color, panelOf('dark'))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('a theme change recolours every live chart, both ways, and keeps the MRAD grid off', async () => {
+    setTheme('dark');
+    await renderCharts([makeResult(3)], { zeroRangeMeters: 100, windSpeedKph: 0 });
+    const charts = Object.values(_getChartState().charts);
+
+    for (const theme of ['light', 'dark']) {
+      setTheme(theme);
+      mockChartUpdate.mockClear();
+      _applyChartTheme(theme);
+      expectReadableAxes(charts, theme);
+      expect(mockChartUpdate).toHaveBeenCalledTimes(5);
+    }
+    expect(_getChartState().charts.adjustChart.options.scales.yMrad.grid).toEqual({ drawOnChartArea: false });
+  });
+
+  test('a followed chart is recoloured until it stops following', () => {
+    const chart = { options: { scales: { x: axisStyle('x') } }, update: jest.fn() };
+    const stop = followChartTheme(chart);
+    _applyChartTheme('light');
+    expectReadableAxes([chart], 'light');
+    expect(chart.update).toHaveBeenCalledWith('none');
+
+    stop();
+    _applyChartTheme('dark');
+    expect(chart.update).toHaveBeenCalledTimes(1);
+  });
+
+  test('a followed chart without scales is only redrawn', () => {
+    const chart = { options: {}, update: jest.fn() };
+    const stop = followChartTheme(chart);
+    expect(() => _applyChartTheme('dark')).not.toThrow();
+    expect(chart.update).toHaveBeenCalledTimes(1);
+    stop();
+  });
+});

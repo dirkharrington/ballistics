@@ -3295,9 +3295,9 @@ The engine reported bore-line drop as line-of-sight drop, so elevation correctio
 
 ---
 
-### RANGE-IMPORT-CAP · Range card caps every imported bullet at the first one's max range · FE · Size XS [Could Have, low priority]
+### ~~RANGE-IMPORT-CAP · Range card caps every imported bullet at the first one's max range · FE · Size XS [Could Have, low priority]~~ ✅ Done
 
-An imported file whose results have different max ranges (hand-edited or merged; the app writes one per file) cuts later bullets' rows at the first result's limit, with no note. Rows shown are correct. Found in the PR #249 review and accepted by the user as a follow-up. Fix: cap per result (`r.request?.maxRangeMeters ?? r.maxRangeMeters`, as the charts do), add a mixed-range test, and have the architect amend `contracts/s25-12-range-card.md` §4.2 step 3, including its stale "fall back to `req`" text and the stale `s25-12` 1.1.0 references in `contracts/elevation-line-of-sight.md`.
+An imported file whose results have different max ranges (hand-edited or merged; the app writes one per file) cut later bullets' rows at the first result's limit. The card now caps each result at `r.request?.maxRangeMeters ?? r.maxRangeMeters`, as the charts do, with mixed-range tests. The contract text is amended separately by the architect: `contracts/s25-12-range-card.md` §4.2 step 3 (including its stale "fall back to `req`" text) and the stale `s25-12` 1.1.0 references in `contracts/elevation-line-of-sight.md`.
 
 ---
 
@@ -3307,17 +3307,17 @@ Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bu
 
 ---
 
-### BUG-LASTREQ · A failed run leaves its settings in use · FE · Size S [Should Have]
+### ~~BUG-LASTREQ · A failed run leaves its settings in use · FE · Size S [Should Have]~~ ✅ Done
 
-`runSimulation` assigns `lastReq` (`app/ballistics.js`) before the run succeeds. Later redraws of older results then use the failed run's settings, for example the first-round hit probability zero row and the truing context. After a JSON import, a unit toggle redraws charts with the previous computation's request, so the drop-chart "zeroed at" subtitle can be wrong. Fix: set `lastReq` only on success, and do not apply it to imported results (follow-up from `contracts/elevation-line-of-sight.md` §10.3).
+`lastReq` is set only when a run succeeds, and redraws of imported results (unit toggle, clearing a sweep) get no request: the chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. Truing and sweeps act on the selected bullets, so they keep using the last successful run after an import (`contracts/elevation-line-of-sight.md` §10.3).
 
 ---
 
-### BUG-STALE-TOOLS · Tool cards and sweeps keep old content · FE · Size S [Should Have]
+### ~~BUG-STALE-TOOLS · Tool cards and sweeps keep old content · FE · Size S [Should Have]~~ ✅ Done
 
 With auto-compute on, deselecting every bullet empties only the Effective Range card; the DOPE, MPBR, hit probability and range cards keep showing, and can print, the old bullets. A unit toggle during a sweep updates the range card but leaves the DOPE, MPBR and hit probability cards in the old units. `clearSweep` also does not abort a sweep that is still running, so it can re-enter sweep mode after being cleared.
 
-`clearSweep` part done in PR #256: clearing now cancels the running sweep. The tool card items above remain open.
+`clearSweep` abort fixed in PR #256; both tool-card items (empty on deselect-all, unit toggle redraw during a sweep) fixed in PR #257.
 
 ---
 
@@ -3327,9 +3327,9 @@ On one row, "MOA↑" and "Wind Clicks" show the correction to dial, while "Wind 
 
 ---
 
-### UX-DOPE-PRINT · Two-bullet DOPE card is cut off when printed · FE · Size S [Should Have]
+### ~~UX-DOPE-PRINT · Two-bullet DOPE card is cut off when printed · FE · Size S [Should Have]~~ ✅ Done
 
-A two-bullet DOPE card needs about 830 px against about 480 px on A5 (measured in the PR #244 review) and loses the second bullet's right-hand columns on A5 and Letter. Consider a landscape `@page` rule or stacking bullets.
+A two-bullet DOPE card needed about 830 px against about 500 px on A5. Print now stacks one table per bullet (landscape A5, about 730 px, would still have clipped). Measured in headless Chrome print media: two bullets with every column fit A5 (498 px) and Letter (755 px) on one page. Firefox, Safari and a physical printer remain with QA-PRINT-BROWSERS.
 
 ---
 
@@ -3339,9 +3339,9 @@ The range card print (`contracts/s25-12-range-card.md` §5.1a) was checked only 
 
 ---
 
-### A11Y-DARK-CONTRAST · Dark theme secondary text and chart axes are below WCAG AA · FE · Size S [Should Have]
+### ~~A11Y-DARK-CONTRAST · Dark theme secondary text and chart axes are below WCAG AA · FE · Size S [Should Have]~~ ✅ Done
 
-`--text-dim` (`#4a7080`) measures about 3.2–3.7:1 and the chart axis colour (`#3a5060`) about 2.0–2.3:1 on the dark panels. S26-3 covers the light theme only.
+`--text-dim` (`#4a7080`) measured about 3.2–3.7:1 and the chart axis colour (`#3a5060`) about 2.0–2.3:1 on the dark panels. Now `--text-dim` and axis text are `#7397ac` (5.5–6.3:1) and the axis line `#5a7e92` (3.9:1 on the panel); the light theme keeps `#3a5060` axis text (8.4:1). Axis colours moved to `axisStyle()` in `app/charts.js`, which S26-3 can extend. Still open: the "MAX ORD" / "PEAK" annotation labels (about 2.6:1 in dark), and the architect to update the literal `#3a5060` in `contracts/s25-13-drag-preview.md`.
 
 ---
 
@@ -3369,15 +3369,17 @@ At most about 0.005 mrad (`contracts/elevation-line-of-sight.md` Q6). Interpolat
 
 ---
 
-### IO-IMPORT-TEMP · Imported results assume 15 °C for Mach values · FE · Size XS [Could Have]
+### ~~IO-IMPORT-TEMP · Imported results assume 15 °C for Mach values · FE · Size XS [Could Have]~~ ✅ Done
 
-Import drops the request, so `resultSpeedOfSound` (`app/mach.js`) falls back to 15 °C for Mach columns and lines. Keep a validated temperature on import, as is done for `maxRangeMeters`.
+Import keeps a validated top-level `temperatureC` (−50 to 60 °C), as is done for `maxRangeMeters`, and `resultSpeedOfSound` (`app/mach.js`) reads it. Architect: add the field to the result format in `contracts/elevation-line-of-sight.md` §6.1.
 
 ---
 
-### UX-SHARE-COPY · Shared bullet badge and messages differ from the contract · FE · Size XS [Could Have]
+### ~~UX-SHARE-COPY · Shared bullet badge and messages differ from the contract · FE · Size XS [Could Have]~~ ✅ Done
 
-The "Shared" badge sits in the card actions rather than between name and specs, and sets `aria-label` on a plain span; save toasts use straight quotes where `contracts/s25-10-share-url-custom-bullets.md` §6.2 uses curly ones; and no test covers the newer invisible code points stripped from shared names.
+The badge sits between name and specs with no `aria-label`, the round filter matches it, the Save button carries the contract's accessible name, save toasts use curly quotes, and tests cover the invisible code points stripped from shared names (`contracts/s25-10-share-url-custom-bullets.md` §6.1, §6.2).
+
+**Follow-up (outside this story):** the code still differs from §6.1 in card order (shared cards render after saved ones) and in the blocked-storage state (the Save button is not disabled and has no title); §6.2 step 2 and the §6.2 step 8 roving-tabindex sync are also absent.
 
 ---
 
