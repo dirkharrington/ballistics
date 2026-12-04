@@ -1236,6 +1236,8 @@ describe('app experience & mobile UX (Sprint 26)', () => {
 
   it('toggling light mode updates Chart.js legend color away from dark-mode #c8dde8', async () => {
     await loadApp(true);
+    await page.evaluate(() => localStorage.setItem('bv_theme', 'dark'));
+    await loadApp(false);
     await waitForResults(1);
 
     const beforeLegend = await page.$eval('#dropChart', el => el.dataset.legendColor);

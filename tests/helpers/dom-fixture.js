@@ -14,11 +14,14 @@ function getAppBodyHtml() {
   if (_cachedBodyHtml === null) {
     const htmlPath = path.resolve(__dirname, '../../app/index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
-    const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
-    if (!bodyMatch) {
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    if (!doc.body || !doc.body.innerHTML.trim()) {
       throw new Error(`Could not locate <body> in ${htmlPath}`);
     }
-    _cachedBodyHtml = bodyMatch[1].replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
+    for (const script of doc.body.querySelectorAll('script')) {
+      script.remove();
+    }
+    _cachedBodyHtml = doc.body.innerHTML;
   }
   return _cachedBodyHtml;
 }
