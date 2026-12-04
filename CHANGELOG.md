@@ -6,17 +6,22 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ### Added
 
+- `knip` dead-code / unused-export / phantom-dependency gate integrated into CI and `npm run knip`, plus `scripts/check-unused-locals.cjs` check on JS/TS modules (`S16`–`S22`).
+- `G5` drag model selection, reactive `MODEL` status pill (with G1 fallback tooltip), incremental Chart.js diffing, and Recent Combinations quick-reselect (`HIST-1`).
 - MV temperature sensitivity input (`#mvSens`, fps/°F · m/s/°C) on the main form; effective MV shown in stat card when it differs from nominal. Persisted and included in profiles and share URL. (S23-1, PR #211)
 - Transonic (Mach 1.2) and subsonic (Mach 1.0) range markers in bullet stat cards; Mach column in data table and exports; dashed Mach 1.2 annotation line on velocity chart. (S23-2, PR #212)
 - Scope click values in DOPE card (¼/½/1 MOA, 0.1/0.05 MRAD, Custom) with Elev Clicks and Wind Clicks columns; included in COPY TEXT and print. (S23-3, PR #213)
-- MV truing tool (Tools tab): enter observed range and drop → `solveMV()` bisection solver finds the muzzle velocity that reproduces it; Apply saves a `(trued)` custom bullet. (S23-4, PR #214)
+- MV truing tool (Tools tab): enter observed range and drop → `solveTruedMVAsync` worker bisection solver finds the muzzle velocity that reproduces it; Apply saves a `(trued)` custom bullet. (S23-4, PR #214; S27-5)
 - Temperature-dependent sound speed in physics engine: `simulate()` now derives `soundFps` from ambient temperature instead of using a fixed 1125 fps constant; engine and UI Mach column now agree. (S24-1/TECH-1, PR #216)
-- Scope click settings (`clickValue`, `clickValueCustom`) included in share URL. (S24-2, PR #217)
+- Scope click settings (`clickValue`, `clickValueCustom`) and active workspace `tab` included in share URL. (S24-2, PR #217; S26-5)
 - Standard external ballistics drag formula: `a = ρ_ratio · CD_TO_RETARD · Cd(M) · v² / BC` with constant `2.08551×10⁻⁴ ft⁻¹`; replaces near-vacuum placeholder with authoritative BRL G1 (79-row), G5 (76-row), and G7 (84-row) Mach-keyed Cd tables. G5 and G7 BC model selection added. Sectional-density BC for custom drag tables. BC back-calculator (`solveBC`) extended with feasibility probe. Zero-angle bracket expanded to 0.5 rad. (ADR 011/S24-4, PRs #220, #221)
-- BC truing tool (Tools tab): enter observed range and drop → `solveBC()` bisection solver finds the ballistic coefficient that reproduces it; Apply saves a `(trued-BC)` custom bullet. Re-truing notice shown when previously trued custom bullets exist. (S24-4b, PR #219)
+- BC truing tool (Tools tab): enter observed range and drop → `solveTruedBCAsync` worker bisection solver finds the ballistic coefficient that reproduces it; Apply saves a `(trued-BC)` custom bullet. Re-truing notice shown when previously trued custom bullets exist. (S24-4b, PR #219; S27-5)
+- Sprint 26 mobile & UX overhaul (`S26-1`–`S26-10`): responsive single-row header, slide-out parameter drawer & mobile layout polish, scrollable Tools workspace, WAI-ARIA tabs keyboard navigation + URL tab sync, non-blocking busy progress indicator, sidebar parameter reset & collapsible advanced parameter accordions, custom bullet catalog template cloning + metric/imperial entry toggle, and quick-filter chips (`All` / `Selected` / `Custom`).
+- Sprint 27 architecture, security & test hardening (`S27-1`–`S27-9`): shared parameter validation schema (`app/param-schema.js`), unified Chart.js dataset builder (`_buildTrajectoryDatasets`), shared Mach helpers (`app/mach.js`), worker-only physics truing solvers (`app/physics/engine.worker.ts`), extracted UI controllers (`app/unit-dom.js`, `app/profile-bar.js`, `app/custom-bullet-form.js`, `app/bullet-selector.js`, `app/params-form.js`), real `app/index.html` DOM fixture (`tests/helpers/dom-fixture.js`) with split `ballistics*.test.js` suites, `tests/sec-audit.test.js`, `tests/docs-integrity.test.js`, and CI `frontend-dist` artifact reuse in `e2e-smoke`.
 
 ### Changed
 
+- **Privacy hardening (`SEC-LAT-URL`):** `latitudeDeg` and `azimuthDeg` are stripped from share URLs and ignored if supplied via URL query parameters so location metadata stays strictly local in `localStorage`.
 - **All previously computed trajectory values (drop, velocity, wind drift, time of flight, energy) changed** when the standard drag formula replaced the near-vacuum approximation in PRs #220–#221. The old engine produced drag approximately 7000× too low; all results are now physically realistic. Previously trued muzzle velocity and BC custom bullets may require re-truing.
 
 - Added automatic one-time startup migration of legacy `localStorage['bv_customRounds']` presets (and `ballistics.customDragTable` if present) into Custom Bullets (`ballistics:custom-bullets:v1`) before clearing legacy storage keys (`CLN-11`).

@@ -2,9 +2,9 @@
 
 const {
   calcMoaMrad, convertUnit, initTools, CONVERSIONS,
-  interpolateAt, initDopeCard, renderDopeCard, initBcSolver,
-  calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem,
-  solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
+  interpolateAt, initDopeCard, renderDopeCard,
+  initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem,
+  truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
 } = require('../app/tools.js');
 
 function flushPromises() {
@@ -808,8 +808,8 @@ describe('renderDopeCard', () => {
     test('copy text omits the note line when #dopeClickNote is absent', () => {
       const writeText = jest.fn(() => Promise.resolve());
       Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-      renderDopeCard(results, {});
       document.getElementById('dopeClickNote').remove();
+      renderDopeCard(results, {});
       document.getElementById('dopeCopyBtn').click();
       expect(writeText.mock.calls[0][0]).not.toContain('clicks');
     });
@@ -1277,89 +1277,6 @@ describe('initMpbrTool and renderMpbrTool', () => {
 });
 
 // ── S24-4: BC truing ──────────────────────────────────────────────────────────
-describe('solveBC', () => {
-  const bullet = {
-    id: 'b', name: 'Test 168gr', bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
-    ballisticCoefficient: 0.475, bulletDiameterMm: 7.82,
-  };
-  const req = {
-    zeroRangeMeters: 100, maxRangeMeters: 600, stepMeters: 50, windSpeedKph: 0,
-    altitudeMeters: 0, temperatureC: 15, dragModel: 'G1',
-  };
-  // Synthetic simulate: drop(cm) = -(500 / bc). Low BC → large drop, high BC → small drop.
-  const fakeSim = (b, params) => ({
-    points: [
-      { rangeMeters: 0, dropCm: 0 },
-      { rangeMeters: params.maxRangeMeters, dropCm: -(500 / b.ballisticCoefficient) },
-    ],
-  });
-  // Synthetic simulate that also depends on MV (for the temperature-sensitivity test).
-  // drop = -(500 * nominalMv / (bc * mv)) so the solver can verify MV adjustment is applied.
-  const nominalMv = 807;
-  const fakeSimMv = (b, params) => ({
-    points: [
-      { rangeMeters: 0, dropCm: 0 },
-      { rangeMeters: params.maxRangeMeters, dropCm: -(500 * nominalMv / (b.ballisticCoefficient * b.muzzleVelocityMps)) },
-    ],
-  });
-
-  test('converges to a known BC (0.475)', () => {
-    const target = 500 / 0.475;
-    const bc = solveBC(target, 500, { simulate: fakeSim, bullet, req });
-    expect(bc).not.toBeNull();
-    expect(Math.abs(bc - 0.475) / 0.475).toBeLessThan(0.01);
-  });
-
-  test('converges to a different BC (0.30)', () => {
-    const target = 500 / 0.30;
-    const bc = solveBC(target, 400, { simulate: fakeSim, bullet, req });
-    expect(bc).not.toBeNull();
-    expect(Math.abs(bc - 0.30) / 0.30).toBeLessThan(0.01);
-  });
-
-  test('holds the temperature-adjusted MV fixed', () => {
-    // mvSensMps=1 at tempC=35 → effMv = 807 + 1*(35−15) = 827 m/s
-    const r2 = { ...req, mvSensMps: 1, temperatureC: 35 };
-    const target = 500 * nominalMv / (0.40 * 827);
-    const bc = solveBC(target, 500, { simulate: fakeSimMv, bullet, req: r2 });
-    expect(bc).not.toBeNull();
-    expect(Math.abs(bc - 0.40) / 0.40).toBeLessThan(0.01);
-  });
-
-  test('returns null when the drop is outside the achievable envelope', () => {
-    expect(solveBC(20000, 500, { simulate: fakeSim, bullet, req })).toBeNull();
-    expect(solveBC(-5000, 500, { simulate: fakeSim, bullet, req })).toBeNull();
-  });
-
-  test('returns null when the engine throws or cannot reach the range', () => {
-    const boom = () => { throw new Error('bad'); };
-    expect(solveBC(10, 500, { simulate: boom, bullet, req })).toBeNull();
-    const short = () => ({ points: [{ rangeMeters: 0, dropCm: 0 }] });
-    expect(solveBC(10, 500, { simulate: short, bullet, req })).toBeNull();
-    const empty = () => ({ points: [] });
-    expect(solveBC(10, 500, { simulate: empty, bullet, req })).toBeNull();
-  });
-});
-
-describe('solveBC bisects the active drag model BC field', () => {
-  const bullet = {
-    id: 'b', name: 'T', bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
-    ballisticCoefficient: 0.475, ballisticCoefficientG7: 0.24, ballisticCoefficientG5: 0.4, bulletDiameterMm: 7.82,
-  };
-  const req = { zeroRangeMeters: 100, windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15 };
-  const simOn = field => (b, params) => ({
-    points: [{ rangeMeters: 0, dropCm: 0 }, { rangeMeters: params.maxRangeMeters, dropCm: -(100 / b[field]) }],
-  });
-  test('G7 converges on ballisticCoefficientG7', () => {
-    const bc = solveBC(100 / 0.25, 500, { simulate: simOn('ballisticCoefficientG7'), bullet, req: { ...req, dragModel: 'G7' } });
-    expect(Math.abs(bc - 0.25) / 0.25).toBeLessThan(0.01);
-  });
-  test('G5 converges on ballisticCoefficientG5', () => {
-    const bc = solveBC(100 / 0.35, 500, { simulate: simOn('ballisticCoefficientG5'), bullet, req: { ...req, dragModel: 'G5' } });
-    expect(Math.abs(bc - 0.35) / 0.35).toBeLessThan(0.01);
-  });
-});
-
 describe('BC truing naming and fields', () => {
   const base = {
     name: 'Base', shortName: 'B', bulletWeightGrams: 10.89, ballisticCoefficient: 0.475,
@@ -1388,12 +1305,7 @@ describe('BC truing naming and fields', () => {
 });
 
 describe('initBcTruing UI', () => {
-  const baseBullet = { id: 'b', name: 'Base', ballisticCoefficient: 0.4, ballisticCoefficientG7: 0.2, ballisticCoefficientG5: 0.2 };
-  // drop (cm, positive below LOS) = 100 / bc → decreasing in BC
-  const fakeSim = (b, params) => ({ points: [
-    { rangeMeters: 0, dropCm: 0 },
-    { rangeMeters: params.maxRangeMeters, dropCm: -(100 / (params.dragModel === 'G7' ? b.ballisticCoefficientG7 : params.dragModel === 'G5' ? b.ballisticCoefficientG5 : b.ballisticCoefficient)) },
-  ] });
+  const baseBullet = { id: 'b', name: 'Base', muzzleVelocityMps: 800, ballisticCoefficient: 0.4, ballisticCoefficientG7: 0.2, ballisticCoefficientG5: 0.2 };
   let deps;
   let ctx;
   const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -1414,10 +1326,10 @@ describe('initBcTruing UI', () => {
           <span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>
       </section>`;
     setToolsUnitSystem('metric');
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', temperatureC: 15 } };
     deps = {
       getContext: jest.fn(() => ctx),
-      loadSimulate: jest.fn(() => Promise.resolve(fakeSim)),
+      solveTruedBC: jest.fn(({ observedDropCm }) => Promise.resolve(100 / observedDropCm)),
       saveTrued: jest.fn(() => ({ ok: true, name: 'Base (trued-BC)' })),
     };
     initBcTruing(deps);
@@ -1427,7 +1339,7 @@ describe('initBcTruing UI', () => {
     ctx = null;
     refreshBcTruing();
     expect(document.getElementById('solveBcBtn').disabled).toBe(true);
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', temperatureC: 15 } };
     refreshBcTruing();
     expect(document.getElementById('solveBcBtn').disabled).toBe(false);
   });
@@ -1451,14 +1363,41 @@ describe('initBcTruing UI', () => {
     expect(document.getElementById('bcTruingError').textContent).toMatch(/run a simulation/i);
   });
 
-  test('reports an engine load failure', async () => {
-    fill('500', '250');
-    deps.loadSimulate.mockRejectedValueOnce(new Error('x'));
+  test('sets disabled and aria-busy while solving and restores on completion', async () => {
+    let resolveSolve;
+    deps.solveTruedBC.mockReturnValueOnce(new Promise(r => { resolveSolve = r; }));
+    const btn = document.getElementById('solveBcBtn');
+    fill('500', '200');
+    btn.click();
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+    resolveSolve(0.5);
+    await flush();
+    expect(btn.disabled).toBe(false);
+    expect(btn.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  test('applies MV sensitivity before invoking worker solveTruedBC and handles rejections', async () => {
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', mvSensMps: 1, temperatureC: 35 } };
+    fill('500', '200');
+    await solve();
+    expect(deps.solveTruedBC).toHaveBeenCalledWith(expect.objectContaining({
+      bullet: expect.objectContaining({ muzzleVelocityMps: 820 }),
+      rangeM: 500,
+      observedDropCm: 200,
+    }));
+
+    deps.solveTruedBC.mockRejectedValueOnce(new Error('worker bc error'));
+    await solve();
+    expect(document.getElementById('bcTruingError').textContent).toBe('worker bc error');
+
+    deps.solveTruedBC.mockRejectedValueOnce(null);
     await solve();
     expect(document.getElementById('bcTruingError').textContent).toMatch(/physics engine/i);
   });
 
   test('reports when no BC reproduces the drop', async () => {
+    deps.solveTruedBC.mockResolvedValueOnce(null);
     fill('500', '99999');
     await solve();
     expect(document.getElementById('bcTruingError').textContent).toMatch(/No ballistic coefficient/);
@@ -1480,7 +1419,7 @@ describe('initBcTruing UI', () => {
   });
 
   test('G7 model uses the G7 column and shows a negative delta without a plus sign', async () => {
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G7' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G7', temperatureC: 15 } };
     fill('500', String(100 / 0.15));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G7 0.150');
@@ -1490,7 +1429,7 @@ describe('initBcTruing UI', () => {
   });
 
   test('G5 model labels the result G5 and saves with dragModel G5', async () => {
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G5' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G5', temperatureC: 15 } };
     fill('500', String(100 / 0.15));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G5 0.150');
@@ -1499,8 +1438,8 @@ describe('initBcTruing UI', () => {
   });
 
   test('G7 model without a catalog G7 BC shows dashes for catalog and delta', async () => {
-    const noG7 = { id: 'b', name: 'Base', ballisticCoefficient: 0.4 };
-    ctx = { baseBullet: noG7, bullet: noG7, req: { dragModel: 'G7' } };
+    const noG7 = { id: 'b', name: 'Base', muzzleVelocityMps: 800, ballisticCoefficient: 0.4 };
+    ctx = { baseBullet: noG7, bullet: noG7, req: { dragModel: 'G7', temperatureC: 15 } };
     fill('500', String(100 / 0.5));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G7 0.500');
@@ -1644,10 +1583,10 @@ describe('S26-9: Tools UX polish', () => {
         <div id="bcTruingResult"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span><span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>
       </section>`;
     let ctx = { baseBullet: { name: '.308 Win 168gr BTHP' }, bullet: {}, req: { dragModel: 'G1' } };
-    mvInit({ getContext: () => ctx, loadSimulate: jest.fn(), saveTrued: jest.fn() });
+    mvInit({ getContext: () => ctx, solveTruedMV: jest.fn(), saveTrued: jest.fn() });
     expect(document.getElementById('mvTruingTarget').textContent).toBe('Active round: .308 Win 168gr BTHP');
 
-    initBcTruing({ getContext: () => ctx, loadSimulate: jest.fn(), saveTrued: jest.fn() });
+    initBcTruing({ getContext: () => ctx, solveTruedBC: jest.fn(), saveTrued: jest.fn() });
     expect(document.getElementById('bcTruingTarget').textContent).toBe('Active round: .308 Win 168gr BTHP');
 
     ctx = null;

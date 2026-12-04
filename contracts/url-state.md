@@ -1,7 +1,11 @@
 # Contract: URL state sharing (FE-1)
 
-Version: 1.0.0 — 2026-11-01
+Version: 1.2.0 — 2026-12-04 (1.1.0 — 2026-11-29; 1.0.0 — 2026-11-01)
 Scope: frontend only. No backend or wire-API change.
+
+> **RECONCILED (S27-9):** `app/url-state.js` now tracks 17 owned keys: `b`, `zero`, `maxRange`, `wind`, `windDir`, `altitude`, `temp`, `step`, `sightHeight`, `angle`, `dragModel` (`G1`, `G5`, or `G7`), `units`, `pressureHpa`, `humidityPercent`, `includeEotvos`, `mvSens`, `clickValue`, `clickValueCustom`, `tab` (`charts` | `data` | `tools`, omitted when `'charts'`), plus repeated `cb` (from S25-10). **Privacy guard (`SEC-LAT-URL`):** `latitudeDeg` and `azimuthDeg` are intentionally stripped on encode and ignored on decode so geographic location never leaves the browser in share URLs.
+
+> **EXTENDED by `s25-10-share-url-custom-bullets.md` (S25-10).** This adds a new owned key `cb`, which is repeated up to 3 times, sits last in the query, and is ≤ 512 chars each. `decodeState` gains `customBulletParams: string[]`, and `UrlState` gains `customBulletParams?`. There is a new `buildShareQuery(existingSearch, state, prefixLength)` that enforces the 2048-char limit on the absolute URL, and `mergeIntoSearch` gains an optional `prefixLength`. `syncUrl` and `copyLink` now produce identical URLs. If anything below conflicts with S25-10, S25-10 governs. The text below is otherwise unchanged. Note: the file paths and key list below predate SPA-4, which moved files to `app/`, and later additions that brought the total to 17 keys. `app/url-state.js` is authoritative for those.
 
 Builders implement this contract exactly. To change it, propose the change to the architect. Don't edit this file.
 

@@ -87,6 +87,17 @@ export interface SolveBCParams {
   readonly tempC: number;
 }
 
+/** Inputs for worker-side MV truing solver (S27-5). */
+export interface TruingMVParams {
+  readonly bullet: Bullet;
+  readonly req: TrajectoryParams;
+  readonly rangeM: number;
+  readonly observedDropCm: number;
+}
+
+/** Inputs for worker-side BC truing solver (S27-5). */
+export type TruingBCParams = TruingMVParams;
+
 /** Worker message request for a single trajectory simulation. */
 export interface WorkerSimulateRequest {
   type?: 'simulate';
@@ -102,8 +113,26 @@ export interface WorkerSolveBCRequest {
   bcParams: SolveBCParams;
 }
 
+/** Worker message request for MV truing. */
+export interface WorkerSolveTruedMVRequest {
+  type: 'solveTruedMV';
+  id: number;
+  truingParams: TruingMVParams;
+}
+
+/** Worker message request for BC truing. */
+export interface WorkerSolveTruedBCRequest {
+  type: 'solveTruedBC';
+  id: number;
+  truingParams: TruingBCParams;
+}
+
 /** Union of all Web Worker request messages. */
-export type WorkerRequest = WorkerSimulateRequest | WorkerSolveBCRequest;
+export type WorkerRequest =
+  | WorkerSimulateRequest
+  | WorkerSolveBCRequest
+  | WorkerSolveTruedMVRequest
+  | WorkerSolveTruedBCRequest;
 
 /** Worker response containing packed trajectory results. */
 export interface WorkerSuccessResponse {
@@ -118,10 +147,16 @@ export interface WorkerSuccessResponse {
   hasEotvos: boolean;
 }
 
-/** Worker response for G1 BC back-calculation. */
+/** Worker response for G1 BC back-calculation and BC truing. */
 export interface WorkerSolveBCResponse {
   id: number;
   bc: number | null;
+}
+
+/** Worker response for MV truing. */
+export interface WorkerSolveTruedMVResponse {
+  id: number;
+  mvMps: number | null;
 }
 
 /** Worker response for validation errors thrown inside the worker. */
@@ -135,4 +170,8 @@ export interface WorkerErrorResponse {
 }
 
 /** Union of all Web Worker response messages. */
-export type WorkerResponse = WorkerSuccessResponse | WorkerSolveBCResponse | WorkerErrorResponse;
+export type WorkerResponse =
+  | WorkerSuccessResponse
+  | WorkerSolveBCResponse
+  | WorkerSolveTruedMVResponse
+  | WorkerErrorResponse;

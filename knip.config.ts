@@ -18,6 +18,7 @@ const config: KnipConfig = {
       'tests/**/*.test.{js,ts}',
       'tests/__mocks__/**/*.js',
       'tests/fixtures/**/*.{js,json}',
+      'tests/helpers/**/*.js',
     ],
   },
   vite: {

@@ -1,39 +1,7 @@
 import {
-  solveMV, validateTruingInput, truedBulletName, truedBulletFields,
+  validateTruingInput, truedBulletName, truedBulletFields,
   initMvTruing, setToolsUnitSystem,
 } from '../app/tools.js';
-
-describe('solveMV', () => {
-  // Monotonic: faster bullet drops less.
-  const linear = mv => 1000 - mv; // drop(cm) at the observed range
-  test('converges to the matching MV', () => {
-    const mv = solveMV(linear, 200, 50, 9999, 0.01);
-    expect(Math.abs(linear(mv) - 200)).toBeLessThanOrEqual(0.01);
-    expect(mv).toBeCloseTo(800, 1);
-  });
-  test('returns null when both extremes are on the same side of the target', () => {
-    expect(solveMV(() => 500, 100)).toBeNull();
-    expect(solveMV(mv => 1000 - mv * 0.001, 0)).toBeNull();
-  });
-  test('exact solution on the first midpoint returns after one iteration', () => {
-    const calls = [];
-    const fn = mv => { calls.push(mv); return mv === 100 ? 7 : (mv < 100 ? 20 : 0); };
-    expect(solveMV(fn, 7, 50, 150)).toBe(100);
-    expect(calls).toEqual([50, 150, 100]);
-  });
-  test('falls back to the bracket midpoint when maxIter is exhausted', () => {
-    const mv = solveMV(linear, 200, 50, 9999, 0, 3);
-    expect(mv).toBeGreaterThan(50);
-    expect(mv).toBeLessThan(9999);
-  });
-  test('handles the high side of the bracket (target above midpoint)', () => {
-    const mv = solveMV(linear, 900, 50, 9999, 0.01);
-    expect(mv).toBeCloseTo(100, 1);
-  });
-  test('a target exactly at an extreme is bracketed', () => {
-    expect(solveMV(linear, linear(50), 50, 9999, 0.01, 100)).toBeCloseTo(50, 0);
-  });
-});
 
 describe('validateTruingInput', () => {
   test('accepts metric cm', () => {
@@ -106,14 +74,6 @@ describe('trued bullet naming and fields', () => {
 describe('initMvTruing UI', () => {
   const bullet = { id: 'b', name: 'Base', muzzleVelocityMps: 800 };
   const req = { maxRangeMeters: 1000, stepMeters: 25 };
-  // drop(cm, positive below LOS) at range = (1000 - mv) / 10 ; simulate returns negative dropCm
-  const fakeSim = (b, params) => {
-    const drop = (1000 - b.muzzleVelocityMps) / 10;
-    return { points: [
-      { rangeMeters: 0, dropCm: 0 },
-      { rangeMeters: params.maxRangeMeters, dropCm: -drop },
-    ] };
-  };
   let deps;
   const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
   const fill = (range, drop, unit = 'cm') => {
@@ -134,7 +94,7 @@ describe('initMvTruing UI', () => {
     setToolsUnitSystem('metric');
     deps = {
       getContext: jest.fn(() => ({ bullet, baseBullet: bullet, req })),
-      loadSimulate: jest.fn(() => Promise.resolve(fakeSim)),
+      solveTruedMV: jest.fn(({ observedDropCm }) => Promise.resolve(1000 - observedDropCm * 10)),
       saveTrued: jest.fn(() => ({ ok: true, name: 'Base (trued)' })),
     };
     initMvTruing(deps);
@@ -156,9 +116,28 @@ describe('initMvTruing UI', () => {
     expect(document.getElementById('truingError').textContent).toMatch(/run a simulation/i);
   });
 
-  test('engine load failure is reported', async () => {
-    deps.loadSimulate.mockRejectedValue(new Error('nope'));
+  test('sets disabled and aria-busy while solving and restores on completion', async () => {
+    let resolveSolve;
+    deps.solveTruedMV.mockReturnValueOnce(new Promise(r => { resolveSolve = r; }));
+    const calcBtn = document.getElementById('truingCalc');
+    fill('300', '25');
+    calcBtn.click();
+    expect(calcBtn.disabled).toBe(true);
+    expect(calcBtn.getAttribute('aria-busy')).toBe('true');
+    resolveSolve(750);
+    await flush();
+    expect(calcBtn.disabled).toBe(false);
+    expect(calcBtn.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  test('worker rejection shows error message or falls back when message is empty', async () => {
+    deps.solveTruedMV.mockRejectedValueOnce(new Error('worker nope'));
     fill('300', '20');
+    document.getElementById('truingCalc').click();
+    await flush();
+    expect(document.getElementById('truingError').textContent).toBe('worker nope');
+
+    deps.solveTruedMV.mockRejectedValueOnce(null);
     document.getElementById('truingCalc').click();
     await flush();
     expect(document.getElementById('truingError').textContent).toMatch(/physics engine/i);
@@ -187,35 +166,13 @@ describe('initMvTruing UI', () => {
     expect(document.getElementById('truingDelta').textContent).toMatch(/^\+\d/);
   });
 
-  test('unbracketed drop shows an error and hides the result', async () => {
+  test('unbracketed drop returning null shows an error and hides the result', async () => {
+    deps.solveTruedMV.mockResolvedValueOnce(null);
     fill('300', '-5000');
     document.getElementById('truingCalc').click();
     await flush();
     expect(document.getElementById('truingError').textContent).toMatch(/No muzzle velocity/);
     expect(document.getElementById('truingResult').style.display).toBe('none');
-  });
-
-  test('simulation failures and empty results are treated as huge drops', async () => {
-    deps.loadSimulate.mockResolvedValue((b, p) => {
-      if (b.muzzleVelocityMps < 100) throw new Error('boom');
-      if (b.muzzleVelocityMps < 400) return { points: [] };
-      return fakeSim(b, p);
-    });
-    fill('300', '55'); // -> mv 450
-    document.getElementById('truingCalc').click();
-    await flush();
-    expect(Math.abs(parseFloat(document.getElementById('truingMV').textContent) - 450)).toBeLessThan(1);
-  });
-
-  test('bullets that fall short of the observed range are treated as huge drops', async () => {
-    deps.loadSimulate.mockResolvedValue((b, p) => {
-      if (b.muzzleVelocityMps < 700) return { points: [{ rangeMeters: 0, dropCm: 0 }, { rangeMeters: 10, dropCm: -1 }] };
-      return fakeSim(b, p);
-    });
-    fill('300', '25'); // -> mv 750
-    document.getElementById('truingCalc').click();
-    await flush();
-    expect(Math.abs(parseFloat(document.getElementById('truingMV').textContent) - 750)).toBeLessThan(1);
   });
 
   test('apply failure shows the message; apply without a result is a no-op', async () => {
@@ -232,34 +189,8 @@ describe('initMvTruing UI', () => {
     expect(document.getElementById('truingApplyMsg').textContent).toBe('Could not save bullet.');
   });
 
-  test('engine error from simulate is surfaced when no MV can be bracketed', async () => {
-    const { TrajectoryInputError } = require('../app/physics/engine.ts');
-    deps.loadSimulate.mockResolvedValue(() => {
-      throw new TrajectoryInputError('bullet.ballisticCoefficient', 'a finite number greater than 0');
-    });
-    fill('300', '25');
-    document.getElementById('truingCalc').click();
-    await flush();
-    expect(document.getElementById('truingError').textContent)
-      .toMatch(/ballisticCoefficient/);
-    expect(document.getElementById('truingResult').style.display).toBe('none');
-  });
-
-  test('engine error without a message falls back to generic error text', async () => {
-    const noMsgErr = new Error();
-    noMsgErr.message = '';
-    deps.loadSimulate.mockResolvedValue(() => { throw noMsgErr; });
-    fill('300', '25');
-    document.getElementById('truingCalc').click();
-    await flush();
-    expect(document.getElementById('truingError').textContent)
-      .toMatch(/Engine error/i);
-    expect(document.getElementById('truingResult').style.display).toBe('none');
-  });
-
   test('solved MV above 5000 fps is rejected with an out-of-range error', async () => {
-    // fakeSim: drop(mv) = (1000 - mv) / 10 → observed -55 cm → solved mv ~1550 m/s > 1524 m/s (5000 fps)
-    fill('300', '-55');
+    fill('300', '-55'); // 1550 m/s > 1524 m/s (5000 fps)
     document.getElementById('truingCalc').click();
     await flush();
     expect(document.getElementById('truingError').textContent).toMatch(/out of range/i);

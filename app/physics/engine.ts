@@ -1,5 +1,8 @@
 import { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE, ATMOSPHERE } from 'virtual:physics-tables';
-import type { Bullet, TrajectoryParams, TrajectoryPoint, TrajectoryResult, DragTable, DragPoint, EffectiveDragModel, SolveBCParams } from './types.ts';
+import type {
+  Bullet, TrajectoryParams, TrajectoryPoint, TrajectoryResult,
+  DragTable, DragPoint, EffectiveDragModel, SolveBCParams, TruingMVParams, TruingBCParams,
+} from './types.ts';
 export type * from './types.ts';
 
 import { TrajectoryInputError } from './errors.ts';
@@ -876,4 +879,95 @@ export function solveBC(params: SolveBCParams): number | null {
     }
   }
   return Math.round(mid * 10000) / 10000;
+}
+
+/** Simulated positive below-LoS drop (cm) at `rangeM`, or `Infinity` when unreachable. */
+function evalSimDropCm(bullet: Bullet, simReq: TrajectoryParams, rangeM: number): number {
+  try {
+    const res = simulate(bullet, simReq);
+    const pts = res.points;
+    const last = pts[pts.length - 1]!;
+    if (last.rangeMeters < rangeM - 1e-6) return Infinity;
+    let lo = 1;
+    let hi = pts.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (pts[mid]!.rangeMeters < rangeM) lo = mid + 1;
+      else hi = mid;
+    }
+    const p0 = pts[lo - 1]!;
+    const p1 = pts[lo]!;
+    const t = (rangeM - p0.rangeMeters) / (p1.rangeMeters - p0.rangeMeters);
+    return -(p0.dropCm + t * (p1.dropCm - p0.dropCm));
+  } catch (_) {
+    return Infinity;
+  }
+}
+
+/**
+ * Worker-side MV truing solver (S27-5).
+ * Finds the muzzle velocity in [50, 9999] m/s whose drop at `rangeM` matches
+ * `observedDropCm` (positive = below line of sight), or null when unbracketed.
+ */
+export function solveTruedMV(params: TruingMVParams): number | null {
+  const { bullet, req, rangeM, observedDropCm } = params;
+  if (
+    !isFiniteNumber(rangeM) || !(rangeM > 0) || !(rangeM <= 5000) ||
+    !isFiniteNumber(observedDropCm)
+  ) {
+    return null;
+  }
+  const steps = Math.ceil(rangeM / 500);
+  const simReq: TrajectoryParams = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
+  validate(bullet, simReq);
+
+  let lo = 50;
+  let hi = 9999;
+  const dLow = evalSimDropCm({ ...bullet, muzzleVelocityMps: lo }, simReq, rangeM) - observedDropCm;
+  const dHigh = evalSimDropCm({ ...bullet, muzzleVelocityMps: hi }, simReq, rangeM) - observedDropCm;
+  if (!(dLow >= 0) || !(dHigh <= 0)) return null;
+
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    const dMid = evalSimDropCm({ ...bullet, muzzleVelocityMps: mid }, simReq, rangeM) - observedDropCm;
+    if (Math.abs(dMid) <= 0.05) return mid;
+    if (dMid > 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Worker-side BC truing solver (S27-5).
+ * Finds the active drag-model BC in [0.05, 1.5] whose drop at `rangeM` matches
+ * `observedDropCm` (positive = below line of sight), or null when unbracketed.
+ */
+export function solveTruedBC(params: TruingBCParams): number | null {
+  const { bullet, req, rangeM, observedDropCm } = params;
+  if (
+    !isFiniteNumber(rangeM) || !(rangeM > 0) || !(rangeM <= 5000) ||
+    !isFiniteNumber(observedDropCm)
+  ) {
+    return null;
+  }
+  const steps = Math.ceil(rangeM / 500);
+  const simReq: TrajectoryParams = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
+  const bcField = req.dragModel === 'G7'
+    ? 'ballisticCoefficientG7'
+    : req.dragModel === 'G5'
+      ? 'ballisticCoefficientG5'
+      : 'ballisticCoefficient';
+  validate({ ...bullet, [bcField]: 0.5 }, simReq);
+
+  const dropFor = (bc: number) => evalSimDropCm({ ...bullet, [bcField]: bc }, simReq, rangeM) - observedDropCm;
+  let lo = 0.05;
+  let hi = 1.5;
+  const fLo = dropFor(lo);
+  const fHi = dropFor(hi);
+  if (!(fLo >= 0) || !(fHi <= 0)) return null;
+
+  while (hi - lo > 0.0001) {
+    const mid = (lo + hi) / 2;
+    if (dropFor(mid) > 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
 }

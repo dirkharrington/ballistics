@@ -3,6 +3,55 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-04: S27-9 contract reconciliation (`url-state.md`, `custom-round-library.md`)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `custom-round-library.md` | 1.0.0 | Added `SUPERSEDED / RETIRED (CLN-11)` status banner pointing to `contracts/ux1-custom-bullet-catalog.md` (`app/custom-rounds.js` removed in `CLN-11`). | No |
+| `url-state.md` | 1.2.0 | Reconciled header for `app/url-state.js`: documents `SEC-LAT-URL` (`latitudeDeg`/`azimuthDeg` excluded from URLs), `units`, `mvSens`, `clickValue`/`clickValueCustom`, `pressureHpa`, `humidityPercent`, `includeEotvos`, `tab`, and `G5` `dragModel`. | No |
+
+---
+
+## 2026-11-29: S25-14 first-round hit probability (FRHP) card
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `s25-14-frhp-card.md` | 1.0.0 | New.<br>**New module:** `app/frhp.js` (pure functions): A&S 7.1.26 `erf` with pinned `ERF_P`/`ERF_A`, `moaToRadians` (`moa·π/10800`), `sigmaLinearM`, `frhpProbability`, analytic `frhpCrossoverRangeM` (95/50 via `FRHP_CROSSOVER_C`), `buildFrhpRows`, `validateFrhpInputs`.<br>**`tools.js`:** new `initFrhpTool` and `renderFrhpTool(results, req, unitSystem)`, following the MPBR pattern.<br>**`index.html`:** `#frhpCard` after `#mpbrCard`.<br>**`ballistics.js`:** `frhpTargetCm` (`vitalZone` kind) added to `ALL_UNIT_INPUTS` and `UNIT_INPUT_CONFIG`.<br>**Mobile:** the full table sits in a native `<details>`, open by default only at ≥ 901 px, with a 320 px scroll cap.<br>**Pending Q1:** the AC model (one-axis erf) vs circular Rayleigh. Both are specified. | Internal: **no** (additive). Wire: **none** |
+
+---
+
+## 2026-11-29: S25-10 share URL custom bullet embedding
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `s25-10-share-url-custom-bullets.md` | 1.0.0 | New. Selected custom bullets travel as `cb=` params: at most 3, each ≤ 512 chars, with the absolute URL ≤ 2048, enforced at runtime by `buildShareQuery`. Format v1 uses keyed abbreviations (`i n s w g1 g7 g5 d v`) form-urlencoded inside the `cb` value. There is no `JSON.parse`, and a fixed 9-key whitelist is copied into an object literal. `cb` is an **owned** key. On load, decoded records go into the in-memory `sharedRecords` (never localStorage) before selection is restored. A "Shared" badge and a one-click Save follow. Bullets with a `customDragTable` are not embedded. Anti-spoofing: built-in name collisions are rejected, and a local id wins. | Internal: **no**. Additive optional params, and the existing two-arg `mergeIntoSearch` is unchanged. URL format: **additive** (old links decode identically; old app versions ignore `cb`). Storage: **none** (v1 shape and key unchanged) |
+| `url-state.md` | 1.1.0 | EXTENDED banner: `cb` owned key, `decodeState.customBulletParams`, `buildShareQuery`, `mergeIntoSearch(…, prefixLength)`. | No |
+| `ux1-custom-bullet-catalog.md` | 1.1.0 | EXTENDED banner: shared records, encode/decode/classify helpers, `toBullet` `shared` option, `mergeCatalog` third arg, shared card variant. | No |
+
+User-visible: share links now reproduce custom bullets on the recipient's device, marked "Shared" until saved.
+
+---
+
+## 2026-11-29: S25-3 catalog G5 BCs
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `s25-3-g5-bc-derivation.md` | 1.0.0 | New. All 37 rounds in `bullets.yaml` gain a derived `ballisticCoefficientG5 = round(G7 × 1.27, 3)`. K = 1.27 is the mean Cd_G5/Cd_G7 over M 1.5–3.0 from `physics-tables.yaml`; the BC ratio is bullet-independent. The fallback rule `G1 × 0.63` is unused. `catalog-projection.cjs` emits 10 fields, and `virtual:bullet-catalog` emits G5 with no plugin change. New Jest locks: type, G7 < G5 < G1, ≤ 1.2, exact-formula equality, and G5 resolves to `dragModel: 'G5'` for all 37 rounds. One E2E pill check. `spa1-golden.json` unchanged. | Internal: **no** (new optional field populated). Public API: unchanged. Wire: **none** |
+
+User-visible: G5 drag on built-in rounds now uses the G5 Cd table (previously a silent G1 fallback), and the pill no longer shows `G1 FALLBACK`. G1 and G7 results are unchanged.
+
+---
+
+## 2026-11-29: S25-7 multi-bullet sweep comparison
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `s25-7-sweep-multi-bullet.md` | 1.0.0 | New. Option B: `runSweep` produces a flat `SweepResult[]`. Each entry is a **copy** of the `TrajectoryResult` (the cache-aliasing rule R-IMM), tagged with `sweepStepIndex` and `sweepBulletCount`, and the list is ordered bullet-major then by step.<br>`buildSweepRequests` accepts `string \| string[]`; string output is unchanged.<br>The multi-bullet path fans out all N×5 tasks with one shared `AbortSignal` and renders progressively through a single-flight coalescer. It calls `onSweepStateChange` once, after the final render.<br>`renderSweepCharts` gains an optional `signal` opt and returns `Promise<boolean>` (additive). In multi mode, colours come from `colorFor(bullet)` and each step gets a line dash from the new `SWEEP_STEP_DASHES`. A custom two-group legend separates bullets from steps (`buildSweepLegendItems`, `applySweepVisibility`). `meta.sweepMode` mismatch forces a chart rebuild. The single-bullet path is unchanged. | Internal: **no**. All changes are additive, and the single-bullet path and its datasets are unchanged. Wire: **none** |
+
+User-visible: when 2 or more rounds are selected, the sweep charts show every round in its trajectory colour, with a separate dash style per step. Single-round sweeps look the same as before.
+
+---
+
 ## 2026-11-24: Engine drag calibration, stability amendment
 
 | Contract | Version | Change | Breaking |

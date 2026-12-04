@@ -236,9 +236,7 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
   const drUnit = unitLabel('drift', sys);
 
   const range = toDisplay('range', first.points[dataIndex].rangeMeters, sys);
-  const rangeEl = document.getElementById('readoutRange');
-  /* istanbul ignore else -- #readoutRange is always present in the app shell */
-  if (rangeEl) rangeEl.textContent = `${range} ${rUnit}`;
+  document.getElementById('readoutRange').textContent = `${range} ${rUnit}`;
 
   const anySpin = results.some(r => r.points[dataIndex]?.spinDriftCm > 0);
   const anyCor  = results.some(r => r.points[dataIndex]?.coriolisDeflectionCm != null);
@@ -248,65 +246,62 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
   if (corHdr) corHdr.hidden = !anyCor;
 
   const tbody = document.getElementById('readoutBody');
-  /* istanbul ignore else -- #readoutBody is always present in the app shell */
-  if (tbody) {
-    if (!_readoutCache || _readoutCache.results !== results || _readoutCache.tbody !== tbody) {
-      const frag = document.createDocumentFragment();
-      const rows = results.map(r => {
-        const entry = _buildReadoutRow(r);
-        frag.appendChild(entry.row);
-        return entry;
-      });
-      tbody.textContent = '';
-      tbody.appendChild(frag);
-      _readoutCache = { results, tbody, rows };
+  if (!_readoutCache || _readoutCache.results !== results || _readoutCache.tbody !== tbody) {
+    const frag = document.createDocumentFragment();
+    const rows = results.map(r => {
+      const entry = _buildReadoutRow(r);
+      frag.appendChild(entry.row);
+      return entry;
+    });
+    tbody.textContent = '';
+    tbody.appendChild(frag);
+    _readoutCache = { results, tbody, rows };
+  }
+
+  const sign = v => v > 0 ? '+' : '';
+  const fmtAdj = v => `${sign(v)}${v.toFixed(1)}`;
+  for (let i = 0; i < results.length; i++) {
+    const entry = _readoutCache.rows[i];
+    const p = results[i].points[dataIndex];
+    if (!p) {
+      entry.row.style.display = 'none';
+      continue;
+    }
+    entry.row.style.display = '';
+    const dropVal   = toDisplay('drop', p.dropCm, sys);
+    const adj       = computeAdjustments(p.dropCm, p.rangeMeters);
+    const velVal    = toDisplay('velocity', p.velocityMps, sys);
+    const energyVal = toDisplay('energy', p.energyJoules, sys);
+    const windVal   = toDisplay('drift', p.windDriftCm, sys);
+    entry.dropCell.textContent   = `${sign(dropVal)}${dropVal} ${dUnit}`;
+    entry.elevCell.textContent   = `${fmtAdj(adj.moa)} MOA / ${fmtAdj(adj.mrad)} MRAD`;
+    entry.velCell.textContent    = `${velVal} ${vUnit}`;
+    entry.energyCell.textContent = `${energyVal} ${eUnit}`;
+    entry.windCell.textContent   = `${sign(windVal)}${windVal} ${drUnit}`;
+
+    if (anySpin) {
+      entry.spinCell.textContent = p.spinDriftCm > 0
+        ? `+${toDisplay('drift', p.spinDriftCm, sys).toFixed(1)} ${drUnit}`
+        : '—';
+      if (entry.spinCell.parentNode !== entry.row) {
+        entry.row.insertBefore(entry.spinCell, entry.corCell.parentNode === entry.row ? entry.corCell : null);
+      }
+    } else if (entry.spinCell.parentNode === entry.row) {
+      entry.spinCell.remove();
     }
 
-    const sign = v => v > 0 ? '+' : '';
-    const fmtAdj = v => `${sign(v)}${v.toFixed(1)}`;
-    for (let i = 0; i < results.length; i++) {
-      const entry = _readoutCache.rows[i];
-      const p = results[i].points[dataIndex];
-      if (!p) {
-        entry.row.style.display = 'none';
-        continue;
+    if (anyCor) {
+      if (p.coriolisDeflectionCm != null) {
+        const corVal = toDisplay('drift', p.coriolisDeflectionCm, sys);
+        entry.corCell.textContent = `${corVal >= 0 ? '+' : ''}${corVal.toFixed(1)} ${drUnit}`;
+      } else {
+        entry.corCell.textContent = '—';
       }
-      entry.row.style.display = '';
-      const dropVal   = toDisplay('drop', p.dropCm, sys);
-      const adj       = computeAdjustments(p.dropCm, p.rangeMeters);
-      const velVal    = toDisplay('velocity', p.velocityMps, sys);
-      const energyVal = toDisplay('energy', p.energyJoules, sys);
-      const windVal   = toDisplay('drift', p.windDriftCm, sys);
-      entry.dropCell.textContent   = `${sign(dropVal)}${dropVal} ${dUnit}`;
-      entry.elevCell.textContent   = `${fmtAdj(adj.moa)} MOA / ${fmtAdj(adj.mrad)} MRAD`;
-      entry.velCell.textContent    = `${velVal} ${vUnit}`;
-      entry.energyCell.textContent = `${energyVal} ${eUnit}`;
-      entry.windCell.textContent   = `${sign(windVal)}${windVal} ${drUnit}`;
-
-      if (anySpin) {
-        entry.spinCell.textContent = p.spinDriftCm > 0
-          ? `+${toDisplay('drift', p.spinDriftCm, sys).toFixed(1)} ${drUnit}`
-          : '—';
-        if (entry.spinCell.parentNode !== entry.row) {
-          entry.row.insertBefore(entry.spinCell, entry.corCell.parentNode === entry.row ? entry.corCell : null);
-        }
-      } else if (entry.spinCell.parentNode === entry.row) {
-        entry.spinCell.remove();
+      if (entry.corCell.parentNode !== entry.row) {
+        entry.row.appendChild(entry.corCell);
       }
-
-      if (anyCor) {
-        if (p.coriolisDeflectionCm != null) {
-          const corVal = toDisplay('drift', p.coriolisDeflectionCm, sys);
-          entry.corCell.textContent = `${corVal >= 0 ? '+' : ''}${corVal.toFixed(1)} ${drUnit}`;
-        } else {
-          entry.corCell.textContent = '—';
-        }
-        if (entry.corCell.parentNode !== entry.row) {
-          entry.row.appendChild(entry.corCell);
-        }
-      } else if (entry.corCell.parentNode === entry.row) {
-        entry.corCell.remove();
-      }
+    } else if (entry.corCell.parentNode === entry.row) {
+      entry.corCell.remove();
     }
   }
 
@@ -359,11 +354,8 @@ export function _observeChartCanvases(ids) {
   });
   for (const id of ids) {
     const el = document.getElementById(id);
-    /* istanbul ignore else -- canvas is always present when chart is created */
-    if (el) {
-      _visibleChartIds.add(id);
-      _chartObserver.observe(el);
-    }
+    _visibleChartIds.add(id);
+    _chartObserver.observe(el);
   }
 }
 
@@ -388,9 +380,7 @@ export function scheduleCrosshairSync(nextIndex, sourceChartId, results, unitSys
       if (index !== null) {
         updateReadout(res, index, sys);
       } else {
-        const panel = document.getElementById('rangeReadout');
-        /* istanbul ignore else -- #rangeReadout is always present in the app shell */
-        if (panel) panel.style.display = 'none';
+        document.getElementById('rangeReadout').style.display = 'none';
       }
       _redrawSiblingCharts(srcId);
     });
@@ -402,20 +392,15 @@ function _handleChartClick(elements, results, unitSystem) {
   _cancelCrosshairRaf();
   crosshairPinned = !crosshairPinned;
   const btn = document.getElementById('readoutPin');
-  /* istanbul ignore else -- #readoutPin is always present in the app shell */
-  if (btn) {
-    btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
-    btn.classList.toggle('pinned', crosshairPinned);
-    btn.setAttribute('aria-pressed', String(crosshairPinned));
-  }
+  btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
+  btn.classList.toggle('pinned', crosshairPinned);
+  btn.setAttribute('aria-pressed', String(crosshairPinned));
   if (crosshairPinned) {
     crosshairIndex = elements[0].index;
     updateReadout(results, crosshairIndex, unitSystem);
   } else {
     crosshairIndex = null;
-    const panel = document.getElementById('rangeReadout');
-    /* istanbul ignore else -- #rangeReadout is always present in the app shell */
-    if (panel) panel.style.display = 'none';
+    document.getElementById('rangeReadout').style.display = 'none';
   }
   _redrawSiblingCharts(null);
 }
@@ -424,17 +409,12 @@ function _handleChartClick(elements, results, unitSystem) {
 export function toggleReadoutPin() {
   crosshairPinned = !crosshairPinned;
   const btn = document.getElementById('readoutPin');
-  /* istanbul ignore else -- #readoutPin is always present in the app shell */
-  if (btn) {
-    btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
-    btn.classList.toggle('pinned', crosshairPinned);
-    btn.setAttribute('aria-pressed', String(crosshairPinned));
-  }
+  btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
+  btn.classList.toggle('pinned', crosshairPinned);
+  btn.setAttribute('aria-pressed', String(crosshairPinned));
   if (!crosshairPinned) {
     crosshairIndex = null;
-    const panel = document.getElementById('rangeReadout');
-    /* istanbul ignore else -- #rangeReadout is always present in the app shell */
-    if (panel) panel.style.display = 'none';
+    document.getElementById('rangeReadout').style.display = 'none';
     _redrawSiblingCharts(null);
   }
 }
@@ -446,14 +426,12 @@ export function resetCrosshairState() {
   crosshairIndex  = null;
   crosshairPinned = false;
   const pinBtn = document.getElementById('readoutPin');
-  /* istanbul ignore else -- #readoutPin is always present in the app shell */
   if (pinBtn) {
     pinBtn.textContent = 'PIN';
     pinBtn.classList.remove('pinned');
     pinBtn.setAttribute('aria-pressed', 'false');
   }
   const readout = document.getElementById('rangeReadout');
-  /* istanbul ignore else -- #rangeReadout is always present in the app shell */
   if (readout) readout.style.display = 'none';
 }
 
@@ -816,7 +794,6 @@ export function _applyChartTheme(theme) {
  */
 export function syncModelPill(dragModel = 'G1', isCustom = false, results = null, req = null) {
   const modelEl = document.getElementById('modelStatus');
-  /* istanbul ignore else -- #modelStatus is always present in the app shell */
   if (!modelEl) return;
   if (isCustom) {
     modelEl.textContent = 'MODEL: CUSTOM';
@@ -897,9 +874,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
     const canReuse = TRAJECTORY_CHART_IDS.every(id => charts[id] && _chartMeta[id] && document.getElementById(id));
 
     if (canReuse) {
-      const existingStats = cc.querySelector('.stats-grid');
-      /* istanbul ignore else -- .stats-grid is always created on initial renderCharts */
-      if (existingStats) existingStats.outerHTML = _statCardsHtml(results, sys);
+      cc.querySelector('.stats-grid').outerHTML = _statCardsHtml(results, sys);
 
       const firstMeta = _chartMeta[chartDefs[0].id];
       const mode = _detectUpdateMode(firstMeta.results, results, firstMeta.unitSystem, sys);
@@ -914,9 +889,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         );
 
         chartDefs.forEach(def => {
-          const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
-          /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
-          if (subEl) subEl.textContent = def.subtitle;
+          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const meta = _chartMeta[def.id];
           meta.results = results;
           meta.annotations.splice(0, meta.annotations.length, ...def.annotations);
@@ -946,9 +919,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         charts.adjustChart.update('none');
       } else if (mode === 'full') {
         chartDefs.forEach(def => {
-          const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
-          /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
-          if (subEl) subEl.textContent = def.subtitle;
+          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const datasets = _buildTrajectoryDatasets(def, results, sys);
           const meta = _chartMeta[def.id];
           meta.results = results;
@@ -976,9 +947,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         // noop: no dataset rebuild, but refresh meta and annotations then redraw so annotation
         // values (supersonic limit, max ordinate) are current if result order changed.
         chartDefs.forEach(def => {
-          const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
-          /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
-          if (subEl) subEl.textContent = def.subtitle;
+          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const meta = _chartMeta[def.id];
           meta.results = results;
           meta.annotations.splice(0, meta.annotations.length, ...def.annotations);
@@ -990,7 +959,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         charts.adjustChart.update('none');
       }
     } else {
-      cc.innerHTML = '';
+      cc.replaceChildren();
       destroyCharts();
       renderStatCards(results, cc, sys);
 

@@ -530,7 +530,7 @@ function renderMpbrTool(results, unitSystem = 'metric') {
   const container = document.getElementById('mpbrResults');
   if (!container) return;
   if (!results || results.length === 0) {
-    container.innerHTML = '';
+    container.replaceChildren();
     return;
   }
 
@@ -577,30 +577,8 @@ const TRUED_SUFFIX = ' (trued)';
 const CUSTOM_NAME_MAX = 64;
 const CUSTOM_SHORT_NAME_MAX = 16;
 const MAX_TRUING_RANGE_M = 5000;
-/** Drop-matching tolerance (cm); engine drops are rounded to 0.1 cm so 0.05 is the tightest reachable. */
-const TRUING_TOL_CM = 0.05;
-/** Stand-in drop (cm) when the bullet cannot be simulated at the observed range. */
-const UNREACHABLE_DROP_CM = Infinity;
 /** Upper bound for a physically plausible solved MV (matches custom-bullet MV max: 5000 fps). */
 const MAX_SOLVED_MV_MPS = 5000 * M_PER_FOOT;
-
-/**
- * Bisect for the muzzle velocity whose drop at the observed range matches `observedDropCm`.
- * @param {(mv:number)=>number} computeDropFn  drop (cm, positive = below line of sight) at the observed range
- * @returns {number|null} solved MV, or null when the target is not bracketed
- */
-function solveMV(computeDropFn, observedDropCm, mvLow = 50, mvHigh = 9999, tol = 0.01, maxIter = 100) {
-  const dLow = computeDropFn(mvLow) - observedDropCm;
-  const dHigh = computeDropFn(mvHigh) - observedDropCm;
-  if (dLow * dHigh > 0) return null; // no bracket
-  for (let i = 0; i < maxIter; i++) {
-    const mid = (mvLow + mvHigh) / 2;
-    const dMid = computeDropFn(mid) - observedDropCm;
-    if (Math.abs(dMid) <= tol) return mid;
-    if (dLow * dMid <= 0) { mvHigh = mid; } else { mvLow = mid; }
-  }
-  return (mvLow + mvHigh) / 2;
-}
 
 /**
  * Validate the truing form. Drop is positive when the bullet impacts below the line of sight.
@@ -644,54 +622,12 @@ function truedBulletFields(bullet, mvMps) {
 // ── BC Truing (S24-4) ─────────────────────────────────────────────────────────
 
 const TRUED_BC_SUFFIX = ' (trued-BC)';
-const BC_SOLVE_MIN = 0.05;
-const BC_SOLVE_MAX = 1.5;
-const BC_SOLVE_TOL = 0.0001;
-const BC_SOLVE_MAX_ITER = 100;
 
 /** Bullet-object field the engine reads as BC for a given drag model. */
 function bcFieldFor(dragModel) {
   if (dragModel === 'G7') return 'ballisticCoefficientG7';
   if (dragModel === 'G5') return 'ballisticCoefficientG5';
   return 'ballisticCoefficient';
-}
-
-/**
- * Bisect for the ballistic coefficient (active drag model) whose drop at `rangeM`
- * matches `observedDropCm` (positive = below line of sight). MV is held fixed at the
- * effective MV of the last simulation (nominal MV + temperature sensitivity).
- * @param {number} observedDropCm
- * @param {number} rangeM
- * @param {{ simulate: Function, bullet: object, req: object }} params  engine fn, drag-model-resolved
- *        bullet and the last simulation request (atmosphere, zero range, sight height, mvSensMps…)
- * @returns {number|null} solved BC, or null when the drop is outside the achievable envelope
- */
-function solveBC(observedDropCm, rangeM, params) {
-  const { simulate, bullet, req } = params;
-  const bcField = bcFieldFor(req.dragModel);
-  const base = applyMvSensitivity(bullet, req.mvSensMps, req.temperatureC);
-  const steps = Math.ceil(rangeM / 500);
-  const simReq = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
-  const dropFor = bc => {
-    try {
-      const res = simulate({ ...base, [bcField]: bc }, simReq);
-      const last = res.points[res.points.length - 1];
-      if (!last || last.rangeMeters < rangeM - 1e-6) return UNREACHABLE_DROP_CM;
-      return -interpolateAt(res.points, rangeM, 'dropCm') - observedDropCm;
-    } catch (_) {
-      return UNREACHABLE_DROP_CM;
-    }
-  };
-  let lo = BC_SOLVE_MIN;
-  let hi = BC_SOLVE_MAX;
-  const fLo = dropFor(lo);   // low BC → large drop → positive residual
-  const fHi = dropFor(hi);
-  if (!(fLo >= 0) || !(fHi <= 0)) return null;
-  for (let i = 0; i < BC_SOLVE_MAX_ITER && hi - lo > BC_SOLVE_TOL; i++) {
-    const mid = (lo + hi) / 2;
-    if (dropFor(mid) > 0) lo = mid; else hi = mid;
-  }
-  return (lo + hi) / 2;
 }
 
 /** Name for a BC-trued copy, truncated so it always fits the custom-bullet name limit. */
@@ -732,10 +668,10 @@ function refreshBcTruing() {
 
 /**
  * Wire the BC Truing card (mirrors initMvTruing).
- * @param {{ getContext: Function, loadSimulate: Function,
+ * @param {{ getContext: Function, solveTruedBC: Function,
  *           saveTrued: (baseBullet:object, bc:number, dragModel:string) => ({ok:boolean, name?:string, message?:string}) }} deps
  */
-function initBcTruing({ getContext, loadSimulate, saveTrued }) {
+function initBcTruing({ getContext, solveTruedBC, saveTrued }) {
   _bc = null;
   _bcGetContext = getContext;
   const $ = id => document.getElementById(id);
@@ -754,14 +690,26 @@ function initBcTruing({ getContext, loadSimulate, saveTrued }) {
     if (!parsed.ok) { setError(parsed.error); return; }
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
-    let simulate;
+
+    const solveBtn = $('solveBcBtn');
+    solveBtn.disabled = true;
+    solveBtn.setAttribute('aria-busy', 'true');
+    let bc;
     try {
-      simulate = await loadSimulate();
-    } catch (_) {
-      setError('Could not load the physics engine.');
+      const effBullet = applyMvSensitivity(ctx.bullet, ctx.req.mvSensMps, ctx.req.temperatureC);
+      bc = await solveTruedBC({
+        bullet: effBullet,
+        req: ctx.req,
+        rangeM: parsed.rangeM,
+        observedDropCm: parsed.dropCm,
+      });
+    } catch (err) {
+      setError(err?.message || 'Could not run the physics engine.');
       return;
+    } finally {
+      solveBtn.removeAttribute('aria-busy');
+      refreshBcTruing();
     }
-    const bc = solveBC(parsed.dropCm, parsed.rangeM, { simulate, bullet: ctx.bullet, req: ctx.req });
     if (bc === null) {
       setError('No ballistic coefficient reproduces that drop. Check range, drop and units.');
       return;
@@ -794,10 +742,10 @@ let _truing = null; // { bullet, mvMps }
 /**
  * Wire the MV Truing card.
  * @param {{ getContext: () => ({bullet:object, baseBullet:object, req:object}|null),
- *           loadSimulate: () => Promise<Function>,
+ *           solveTruedMV: Function,
  *           saveTrued: (baseBullet:object, mvMps:number) => ({ok:boolean, name?:string, message?:string}) }} deps
  */
-function initMvTruing({ getContext, loadSimulate, saveTrued }) {
+function initMvTruing({ getContext, solveTruedMV, saveTrued }) {
   _truing = null;
   const $ = id => document.getElementById(id);
   const setError = msg => { $('truingError').textContent = msg; };
@@ -815,37 +763,26 @@ function initMvTruing({ getContext, loadSimulate, saveTrued }) {
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
 
-    const { rangeM, dropCm } = parsed;
-    const steps = Math.ceil(rangeM / 500);
-    let simulate;
+    const calcBtn = $('truingCalc');
+    calcBtn.disabled = true;
+    calcBtn.setAttribute('aria-busy', 'true');
+    let mv;
     try {
-      simulate = await loadSimulate();
-    } catch (_) {
-      setError('Could not load the physics engine.');
+      mv = await solveTruedMV({
+        bullet: ctx.bullet,
+        req: ctx.req,
+        rangeM: parsed.rangeM,
+        observedDropCm: parsed.dropCm,
+      });
+    } catch (err) {
+      setError(err?.message || 'Could not run the physics engine.');
       return;
+    } finally {
+      calcBtn.disabled = false;
+      calcBtn.removeAttribute('aria-busy');
     }
-    const params = {
-      ...ctx.req,
-      maxRangeMeters: rangeM,
-      stepMeters: rangeM / steps,
-    };
-    let lastEngineError = null;
-    const computeDropFn = mv => {
-      try {
-        const res = simulate({ ...ctx.bullet, muzzleVelocityMps: mv }, params);
-        const last = res.points[res.points.length - 1];
-        if (!last || last.rangeMeters < rangeM - 1e-6) return UNREACHABLE_DROP_CM;
-        return -interpolateAt(res.points, rangeM, 'dropCm');
-      } catch (e) {
-        lastEngineError = e;
-        return UNREACHABLE_DROP_CM;
-      }
-    };
-    const mv = solveMV(computeDropFn, dropCm, 50, 9999, TRUING_TOL_CM);
     if (mv === null) {
-      setError(lastEngineError
-        ? (lastEngineError.message || 'Engine error — check your inputs.')
-        : 'No muzzle velocity reproduces that drop. Check range, drop and units.');
+      setError('No muzzle velocity reproduces that drop. Check range, drop and units.');
       return;
     }
     if (mv > MAX_SOLVED_MV_MPS) { setError('Solved MV is out of range — check your inputs.'); return; }
@@ -868,7 +805,7 @@ function initMvTruing({ getContext, loadSimulate, saveTrued }) {
 }
 
 export {
-  solveMV, validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
-  solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
+  validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
+  truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
 };
 export { calcMoaMrad, convertUnit, initTools, CONVERSIONS, interpolateAt, initDopeCard, renderDopeCard, initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem };

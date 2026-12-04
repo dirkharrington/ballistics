@@ -1,5 +1,6 @@
 import {
-  simulateAsync, solveBCAsync, _resetForTest, _getMaxPoolSize,
+  simulateAsync, solveBCAsync, solveTruedMVAsync, solveTruedBCAsync,
+  _resetForTest, _getMaxPoolSize,
   prewarmPhysicsWorker, simulationCacheKey, _clearCacheForTest, MAX_CACHE_ENTRIES,
 } from '../../app/physics/engine-async.ts';
 import { simulate, TrajectoryInputError } from '../../app/physics/engine.ts';
@@ -592,5 +593,89 @@ describe('PERF-29: engine.worker.ts zero-copy Transferable protocol', () => {
         message: 'maxRangeMeters must be a finite number greater than 0 and at most 5000',
       },
     });
+  });
+
+  test('S27-5: dispatches solveTruedMVAsync / solveTruedBCAsync and handles worker truing messages & errors', async () => {
+    const truingParams = { bullet, req: params, rangeM: 400, observedDropCm: 100 };
+
+    const mvPromise = solveTruedMVAsync(truingParams);
+    const mvMsg = workerInst.postMessage.mock.calls[0][0] as { type: string; id: number; truingParams: unknown };
+    expect(mvMsg.type).toBe('solveTruedMV');
+    expect(mvMsg.truingParams).toBe(truingParams);
+    workerInst._emit({ id: mvMsg.id, mvMps: 812.5 });
+    await expect(mvPromise).resolves.toBe(812.5);
+
+    const bcPromise = solveTruedBCAsync(truingParams);
+    const bcMsg = workerInst.postMessage.mock.calls[1][0] as { type: string; id: number; truingParams: unknown };
+    expect(bcMsg.type).toBe('solveTruedBC');
+    expect(bcMsg.truingParams).toBe(truingParams);
+    workerInst._emit({ id: bcMsg.id, bc: 0.49 });
+    await expect(bcPromise).resolves.toBe(0.49);
+
+    // Worker handles valid solveTruedMV and solveTruedBC messages directly
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'solveTruedMV', id: 21, truingParams: { bullet, req: params, rangeM: 400, observedDropCm: 80 } },
+      origin: '',
+    }));
+    expect(postSpy).toHaveBeenLastCalledWith({ id: 21, mvMps: expect.any(Number) });
+
+    const simRef = simulate(bullet, { ...params, maxRangeMeters: 400, stepMeters: 400 });
+    const ptRef = simRef.points[1];
+    const observedDrop = -(simRef.points[0].dropCm + (400 / ptRef.rangeMeters) * (ptRef.dropCm - simRef.points[0].dropCm));
+
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'solveTruedBC', id: 22, truingParams: { bullet, req: params, rangeM: 400, observedDropCm: observedDrop } },
+      origin: '',
+    }));
+    expect(postSpy).toHaveBeenLastCalledWith({ id: 22, bc: expect.any(Number) });
+
+    // Worker converts TrajectoryInputError in solveTruedMV / solveTruedBC to WorkerErrorResponse
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'solveTruedMV', id: 23, truingParams: { bullet: { ...bullet, ballisticCoefficient: -1 }, req: params, rangeM: 400, observedDropCm: 80 } },
+      origin: '',
+    }));
+    expect(postSpy).toHaveBeenLastCalledWith({
+      id: 23,
+      error: {
+        name: 'TrajectoryInputError',
+        field: 'bullet.ballisticCoefficient',
+        message: 'bullet.ballisticCoefficient must be a finite number greater than 0',
+      },
+    });
+
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'solveTruedBC', id: 24, truingParams: { bullet: { ...bullet, bulletWeightGrams: -1 }, req: params, rangeM: 400, observedDropCm: 80 } },
+      origin: '',
+    }));
+    expect(postSpy).toHaveBeenLastCalledWith({
+      id: 24,
+      error: {
+        name: 'TrajectoryInputError',
+        field: 'bullet.bulletWeightGrams',
+        message: 'bullet.bulletWeightGrams must be a finite number greater than 0',
+      },
+    });
+
+    // Non-TrajectoryInputError errors inside worker truing handlers rethrow cleanly
+    const badReq = { ...params };
+    Object.defineProperty(badReq, 'stepMeters', {
+      get() { throw new Error('unexpected worker boom'); },
+      configurable: true,
+    });
+    const errSpy = jest.fn((e: ErrorEvent) => e.preventDefault());
+    window.addEventListener('error', errSpy);
+    try {
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'solveTruedMV', id: 25, truingParams: { bullet, req: badReq, rangeM: 400, observedDropCm: 80 } },
+        origin: '',
+      }));
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { type: 'solveTruedBC', id: 26, truingParams: { bullet, req: badReq, rangeM: 400, observedDropCm: 80 } },
+        origin: '',
+      }));
+      expect(errSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      window.removeEventListener('error', errSpy);
+    }
   });
 });

@@ -1,9 +1,10 @@
 /// <reference no-default-lib="true" />
 /// <reference lib="webworker" />
-import { simulate, solveBC, TrajectoryInputError } from './engine.ts';
+import { simulate, solveBC, solveTruedMV, solveTruedBC, TrajectoryInputError } from './engine.ts';
 import { packPoints } from './packed-points.ts';
 import type {
-  WorkerRequest, WorkerSuccessResponse, WorkerSolveBCResponse, WorkerErrorResponse,
+  WorkerRequest, WorkerSuccessResponse, WorkerSolveBCResponse,
+  WorkerSolveTruedMVResponse, WorkerErrorResponse,
 } from './types.ts';
 
 self.addEventListener('message', (evt: MessageEvent<WorkerRequest>) => {
@@ -14,6 +15,40 @@ self.addEventListener('message', (evt: MessageEvent<WorkerRequest>) => {
     const { id, bcParams } = evt.data;
     const bc = solveBC(bcParams);
     self.postMessage({ id, bc } satisfies WorkerSolveBCResponse);
+    return;
+  }
+  if (evt.data.type === 'solveTruedMV') {
+    const { id, truingParams } = evt.data;
+    try {
+      const mvMps = solveTruedMV(truingParams);
+      self.postMessage({ id, mvMps } satisfies WorkerSolveTruedMVResponse);
+    } catch (err) {
+      if (err instanceof TrajectoryInputError) {
+        self.postMessage({
+          id,
+          error: { name: 'TrajectoryInputError', field: err.field, message: err.message },
+        } satisfies WorkerErrorResponse);
+      } else {
+        throw err;
+      }
+    }
+    return;
+  }
+  if (evt.data.type === 'solveTruedBC') {
+    const { id, truingParams } = evt.data;
+    try {
+      const bc = solveTruedBC(truingParams);
+      self.postMessage({ id, bc } satisfies WorkerSolveBCResponse);
+    } catch (err) {
+      if (err instanceof TrajectoryInputError) {
+        self.postMessage({
+          id,
+          error: { name: 'TrajectoryInputError', field: err.field, message: err.message },
+        } satisfies WorkerErrorResponse);
+      } else {
+        throw err;
+      }
+    }
     return;
   }
   const { id, bullet, params } = evt.data;
