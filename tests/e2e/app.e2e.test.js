@@ -375,6 +375,54 @@ describe('sweep mode', () => {
     );
     expect(sweepCanvasesAfterClear).toBe(0);
   });
+
+  test('BUG-SWEEP-MULTI: a two-bullet sweep renders three charts with a series per bullet', async () => {
+    await loadApp();
+    await waitForResults(1);
+    await page.click('.bullet-card:nth-of-type(2)');
+    await waitForResults(2);
+
+    const colors = await page.$$eval('.bullet-card.active', cards =>
+      cards.map(c => c.style.getPropertyValue('--bullet-color').trim()));
+    expect(new Set(colors).size).toBe(2);
+
+    await page.select('#sweepParam', 'wind');
+    await page.click('#sweepBtn');
+    await page.waitForFunction(
+      () => document.getElementById('clearSweepBtn')?.style.display !== 'none',
+      { timeout: 20000 },
+    );
+
+    const canvasIds = await page.$$eval('#chartContainer canvas', canvases => canvases.map(c => c.id));
+    expect(canvasIds).toEqual(['sweepDropChart', 'sweepWindChart', 'sweepVelChart']);
+    const subtitles = await page.$$eval('#chartContainer .chart-subtitle', els => els.map(e => e.textContent));
+    for (const subtitle of subtitles) expect(subtitle).toMatch(/· 2 rounds$/);
+
+    // The bundle exposes no chart instances, so look for each bullet's line color in the
+    // pixels. The top 35% is skipped because the legend there uses the same colors.
+    for (const id of canvasIds) {
+      await page.$eval(`#${id}`, el => el.scrollIntoView({ block: 'center' }));
+      await page.waitForFunction(
+        (canvasId, hexColors) => {
+          const canvas = document.getElementById(canvasId);
+          const { width, height } = canvas;
+          if (!width || !height) return false;
+          const top = Math.ceil(height * 0.35);
+          const { data } = canvas.getContext('2d').getImageData(0, top, width, height - top);
+          return hexColors.every(hex => {
+            const rgb = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
+            for (let p = 0; p < data.length; p += 4) {
+              if (data[p + 3] > 200 && rgb.every((v, k) => Math.abs(data[p + k] - v) <= 8)) return true;
+            }
+            return false;
+          });
+        },
+        { timeout: 10000 },
+        id,
+        colors,
+      );
+    }
+  });
 });
 
 // ── URL state persistence (TEST-3) ───────────────────────────────────────────

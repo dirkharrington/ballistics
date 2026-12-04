@@ -1133,3 +1133,207 @@ describe('S: runSweep multi-bullet', () => {
     expect(document.getElementById('clearSweepBtn').style.display).toBe('block');
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-SWEEP-MULTI: Chart.js calls generateLabels inside the constructor
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Make the next `count` charts build their legend during construction and on update(), as Chart.js does. */
+function useLegendBuildingChartMock(count = 3) {
+  for (let i = 0; i < count; i++) {
+    MockChart.mockImplementationOnce((_ctx, config) => {
+      const chart = { data: config.data, options: config.options, destroy: mockChartDestroy };
+      const buildLabels = () => {
+        chart.legendItems = config.options.plugins.legend.labels.generateLabels(chart);
+      };
+      chart.update = jest.fn(buildLabels);
+      buildLabels();
+      return chart;
+    });
+  }
+}
+
+describe('multi-bullet legend callbacks', () => {
+  const bulA = makeBullet('ctor-a', 'Ctor A', '#ff0000');
+  const bulB = makeBullet('ctor-b', 'Ctor B', '#00ff00');
+  const list = () => [makeEntry(bulA, 0), makeEntry(bulA, 1), makeEntry(bulB, 0), makeEntry(bulB, 1)];
+  const legendEntry = (chart, text) => chart.legendItems.find(item => item.text === text);
+
+  test('renders all three charts when generateLabels runs inside the constructor', async () => {
+    useLegendBuildingChartMock();
+
+    await expect(renderSweepCharts(list(), 'wind')).resolves.toBe(true);
+
+    expect(MockChart).toHaveBeenCalledTimes(3);
+    for (const { value: chart } of MockChart.mock.results) {
+      expect(chart.legendItems.map(item => item.text)).toEqual(['Ctor A', 'Ctor B', '0 km/h', '10 km/h']);
+    }
+  });
+
+  test('legend items carry the configured text color', async () => {
+    useLegendBuildingChartMock();
+    await renderSweepCharts(list(), 'wind');
+
+    const [chart] = MockChart.mock.results.map(r => r.value);
+    const { color } = chart.options.plugins.legend.labels;
+    expect(color).toBeTruthy();
+    chart.legendItems.forEach(item => expect(item.fontColor).toBe(color));
+  });
+
+  test('legend items default to a light text color', () => {
+    const items = buildSweepLegendItems(
+      [{ bulletId: 'a', bulletName: 'A', sweepStepIndex: 0, sweepStepLabel: '0 km/h' }],
+      { bullets: new Set(), steps: new Set() },
+    );
+    expect(items.map(item => item.fontColor)).toEqual(['#c8dde8', '#c8dde8']);
+  });
+
+  test('toggling hides series on that chart only and survives chart reuse', async () => {
+    useLegendBuildingChartMock();
+    await renderSweepCharts(list(), 'wind');
+    const [drop, wind] = MockChart.mock.results.map(r => r.value);
+    const click = (chart, text) =>
+      chart.options.plugins.legend.onClick(null, legendEntry(chart, text), { chart });
+
+    click(drop, 'Ctor B');
+    drop.update();
+    wind.update();
+    expect(legendEntry(drop, 'Ctor B').hidden).toBe(true);
+    expect(legendEntry(wind, 'Ctor B').hidden).toBe(false);
+
+    await renderSweepCharts(list(), 'wind');
+    expect(MockChart).toHaveBeenCalledTimes(3); // reused, not rebuilt
+    expect(legendEntry(drop, 'Ctor B').hidden).toBe(true);
+    expect(drop.data.datasets.map(d => d.hidden)).toEqual([false, false, true, true]);
+    expect(wind.data.datasets.map(d => d.hidden)).toEqual([false, false, false, false]);
+
+    click(drop, 'Ctor B');
+    expect(legendEntry(drop, 'Ctor B').hidden).toBe(false);
+    expect(drop.data.datasets.map(d => d.hidden)).toEqual([false, false, false, false]);
+  });
+
+  test('runSweep with two bullets reaches sweep mode and shows Clear', async () => {
+    useLegendBuildingChartMock();
+    const stateSpy = jest.fn();
+
+    await runSweep({
+      selectedIds: new Set(['ctor-a', 'ctor-b']),
+      getBulletById: id => (id === 'ctor-a' ? bulA : bulB),
+      onSweepStateChange: stateSpy,
+    });
+
+    expect(stateSpy).toHaveBeenCalledWith(true, expect.any(Array));
+    expect(document.getElementById('clearSweepBtn').style.display).toBe('block');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-STALE-TOOLS (clearSweep part): clearing cancels the sweep still running
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('clearSweep during a running sweep', () => {
+  const bulletsById = {
+    'run-a': makeBullet('run-a', 'Run A'),
+    'run-b': makeBullet('run-b', 'Run B'),
+  };
+  const label = () => document.getElementById('sweepBtn').querySelector('span').textContent;
+  const clearBtnDisplay = () => document.getElementById('clearSweepBtn').style.display;
+
+  /** simulateAsync that stays pending until resolved by hand or its signal aborts. */
+  function holdSimulations() {
+    const pending = [];
+    simulateAsync.mockImplementation((bullet, _params, options) => new Promise((resolve, reject) => {
+      const signal = options?.signal;
+      pending.push({ signal, resolve: () => resolve(makeResult(bullet)) });
+      signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+    }));
+    return pending;
+  }
+
+  test.each([
+    ['one bullet', ['run-a']],
+    ['two bullets', ['run-a', 'run-b']],
+  ])('cancels the pending simulations and never enters sweep mode (%s)', async (_name, ids) => {
+    const pending = holdSimulations();
+    const stateSpy = jest.fn();
+    const outer = new AbortController();
+
+    const running = runSweep({
+      selectedIds: new Set(ids),
+      getBulletById: id => bulletsById[id],
+      nextSignal: () => outer.signal,
+      onSweepStateChange: stateSpy,
+    });
+    await clearSweep({ onSweepStateChange: stateSpy });
+    pending.forEach(p => p.resolve());
+    await running;
+
+    expect(pending).toHaveLength(5 * ids.length);
+    pending.forEach(p => expect(p.signal.aborted).toBe(true));
+    expect(outer.signal.aborted).toBe(false); // a trajectory run's signal is left alone
+    expect(stateSpy.mock.calls).toEqual([[false, null]]);
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(label()).toBe('SWEEP');
+    expect(clearBtnDisplay()).toBe('none');
+  });
+
+  test('draws nothing more after clearing a partly rendered multi-bullet sweep', async () => {
+    const pending = holdSimulations();
+    const stateSpy = jest.fn();
+
+    const running = runSweep({
+      selectedIds: new Set(['run-a', 'run-b']),
+      getBulletById: id => bulletsById[id],
+      onSweepStateChange: stateSpy,
+    });
+    pending[0].resolve();
+    await drain();
+    expect(MockChart).toHaveBeenCalledTimes(3);
+
+    await clearSweep({ onSweepStateChange: stateSpy });
+    pending.forEach(p => p.resolve());
+    await running;
+
+    expect(MockChart).toHaveBeenCalledTimes(3);
+    expect(mockChartUpdate).not.toHaveBeenCalled();
+    expect(stateSpy.mock.calls).toEqual([[false, null]]);
+    expect(label()).toBe('SWEEP');
+    expect(clearBtnDisplay()).toBe('none');
+  });
+
+  test('clearing while a single-bullet sweep is drawing skips the charts and keeps Clear hidden', async () => {
+    let cleared;
+    const stateSpy = jest.fn(active => {
+      if (active) cleared = clearSweep({ onSweepStateChange: stateSpy });
+    });
+
+    await runSweep({
+      selectedIds: new Set(['run-a']),
+      getBulletById: id => bulletsById[id],
+      onSweepStateChange: stateSpy,
+    });
+    await cleared;
+
+    expect(stateSpy.mock.calls.map(([active]) => active)).toEqual([true, false]);
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(label()).toBe('SWEEP');
+    expect(clearBtnDisplay()).toBe('none');
+  });
+
+  test('a sweep started after clearing runs to completion', async () => {
+    document.getElementById('sweepBtn').remove();
+    await clearSweep(); // tolerates a missing Sweep button
+    buildSweepDOM();
+    const stateSpy = jest.fn();
+
+    await runSweep({
+      selectedIds: new Set(['run-a']),
+      getBulletById: id => bulletsById[id],
+      onSweepStateChange: stateSpy,
+    });
+
+    expect(stateSpy).toHaveBeenCalledWith(true, expect.any(Array));
+    expect(MockChart).toHaveBeenCalledTimes(3);
+    expect(clearBtnDisplay()).toBe('block');
+  });
+});

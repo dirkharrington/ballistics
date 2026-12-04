@@ -48,7 +48,7 @@ export function buildSweepRequests(baseReq, sweepParam, bulletIdOrIds) {
  * Pure: build legend items for multi mode from datasets + hidden state.
  * Returns bullet items (one per distinct bulletId) followed by step items (one per distinct step).
  */
-export function buildSweepLegendItems(datasets, hidden, { stepSwatchColor = '#c8dde8' } = {}) {
+export function buildSweepLegendItems(datasets, hidden, { stepSwatchColor = '#c8dde8', textColor = '#c8dde8' } = {}) {
   const bulletItems = [];
   const stepItems = [];
   const seenBullets = new Set();
@@ -59,6 +59,7 @@ export function buildSweepLegendItems(datasets, hidden, { stepSwatchColor = '#c8
       seenBullets.add(ds.bulletId);
       bulletItems.push({
         text:        ds.bulletName,
+        fontColor:   textColor,
         fillStyle:   ds.borderColor,
         strokeStyle: ds.borderColor,
         lineWidth:   2,
@@ -72,6 +73,7 @@ export function buildSweepLegendItems(datasets, hidden, { stepSwatchColor = '#c8
       seenSteps.add(ds.sweepStepIndex);
       stepItems.push({
         text:        ds.sweepStepLabel,
+        fontColor:   textColor,
         fillStyle:   'transparent',
         strokeStyle: stepSwatchColor,
         lineWidth:   2,
@@ -252,15 +254,19 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
     const canvas = document.getElementById(def.id);
     const cfg = buildChartConfig(def, datasets, sweepResultsList, { unitSystem: sys });
     if (mode === 'multi') {
-      cfg.options.plugins.legend.labels.generateLabels =
-        chart => buildSweepLegendItems(chart.data.datasets, _getChartMeta(def.id).sweepHidden);
+      // Chart.js calls generateLabels inside the constructor, before _setChartEntry,
+      // so these callbacks must not read chart metadata. Chart reuse keeps this same
+      // sweepHidden object on the metadata.
+      const { labels: legendLabels } = cfg.options.plugins.legend;
+      const textColor = legendLabels.color;
+      legendLabels.generateLabels =
+        chart => buildSweepLegendItems(chart.data.datasets, sweepHidden, { textColor });
       cfg.options.plugins.legend.onClick = (_e, item, legend) => {
-        const h = _getChartMeta(def.id).sweepHidden;
         const { kind, bulletId, stepIndex } = item.sweepLegend;
-        const set = kind === 'bullet' ? h.bullets : h.steps;
+        const set = kind === 'bullet' ? sweepHidden.bullets : sweepHidden.steps;
         const key = kind === 'bullet' ? bulletId : stepIndex;
         set.has(key) ? set.delete(key) : set.add(key);
-        applySweepVisibility(legend.chart.data.datasets, h);
+        applySweepVisibility(legend.chart.data.datasets, sweepHidden);
         legend.chart.update();
       };
     }
@@ -271,6 +277,19 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
 
   _observeChartCanvases(SWEEP_CHART_IDS);
   return true;
+}
+
+// Cancels the latest sweep for clearSweep. It is separate from the caller's
+// signal, so clearing a sweep never cancels a trajectory run.
+let _activeSweep = null;
+
+/** Signal for a new sweep: aborted by clearSweep, or when `outerSignal` aborts. */
+function _startSweep(outerSignal) {
+  const controller = new AbortController();
+  if (outerSignal?.aborted) controller.abort();
+  else outerSignal?.addEventListener('abort', () => controller.abort(), { once: true });
+  _activeSweep = controller;
+  return controller.signal;
 }
 
 /** Run a parameter sweep on the selected bullets and render sweep charts. */
@@ -321,14 +340,14 @@ export async function runSweep({
     const requests = buildSweepRequests(base, sweepParam, bulletId);
 
     _warmChart();
-    const signal = nextSignal ? nextSignal() : undefined;
+    const signal = _startSweep(nextSignal?.());
     let results;
     try {
       results = await Promise.all(
         requests.map(r => simulateAsync(
           applyMvSensitivity(bullet, r.mvSensMps, r.temperatureC),
           r,
-          signal ? { signal } : undefined,
+          { signal },
         )),
       );
     } catch (err) {
@@ -338,10 +357,11 @@ export async function runSweep({
       if (err instanceof TrajectoryInputError) console.warn('[sweep]', err.message);
       return;
     }
-    if (signal?.aborted) return;
+    if (signal.aborted) return;
 
     onSweepStateChange?.(true, results);
-    await renderSweepCharts(results, sweepParam, { onExportPNG, unitSystem: sys });
+    await renderSweepCharts(results, sweepParam, { onExportPNG, unitSystem: sys, signal });
+    if (signal.aborted) return;
 
     if (btn) btn.querySelector('span').textContent = 'SWEEP';
     const clearBtn = document.getElementById('clearSweepBtn');
@@ -355,10 +375,10 @@ export async function runSweep({
   const S = SWEEP_RANGES[sweepParam]?.length ?? 5;
 
   _warmChart();
-  const signal = nextSignal ? nextSignal() : undefined;
+  const signal = _startSweep(nextSignal?.());
   const slots = new Array(requests.length).fill(null);
   let sawAbortError = false;
-  const aborted = () => signal?.aborted || sawAbortError;
+  const aborted = () => signal.aborted || sawAbortError;
 
   let rendering = null, dirty = false, renderFailed = false;
 
@@ -383,7 +403,7 @@ export async function runSweep({
     return simulateAsync(
       applyMvSensitivity(bullet, r.mvSensMps, r.temperatureC),
       r,
-      signal ? { signal } : undefined,
+      { signal },
     ).then(
       result => {
         if (aborted()) return;
@@ -418,13 +438,16 @@ export async function runSweep({
   if (clearBtn) clearBtn.style.display = 'block';
 }
 
-/** Exit sweep mode and re-render the previous multi-bullet results if present. */
+/** Cancel any running sweep, exit sweep mode and re-render the previous results if present. */
 export async function clearSweep({
   lastResults = [],
   lastReq = null,
   renderResults = null,
   onSweepStateChange = null,
 } = {}) {
+  _activeSweep?.abort();
+  const sweepBtnLabel = document.getElementById('sweepBtn')?.querySelector('span');
+  if (sweepBtnLabel) sweepBtnLabel.textContent = 'SWEEP';
   onSweepStateChange?.(false, null);
   const clearBtn = document.getElementById('clearSweepBtn');
   if (clearBtn) clearBtn.style.display = 'none';

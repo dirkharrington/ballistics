@@ -54,6 +54,8 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 - BC truing now solves for the active drag model's coefficient (G1, G5, or G7) instead of always adjusting G1, which failed with "Cannot converge" in G5 and G7 mode; the trued value is saved to the matching field. (S25-2, PR #226)
 - Fixed undefined CSS custom property references in `app/ballistics.css` (`--hover`, `--input-bg`, `--bg-secondary`, `--color-error`, `--color-error-bg`, `--color-error-border`) and `app/tools.js` (`--warn`, `--surface`) across dark and light themes (`CLN-4`).
 - Removed unreachable fallback loops and redundant post-render DOM syncs in `app/ballistics.js`, dead `nameOk` local and unused fallback branches in `app/custom-bullets.js`, and stale `WA-13` JSDoc reference in `app/physics/engine.ts` (`CLN-6`, `CLN-7`).
+- SWEEP with two or more bullets selected drew nothing and failed with an error. The three sweep charts now render, their legends toggle bullets and sweep steps, and the legend text uses the chart's label color. (BUG-SWEEP-MULTI, PR #256)
+- Clear Sweep now cancels a sweep that is still running, so it no longer returns to sweep mode after being cleared. (BUG-STALE-TOOLS, `clearSweep` part, PR #256)
 - A run that fails no longer changes the settings used by later redraws, truing and sweeps; they keep the last successful run. Imported results are never labelled with an earlier run's settings: after a unit toggle or clearing a sweep, the drop and wind chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. (BUG-LASTREQ)
 - With auto-compute on, deselecting every bullet now empties the DOPE, MPBR, hit probability and range cards as well as Effective Range, so they can no longer show or print the old bullets. A unit toggle during a sweep now updates the DOPE, MPBR and hit probability cards too. (BUG-STALE-TOOLS)
 - Printed DOPE cards with two or more bullets are no longer cut off on A5 or Letter: each bullet prints as its own table, one under another (up to two bullets on one page). Column headings wrap in print, so a card with the Coriolis and Eötvös columns also fits A5. The on-screen table and COPY TEXT are unchanged. (UX-DOPE-PRINT)
@@ -61,6 +63,10 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 - JSON import keeps each result's temperature (−50 to 60 °C), so Mach columns, stat cards, exports and the Mach 1.2 line use it instead of 15 °C. It is saved again when the import is re-exported. Files without a usable temperature still use 15 °C. (IO-IMPORT-TEMP)
 - Shared bullets: the "Shared" badge now sits between the name and the specs, where screen readers read it as part of the card's name and the round filter finds it by "shared". The Save button is named "Save {name} to my custom bullets", and the save messages quote the name with curly quotes. (UX-SHARE-COPY)
 - The range card cuts each bullet's rows at that bullet's own max range. Before, an imported file with different max ranges cut every bullet at the first one's. (RANGE-IMPORT-CAP)
+
+### Security
+
+- Updated the development dependency `cross-spawn` from 7.0.6 to 7.1.2 to fix command injection on Windows (GHSA-ghv9-86vm-4v8m, and GHSA-w3gc-668g-rf8f which also affects 7.1.0). It is used by the test tooling only and is not part of the published app. (PR #256)
 
 ## [3.0.0] — 2026-11-19
 
