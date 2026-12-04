@@ -3,6 +3,8 @@
 Version: 1.0.0 — 2026-11-01
 Scope: frontend only. No backend or wire-API change.
 
+> **STATUS: SUPERSEDED / RETIRED (CLN-11)** — Replaced by `contracts/ux1-custom-bullet-catalog.md` (`app/custom-bullets.js`). `app/custom-rounds.js` and `#customForm` were deleted in `CLN-11`; historical text preserved below.
+
 Builders implement this contract exactly. To change it, propose the change to the architect. Don't edit this file.
 
 ## Goal and non-goals

@@ -1,61 +1,11 @@
 /// <reference no-default-lib="true" />
 /// <reference lib="webworker" />
-import { simulate, solveBC, TrajectoryInputError } from './engine.ts';
+import { simulate, solveBC, solveTruedMV, solveTruedBC, TrajectoryInputError } from './engine.ts';
 import { packPoints, packEnergySamples } from './packed-points.ts';
-import type { Bullet, EffectiveDragModel, TrajectoryParams, SolveBCParams } from './types.ts';
-
-interface SimulateRequest {
-  type?: 'simulate';
-  id: number;
-  bullet: Bullet;
-  params: TrajectoryParams;
-}
-
-interface SolveBCRequest {
-  type: 'solveBC';
-  id: number;
-  bcParams: SolveBCParams;
-}
-
-interface EnergyProfileRequest {
-  type: 'energyProfile';
-  id: number;
-  bullet: Bullet;
-  params: TrajectoryParams;
-}
-
-type WorkerRequest = SimulateRequest | SolveBCRequest | EnergyProfileRequest;
-
-interface WorkerEnergyProfileResponse {
-  id: number;
-  samples: Float64Array;
-}
-
-interface WorkerSuccessResponse {
-  id: number;
-  maxOrdinateCm: number;
-  maxOrdinateRangeMeters: number;
-  supersonicLimitMeters: number;
-  densityAltitudeMeters: number;
-  dragModel: EffectiveDragModel;
-  pointsBuffer: Float64Array;
-  hasCoriolis: boolean;
-  hasEotvos: boolean;
-}
-
-interface WorkerSolveBCResponse {
-  id: number;
-  bc: number | null;
-}
-
-interface WorkerErrorResponse {
-  id: number;
-  error: {
-    name: 'TrajectoryInputError';
-    field: string;
-    message: string;
-  };
-}
+import type {
+  WorkerRequest, WorkerSuccessResponse, WorkerSolveBCResponse,
+  WorkerSolveTruedMVResponse, WorkerEnergyProfileResponse, WorkerErrorResponse,
+} from './types.ts';
 
 self.addEventListener('message', (evt: MessageEvent<WorkerRequest>) => {
   // Module workers receive messages only from their owning page; origin is '' for Worker.postMessage()
@@ -65,6 +15,40 @@ self.addEventListener('message', (evt: MessageEvent<WorkerRequest>) => {
     const { id, bcParams } = evt.data;
     const bc = solveBC(bcParams);
     self.postMessage({ id, bc } satisfies WorkerSolveBCResponse);
+    return;
+  }
+  if (evt.data.type === 'solveTruedMV') {
+    const { id, truingParams } = evt.data;
+    try {
+      const mvMps = solveTruedMV(truingParams);
+      self.postMessage({ id, mvMps } satisfies WorkerSolveTruedMVResponse);
+    } catch (err) {
+      if (err instanceof TrajectoryInputError) {
+        self.postMessage({
+          id,
+          error: { name: 'TrajectoryInputError', field: err.field, message: err.message },
+        } satisfies WorkerErrorResponse);
+      } else {
+        throw err;
+      }
+    }
+    return;
+  }
+  if (evt.data.type === 'solveTruedBC') {
+    const { id, truingParams } = evt.data;
+    try {
+      const bc = solveTruedBC(truingParams);
+      self.postMessage({ id, bc } satisfies WorkerSolveBCResponse);
+    } catch (err) {
+      if (err instanceof TrajectoryInputError) {
+        self.postMessage({
+          id,
+          error: { name: 'TrajectoryInputError', field: err.field, message: err.message },
+        } satisfies WorkerErrorResponse);
+      } else {
+        throw err;
+      }
+    }
     return;
   }
   const { id, bullet, params } = evt.data;

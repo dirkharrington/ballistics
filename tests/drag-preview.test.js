@@ -96,16 +96,16 @@ describe('A11Y-DARK-CONTRAST: drag preview axes', () => {
   test('the preview chart takes the theme colours and follows a theme change', async () => {
     await showDragPreview(T4);
     const chart = chartAt(0);
-    expect(tickColours(chart)).toEqual(['#7397ac', '#7397ac']);
+    expect(tickColours(chart)).toEqual(['#7a9eb0', '#7a9eb0']);
     _applyChartTheme('light');
-    expect(tickColours(chart)).toEqual(['#3a5060', '#3a5060']);
+    expect(tickColours(chart)).toEqual(['#486581', '#486581']);
     expect(_mockUpdate).toHaveBeenLastCalledWith('none');
   });
 
   test('a preview created in the light theme starts with the light colours', async () => {
     document.documentElement.setAttribute('data-theme', 'light');
     await showDragPreview(T4);
-    expect(tickColours(chartAt(0))).toEqual(['#3a5060', '#3a5060']);
+    expect(tickColours(chartAt(0))).toEqual(['#486581', '#486581']);
   });
 
   test('a destroyed preview chart is no longer updated', async () => {

@@ -2,9 +2,9 @@
 
 const {
   calcMoaMrad, convertUnit, initTools, CONVERSIONS,
-  interpolateAt, initDopeCard, renderDopeCard, initBcSolver,
-  calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem,
-  solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
+  interpolateAt, initDopeCard, renderDopeCard,
+  initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem,
+  truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
   initFrhpTool, renderFrhpTool,
 } = require('../app/tools.js');
 
@@ -305,6 +305,7 @@ describe('interpolateAt', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 function buildDopeDOM() {
   document.body.innerHTML = `
+    <div id="toast"></div>
     <div id="dopeCard">
       <select id="clickValue">
         <option value="0.25moa">¼ MOA</option><option value="0.5moa">½ MOA</option><option value="1moa">1 MOA</option>
@@ -313,7 +314,8 @@ function buildDopeDOM() {
       <input type="number" id="clickValueCustom" style="display:none" value="0.25">
       <div id="dopeClickNote"></div>
       <div id="dopeDistanceRow"></div>
-      <button id="dopeAddDistBtn">+ Add distance</button>
+      <button id="dopeAddDistBtn" type="button">+ Add distance</button>
+      <button id="dopeResetDistBtn" type="button">Reset distances</button>
       <table id="dopeTable"></table>
       <button id="dopeCopyBtn">COPY TEXT</button>
       <button id="dopePrintBtn" type="button">PRINT DOPE</button>
@@ -324,6 +326,7 @@ function buildDopeDOM() {
       <div id="mpbrResults" class="tool-results"></div>
     </div>
     <div id="bcCalcCard">
+      <button type="button" id="bcCalcPrefillBtn">Use active round &amp; atmosphere</button>
       <input id="bcCalcWeightG" value="" />
       <input id="bcCalcMvMps"   value="" />
       <input id="bcCalcDropCm"  value="" />
@@ -975,8 +978,8 @@ describe('renderDopeCard', () => {
     test('copy text omits the note line when #dopeClickNote is absent', () => {
       const writeText = jest.fn(() => Promise.resolve());
       Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-      renderDopeCard(results, {});
       document.getElementById('dopeClickNote').remove();
+      renderDopeCard(results, {});
       document.getElementById('dopeCopyBtn').click();
       expect(writeText.mock.calls[0][0]).not.toContain('clicks');
     });
@@ -1444,89 +1447,6 @@ describe('initMpbrTool and renderMpbrTool', () => {
 });
 
 // ── S24-4: BC truing ──────────────────────────────────────────────────────────
-describe('solveBC', () => {
-  const bullet = {
-    id: 'b', name: 'Test 168gr', bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
-    ballisticCoefficient: 0.475, bulletDiameterMm: 7.82,
-  };
-  const req = {
-    zeroRangeMeters: 100, maxRangeMeters: 600, stepMeters: 50, windSpeedKph: 0,
-    altitudeMeters: 0, temperatureC: 15, dragModel: 'G1',
-  };
-  // Synthetic simulate: drop(cm) = -(500 / bc). Low BC → large drop, high BC → small drop.
-  const fakeSim = (b, params) => ({
-    points: [
-      { rangeMeters: 0, dropCm: 0 },
-      { rangeMeters: params.maxRangeMeters, dropCm: -(500 / b.ballisticCoefficient) },
-    ],
-  });
-  // Synthetic simulate that also depends on MV (for the temperature-sensitivity test).
-  // drop = -(500 * nominalMv / (bc * mv)) so the solver can verify MV adjustment is applied.
-  const nominalMv = 807;
-  const fakeSimMv = (b, params) => ({
-    points: [
-      { rangeMeters: 0, dropCm: 0 },
-      { rangeMeters: params.maxRangeMeters, dropCm: -(500 * nominalMv / (b.ballisticCoefficient * b.muzzleVelocityMps)) },
-    ],
-  });
-
-  test('converges to a known BC (0.475)', () => {
-    const target = 500 / 0.475;
-    const bc = solveBC(target, 500, { simulate: fakeSim, bullet, req });
-    expect(bc).not.toBeNull();
-    expect(Math.abs(bc - 0.475) / 0.475).toBeLessThan(0.01);
-  });
-
-  test('converges to a different BC (0.30)', () => {
-    const target = 500 / 0.30;
-    const bc = solveBC(target, 400, { simulate: fakeSim, bullet, req });
-    expect(bc).not.toBeNull();
-    expect(Math.abs(bc - 0.30) / 0.30).toBeLessThan(0.01);
-  });
-
-  test('holds the temperature-adjusted MV fixed', () => {
-    // mvSensMps=1 at tempC=35 → effMv = 807 + 1*(35−15) = 827 m/s
-    const r2 = { ...req, mvSensMps: 1, temperatureC: 35 };
-    const target = 500 * nominalMv / (0.40 * 827);
-    const bc = solveBC(target, 500, { simulate: fakeSimMv, bullet, req: r2 });
-    expect(bc).not.toBeNull();
-    expect(Math.abs(bc - 0.40) / 0.40).toBeLessThan(0.01);
-  });
-
-  test('returns null when the drop is outside the achievable envelope', () => {
-    expect(solveBC(20000, 500, { simulate: fakeSim, bullet, req })).toBeNull();
-    expect(solveBC(-5000, 500, { simulate: fakeSim, bullet, req })).toBeNull();
-  });
-
-  test('returns null when the engine throws or cannot reach the range', () => {
-    const boom = () => { throw new Error('bad'); };
-    expect(solveBC(10, 500, { simulate: boom, bullet, req })).toBeNull();
-    const short = () => ({ points: [{ rangeMeters: 0, dropCm: 0 }] });
-    expect(solveBC(10, 500, { simulate: short, bullet, req })).toBeNull();
-    const empty = () => ({ points: [] });
-    expect(solveBC(10, 500, { simulate: empty, bullet, req })).toBeNull();
-  });
-});
-
-describe('solveBC bisects the active drag model BC field', () => {
-  const bullet = {
-    id: 'b', name: 'T', bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
-    ballisticCoefficient: 0.475, ballisticCoefficientG7: 0.24, ballisticCoefficientG5: 0.4, bulletDiameterMm: 7.82,
-  };
-  const req = { zeroRangeMeters: 100, windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15 };
-  const simOn = field => (b, params) => ({
-    points: [{ rangeMeters: 0, dropCm: 0 }, { rangeMeters: params.maxRangeMeters, dropCm: -(100 / b[field]) }],
-  });
-  test('G7 converges on ballisticCoefficientG7', () => {
-    const bc = solveBC(100 / 0.25, 500, { simulate: simOn('ballisticCoefficientG7'), bullet, req: { ...req, dragModel: 'G7' } });
-    expect(Math.abs(bc - 0.25) / 0.25).toBeLessThan(0.01);
-  });
-  test('G5 converges on ballisticCoefficientG5', () => {
-    const bc = solveBC(100 / 0.35, 500, { simulate: simOn('ballisticCoefficientG5'), bullet, req: { ...req, dragModel: 'G5' } });
-    expect(Math.abs(bc - 0.35) / 0.35).toBeLessThan(0.01);
-  });
-});
-
 describe('BC truing naming and fields', () => {
   const base = {
     name: 'Base', shortName: 'B', bulletWeightGrams: 10.89, ballisticCoefficient: 0.475,
@@ -1555,12 +1475,7 @@ describe('BC truing naming and fields', () => {
 });
 
 describe('initBcTruing UI', () => {
-  const baseBullet = { id: 'b', name: 'Base', ballisticCoefficient: 0.4, ballisticCoefficientG7: 0.2, ballisticCoefficientG5: 0.2 };
-  // drop (cm, positive below LOS) = 100 / bc → decreasing in BC
-  const fakeSim = (b, params) => ({ points: [
-    { rangeMeters: 0, dropCm: 0 },
-    { rangeMeters: params.maxRangeMeters, dropCm: -(100 / (params.dragModel === 'G7' ? b.ballisticCoefficientG7 : params.dragModel === 'G5' ? b.ballisticCoefficientG5 : b.ballisticCoefficient)) },
-  ] });
+  const baseBullet = { id: 'b', name: 'Base', muzzleVelocityMps: 800, ballisticCoefficient: 0.4, ballisticCoefficientG7: 0.2, ballisticCoefficientG5: 0.2 };
   let deps;
   let ctx;
   const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -1581,10 +1496,10 @@ describe('initBcTruing UI', () => {
           <span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>
       </section>`;
     setToolsUnitSystem('metric');
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', temperatureC: 15 } };
     deps = {
       getContext: jest.fn(() => ctx),
-      loadSimulate: jest.fn(() => Promise.resolve(fakeSim)),
+      solveTruedBC: jest.fn(({ observedDropCm }) => Promise.resolve(100 / observedDropCm)),
       saveTrued: jest.fn(() => ({ ok: true, name: 'Base (trued-BC)' })),
     };
     initBcTruing(deps);
@@ -1594,7 +1509,7 @@ describe('initBcTruing UI', () => {
     ctx = null;
     refreshBcTruing();
     expect(document.getElementById('solveBcBtn').disabled).toBe(true);
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', temperatureC: 15 } };
     refreshBcTruing();
     expect(document.getElementById('solveBcBtn').disabled).toBe(false);
   });
@@ -1618,14 +1533,41 @@ describe('initBcTruing UI', () => {
     expect(document.getElementById('bcTruingError').textContent).toMatch(/run a simulation/i);
   });
 
-  test('reports an engine load failure', async () => {
-    fill('500', '250');
-    deps.loadSimulate.mockRejectedValueOnce(new Error('x'));
+  test('sets disabled and aria-busy while solving and restores on completion', async () => {
+    let resolveSolve;
+    deps.solveTruedBC.mockReturnValueOnce(new Promise(r => { resolveSolve = r; }));
+    const btn = document.getElementById('solveBcBtn');
+    fill('500', '200');
+    btn.click();
+    expect(btn.disabled).toBe(true);
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+    resolveSolve(0.5);
+    await flush();
+    expect(btn.disabled).toBe(false);
+    expect(btn.hasAttribute('aria-busy')).toBe(false);
+  });
+
+  test('applies MV sensitivity before invoking worker solveTruedBC and handles rejections', async () => {
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', mvSensMps: 1, temperatureC: 35 } };
+    fill('500', '200');
+    await solve();
+    expect(deps.solveTruedBC).toHaveBeenCalledWith(expect.objectContaining({
+      bullet: expect.objectContaining({ muzzleVelocityMps: 820 }),
+      rangeM: 500,
+      observedDropCm: 200,
+    }));
+
+    deps.solveTruedBC.mockRejectedValueOnce(new Error('worker bc error'));
+    await solve();
+    expect(document.getElementById('bcTruingError').textContent).toBe('worker bc error');
+
+    deps.solveTruedBC.mockRejectedValueOnce(null);
     await solve();
     expect(document.getElementById('bcTruingError').textContent).toMatch(/physics engine/i);
   });
 
   test('reports when no BC reproduces the drop', async () => {
+    deps.solveTruedBC.mockResolvedValueOnce(null);
     fill('500', '99999');
     await solve();
     expect(document.getElementById('bcTruingError').textContent).toMatch(/No ballistic coefficient/);
@@ -1647,7 +1589,7 @@ describe('initBcTruing UI', () => {
   });
 
   test('G7 model uses the G7 column and shows a negative delta without a plus sign', async () => {
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G7' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G7', temperatureC: 15 } };
     fill('500', String(100 / 0.15));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G7 0.150');
@@ -1657,7 +1599,7 @@ describe('initBcTruing UI', () => {
   });
 
   test('G5 model labels the result G5 and saves with dragModel G5', async () => {
-    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G5' } };
+    ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G5', temperatureC: 15 } };
     fill('500', String(100 / 0.15));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G5 0.150');
@@ -1666,8 +1608,8 @@ describe('initBcTruing UI', () => {
   });
 
   test('G7 model without a catalog G7 BC shows dashes for catalog and delta', async () => {
-    const noG7 = { id: 'b', name: 'Base', ballisticCoefficient: 0.4 };
-    ctx = { baseBullet: noG7, bullet: noG7, req: { dragModel: 'G7' } };
+    const noG7 = { id: 'b', name: 'Base', muzzleVelocityMps: 800, ballisticCoefficient: 0.4 };
+    ctx = { baseBullet: noG7, bullet: noG7, req: { dragModel: 'G7', temperatureC: 15 } };
     fill('500', String(100 / 0.5));
     await solve();
     expect(document.getElementById('bcTruingValue').textContent).toBe('G7 0.500');
@@ -1689,6 +1631,201 @@ describe('initBcTruing UI', () => {
     deps.saveTrued.mockReturnValueOnce({ ok: false });
     document.getElementById('applyBcBtn').click();
     expect(document.getElementById('bcTruingApplyMsg').textContent).toBe('Could not save bullet.');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// S26-9: DOPE chip edit/reset/toast, BC prefill/drop sign & reactive converters
+// ─────────────────────────────────────────────────────────────────────────────
+describe('S26-9: Tools UX polish', () => {
+  beforeEach(() => {
+    setToolsUnitSystem('metric');
+    buildDopeDOM();
+    history.replaceState(null, '', '/');
+  });
+
+  test('DOPE remove chip, max-10 disabled state, Reset distances, unit conversion & copy toast', async () => {
+    history.replaceState(null, '', '/?dopeDistances=[100,200]');
+    initDopeCard();
+
+    // Remove down to 1 distance disables/hides final remove button; renders rebuild after results
+    const sample = [{ bullet: { id: 'a', name: 'Test' }, points: [{ rangeMeters: 0, dropCm: 0 }, { rangeMeters: 300, dropCm: -45 }] }];
+    renderDopeCard(sample, {});
+    document.querySelector('.dope-dist-remove[data-idx="1"]').click();
+    expect(document.querySelectorAll('.dope-dist-input')).toHaveLength(1);
+    const lastRm = document.querySelector('.dope-dist-remove');
+    expect(lastRm.disabled).toBe(true);
+    expect(lastRm.hidden).toBe(true);
+
+    // Reset restores 9 default distances & disables/re-enables add button at 10
+    document.getElementById('dopeResetDistBtn').click();
+    expect(document.querySelectorAll('.dope-dist-input')).toHaveLength(9);
+    const addBtn = document.getElementById('dopeAddDistBtn');
+    expect(addBtn.disabled).toBe(false);
+    addBtn.click();
+    expect(document.querySelectorAll('.dope-dist-input')).toHaveLength(10);
+    expect(addBtn.disabled).toBe(true);
+
+    // setToolsUnitSystem converts _dopeDistances when toggled to imperial and back
+    setToolsUnitSystem('imperial');
+    expect(+document.querySelector('.dope-dist-input').value).toBe(109);
+    setToolsUnitSystem('metric');
+    expect(+document.querySelector('.dope-dist-input').value).toBe(99.67);
+
+    // _dopeResetDistBtn and remove chip work cleanly before results exist too
+    renderDopeCard(null, {});
+    history.replaceState(null, '', '/?dopeDistances=[100,200]');
+    buildDopeDOM();
+    initDopeCard();
+    document.querySelector('.dope-dist-remove[data-idx="0"]').click();
+    expect(document.querySelectorAll('.dope-dist-input')).toHaveLength(1);
+    document.getElementById('dopeResetDistBtn').click();
+    expect(document.querySelectorAll('.dope-dist-input')).toHaveLength(9);
+
+    // Clipboard success, rejection, and missing clipboard show accurate toasts
+    renderDopeCard(sample, {});
+    const writeOk = jest.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: writeOk }, configurable: true });
+    document.getElementById('dopeCopyBtn').click();
+    await flushPromises();
+    expect(document.getElementById('toast').textContent).toBe('DOPE copied');
+
+    const writeFail = jest.fn(() => Promise.reject(new Error('denied')));
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: writeFail }, configurable: true });
+    document.getElementById('dopeCopyBtn').click();
+    await flushPromises();
+    expect(document.getElementById('toast').textContent).toBe("Couldn't copy DOPE");
+
+    delete navigator.clipboard;
+    document.getElementById('dopeCopyBtn').click();
+    expect(document.getElementById('toast').textContent).toBe("Couldn't copy DOPE");
+  });
+
+  test('BC Back-Calculator accepts positive drop below LoS and #bcCalcPrefillBtn populates active round', async () => {
+    const solveBCFn = jest.fn().mockResolvedValue(0.475);
+    let prefillCtx = null;
+    initBcSolver(solveBCFn, () => prefillCtx);
+
+    document.getElementById('bcCalcPrefillBtn').click();
+    expect(document.getElementById('toast').textContent).toBe('Select a round first');
+
+    prefillCtx = {
+      bullet: { bulletWeightGrams: 10.89, nominalMuzzleVelocityMps: 810, muzzleVelocityMps: 807 },
+      altitudeMeters: 500,
+      temperatureC: 22,
+    };
+    document.getElementById('bcCalcPrefillBtn').click();
+    expect(document.getElementById('bcCalcWeightG').value).toBe('10.89');
+    expect(document.getElementById('bcCalcMvMps').value).toBe('810');
+    expect(document.getElementById('bcCalcAltM').value).toBe('500');
+    expect(document.getElementById('bcCalcTempC').value).toBe('22');
+    expect(document.getElementById('toast').textContent).toBe('Filled from active round');
+
+    // Positive drop input normalizes to negative measuredDropCm for solveBCFn
+    document.getElementById('bcCalcDropCm').value = '45';
+    document.getElementById('bcCalcRangeM').value = '500';
+    document.getElementById('bcCalcBtn').click();
+    await flushPromises();
+    expect(solveBCFn).toHaveBeenCalledWith(expect.objectContaining({ measuredDropCm: -45 }));
+
+    // Fallback to bullet.muzzleVelocityMps and default alt/temp when optional fields absent
+    prefillCtx = { bullet: { bulletWeightGrams: 10.89, muzzleVelocityMps: 800 } };
+    document.getElementById('bcCalcPrefillBtn').click();
+    expect(document.getElementById('bcCalcMvMps').value).toBe('800');
+    expect(document.getElementById('bcCalcAltM').value).toBe('0');
+    // Missing getPrefillContext argument defaults to null gracefully
+    initBcSolver(solveBCFn);
+    document.getElementById('bcCalcPrefillBtn').click();
+    expect(document.getElementById('toast').textContent).toBe('Select a round first');
+  });
+
+  test('Truing cards update #mvTruingTarget and #bcTruingTarget with active bullet name', () => {
+    const { initMvTruing: mvInit } = require('../app/tools.js');
+    document.body.innerHTML = `
+      <section id="mvTruingCard">
+        <div id="mvTruingTarget">Select a round first</div>
+        <button id="truingCalc"></button><small id="truingError"></small>
+        <div id="truingResult"><span id="truingMV"></span><span id="truingDelta"></span><button id="truingApply"></button><span id="truingApplyMsg"></span></div>
+      </section>
+      <section id="bcTruingCard">
+        <div id="bcTruingTarget">Select a round first</div>
+        <button id="solveBcBtn"></button><small id="bcTruingError"></small>
+        <div id="bcTruingResult"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span><span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>
+      </section>`;
+    let ctx = { baseBullet: { name: '.308 Win 168gr BTHP' }, bullet: {}, req: { dragModel: 'G1' } };
+    mvInit({ getContext: () => ctx, solveTruedMV: jest.fn(), saveTrued: jest.fn() });
+    expect(document.getElementById('mvTruingTarget').textContent).toBe('Active round: .308 Win 168gr BTHP');
+
+    initBcTruing({ getContext: () => ctx, solveTruedBC: jest.fn(), saveTrued: jest.fn() });
+    expect(document.getElementById('bcTruingTarget').textContent).toBe('Active round: .308 Win 168gr BTHP');
+
+    ctx = null;
+    refreshBcTruing();
+    expect(document.getElementById('mvTruingTarget').textContent).toBe('Select a round first');
+    expect(document.getElementById('bcTruingTarget').textContent).toBe('Select a round first');
+
+    // Fresh module refreshBcTruing before initBcTruing covers _bcGetContext === null
+    jest.isolateModules(() => {
+      require('../app/tools.js').refreshBcTruing();
+    });
+    expect(document.getElementById('bcTruingTarget').textContent).toBe('Select a round first');
+  });
+
+  test('Reactive MOA/MRAD, reactive Unit Converter, swap button, and mass/energy conversions', () => {
+    expect(convertUnit(10, 'g', 'gr')).toBeCloseTo(154.3236, 2);
+    expect(convertUnit(154.3236, 'gr', 'g')).toBeCloseTo(10, 2);
+    expect(convertUnit(1000, 'j', 'ftlb')).toBeCloseTo(737.561, 2);
+    expect(convertUnit(737.561, 'ftlb', 'j')).toBeCloseTo(1000, 1);
+
+    document.body.innerHTML = `
+      <input id="toolDrop" value="-50" /><input id="toolRange" value="500" />
+      <button id="toolCalcBtn"></button><div id="toolResults"></div>
+      <input id="unitValue" value="10" />
+      <select id="unitFrom">
+        <option value="mps" selected>m/s</option><option value="fps">ft/s</option>
+        <option value="g">g</option><option value="gr">gr</option>
+        <option value="j">J</option><option value="ftlb">ft·lb</option>
+      </select>
+      <button type="button" id="unitSwapBtn">⇄</button>
+      <select id="unitTo">
+        <option value="fps" selected>ft/s</option><option value="mps">m/s</option>
+        <option value="gr">gr</option><option value="g">g</option>
+        <option value="ftlb">ft·lb</option><option value="j">J</option>
+      </select>
+      <button id="unitCalcBtn"></button><div id="unitResults"></div>`;
+
+    initTools();
+    document.getElementById('toolDrop').dispatchEvent(new Event('input'));
+    expect(document.getElementById('toolResults').textContent).toContain('MOA');
+
+    // Switching #unitFrom to unknown unit falls back gracefully via CONVERSIONS[from] ?? {}
+    document.getElementById('unitFrom').value = 'g';
+    document.getElementById('unitFrom').dispatchEvent(new Event('change'));
+    expect(document.getElementById('unitTo').value).toBe('gr');
+    expect(document.getElementById('unitTo').querySelector('option[value="fps"]').disabled).toBe(true);
+    expect(document.getElementById('unitResults').textContent).toContain('gr');
+
+    // Swapping reverses From and To and recalculates immediately
+    document.getElementById('unitSwapBtn').click();
+    expect(document.getElementById('unitFrom').value).toBe('gr');
+    expect(document.getElementById('unitTo').value).toBe('g');
+    expect(document.getElementById('unitResults').textContent).toContain('g');
+
+    // Live #unitValue input recalculates immediately
+    document.getElementById('unitValue').value = '100';
+    document.getElementById('unitValue').dispatchEvent(new Event('input'));
+    expect(document.getElementById('unitResults').textContent).toContain('6.4799');
+
+    // Manual selection change when target is already compatible preserves user choice
+    document.getElementById('unitTo').value = 'gr';
+    document.getElementById('unitTo').dispatchEvent(new Event('change'));
+    expect(document.getElementById('unitResults').textContent).toContain('100');
+
+    // Unknown unitFrom exercises CONVERSIONS[from] ?? {} fallback
+    document.getElementById('unitFrom').insertAdjacentHTML('beforeend', '<option value="bar">bar</option>');
+    document.getElementById('unitFrom').value = 'bar';
+    document.getElementById('unitFrom').dispatchEvent(new Event('change'));
+    expect(document.getElementById('unitTo').querySelector('option[value="g"]').disabled).toBe(true);
   });
 });
 

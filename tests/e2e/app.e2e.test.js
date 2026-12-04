@@ -1068,7 +1068,6 @@ describe('ELEV line of sight', () => {
         && document.querySelectorAll('#dopeTable tbody tr').length > 0,
       { timeout: 10000 },
     );
-
     const moa = await page.$$eval('#dopeTable tbody tr', rows => {
       const row = rows.find(r => r.querySelector('td').textContent.trim() === '100');
       return row.querySelectorAll('td')[1].textContent.trim();
@@ -1129,5 +1128,189 @@ describe('S25-13 drag curve preview', () => {
     await page.click('#customBulletCancelBtn');
     await page.waitForSelector('#cbDragPreview[hidden]', { timeout: 3000 });
     expect(await page.$eval('#cbDragPreview', el => el.hidden)).toBe(true);
+  });
+});
+
+// ── S26-10: App Experience & Mobile UX (Sprint 26) ────────────────────────────
+describe('app experience & mobile UX (Sprint 26)', () => {
+  afterEach(async () => {
+    await page.setViewport({ width: 1280, height: 900 });
+  });
+
+  it('mobile viewport keeps header controls visible and opens/closes #sidebar via #paramsToggle, #sidebarCloseBtn, and Escape', async () => {
+    await page.setViewport({ width: 375, height: 667 });
+    await loadApp(true);
+
+    const headerControls = await page.evaluate(() => {
+      return ['unitToggle', 'themeToggle'].map(id => {
+        const el = document.getElementById(id);
+        const rect = el?.getBoundingClientRect();
+        const style = el ? getComputedStyle(el) : null;
+        return {
+          id,
+          display: style?.display,
+          width: rect?.width ?? 0,
+          height: rect?.height ?? 0,
+        };
+      });
+    });
+    for (const ctrl of headerControls) {
+      expect(ctrl.display).not.toBe('none');
+      expect(ctrl.width).toBeGreaterThan(0);
+      expect(ctrl.height).toBeGreaterThan(0);
+    }
+
+    await page.click('#paramsToggle');
+    await page.waitForFunction(
+      () => {
+        const sidebar = document.getElementById('sidebar');
+        const closeBtn = document.getElementById('sidebarCloseBtn');
+        const rect = closeBtn?.getBoundingClientRect();
+        const t = sidebar ? getComputedStyle(sidebar).transform : '';
+        return sidebar?.classList.contains('open')
+          && (t === 'none' || t === 'matrix(1, 0, 0, 1, 0, 0)')
+          && rect && rect.width > 0 && rect.height > 0
+          && rect.top >= 0 && rect.bottom <= window.innerHeight;
+      },
+      { timeout: 3000 },
+    );
+    expect(await page.$eval('#paramsToggle', el => el.getAttribute('aria-expanded'))).toBe('true');
+
+    await page.click('#sidebarCloseBtn');
+    await page.waitForFunction(
+      () => {
+        const sidebar = document.getElementById('sidebar');
+        return !sidebar?.classList.contains('open')
+          && sidebar.getBoundingClientRect().top >= window.innerHeight - 1;
+      },
+      { timeout: 3000 },
+    );
+    expect(await page.$eval('#paramsToggle', el => el.getAttribute('aria-expanded'))).toBe('false');
+
+    await page.click('#paramsToggle');
+    await page.waitForFunction(
+      () => {
+        const sidebar = document.getElementById('sidebar');
+        const t = sidebar ? getComputedStyle(sidebar).transform : '';
+        return sidebar?.classList.contains('open')
+          && (t === 'none' || t === 'matrix(1, 0, 0, 1, 0, 0)');
+      },
+      { timeout: 3000 },
+    );
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(
+      () => !document.getElementById('sidebar')?.classList.contains('open'),
+      { timeout: 3000 },
+    );
+    expect(await page.$eval('#paramsToggle', el => el.getAttribute('aria-expanded'))).toBe('false');
+  });
+
+  it('keyboard WAI-ARIA tabs navigate Charts -> Data -> Tools with vertically scrollable #toolsPanel', async () => {
+    await loadApp(true);
+    await waitForResults(1);
+
+    await page.focus('#tab-charts');
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(
+      () => document.getElementById('tab-data')?.getAttribute('aria-selected') === 'true'
+        && document.getElementById('dataPanel')?.classList.contains('active'),
+      { timeout: 5000 },
+    );
+
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(
+      () => document.getElementById('tab-tools')?.getAttribute('aria-selected') === 'true'
+        && document.getElementById('toolsPanel')?.classList.contains('active')
+        && document.querySelectorAll('#dopeTable tbody tr').length > 0,
+      { timeout: 10000 },
+    );
+
+    const toolsScroll = await page.$eval('#toolsPanel', el => ({
+      overflowY: getComputedStyle(el).overflowY,
+      scrollHeight: el.scrollHeight,
+      clientHeight: el.clientHeight,
+    }));
+    expect(toolsScroll.overflowY).toBe('auto');
+    expect(toolsScroll.scrollHeight).toBeGreaterThanOrEqual(toolsScroll.clientHeight);
+  });
+
+  it('toggling light mode updates Chart.js legend color away from dark-mode #c8dde8', async () => {
+    await loadApp(true);
+    await page.evaluate(() => localStorage.setItem('bv_theme', 'dark'));
+    await loadApp(false);
+    await waitForResults(1);
+
+    const beforeLegend = await page.$eval('#dropChart', el => el.dataset.legendColor);
+    expect(beforeLegend).toBe('#c8dde8');
+    const beforeDataUrl = await page.$eval('#dropChart', el => el.toDataURL());
+
+    await page.click('#themeToggle');
+    await page.waitForFunction(
+      () => document.documentElement.getAttribute('data-theme') === 'light'
+        && document.getElementById('dropChart')?.dataset.legendColor !== '#c8dde8',
+      { timeout: 5000 },
+    );
+
+    const afterLegend = await page.$eval('#dropChart', el => el.dataset.legendColor);
+    const afterDataUrl = await page.$eval('#dropChart', el => el.toDataURL());
+    expect(afterLegend).toBe('#1a2a38');
+    expect(afterLegend).not.toBe('#c8dde8');
+    expect(afterDataUrl).not.toBe(beforeDataUrl);
+  });
+
+  it('clicking a point on #dropChart pins #rangeReadout with MOA/MRAD elevation and matching columns', async () => {
+    await loadApp(true);
+    await waitForResults(1);
+
+    await page.$eval('#dropChart', el => el.scrollIntoView({ block: 'center' }));
+    const chartEl = await page.$('#dropChart');
+    const box = await chartEl.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+    await page.waitForFunction(
+      () => {
+        const panel = document.getElementById('rangeReadout');
+        const pin = document.getElementById('readoutPin');
+        return panel && getComputedStyle(panel).display !== 'none'
+          && pin?.getAttribute('aria-pressed') === 'true';
+      },
+      { timeout: 5000 },
+    );
+
+    const readoutInfo = await page.$eval('#rangeReadout', el => {
+      const visibleHeaders = [...el.querySelectorAll('thead th')].filter(th => !th.hidden).length;
+      const firstRowCells = el.querySelectorAll('tbody tr:first-child td').length;
+      const elevText = el.querySelector('tbody tr:first-child td:nth-child(3)')?.textContent ?? '';
+      return { visibleHeaders, firstRowCells, elevText };
+    });
+    expect(readoutInfo.visibleHeaders).toBeGreaterThanOrEqual(6);
+    expect(readoutInfo.firstRowCells).toBe(readoutInfo.visibleHeaders);
+    expect(readoutInfo.elevText).toMatch(/MOA.*MRAD/i);
+  });
+
+  it('quick-filter chips display Selected (1), filter to 1 visible card, and restore all 37 on All', async () => {
+    await loadApp(true);
+    await waitForResults(1);
+
+    const selectedChipText = await page.$eval('#filterChipSelected', el => el.textContent.trim());
+    expect(selectedChipText).toBe('Selected (1)');
+
+    await page.click('#filterChipSelected');
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('#bulletList .bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden).length === 1,
+      { timeout: 3000 },
+    );
+    const visibleSelected = await page.$$eval(
+      '#bulletList .bullet-card[data-builtin-bullet-id]',
+      cards => cards.filter(c => !c.hidden).length,
+    );
+    expect(visibleSelected).toBe(1);
+
+    await page.click('#filterChipAll');
+    await page.waitForFunction(
+      () => [...document.querySelectorAll('#bulletList .bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden).length === 37,
+      { timeout: 3000 },
+    );
   });
 });

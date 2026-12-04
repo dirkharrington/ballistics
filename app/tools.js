@@ -1,10 +1,14 @@
-import { normalizeUnitSystem, toDisplay, fromDisplay, unitLabel, readMetricInputValue } from './units.js';
-import { escapeHtml, computeAdjustments } from './prefs.js';
+import {
+  normalizeUnitSystem, toDisplay, fromDisplay, unitLabel, readMetricInputValue,
+  M_PER_YARD, CM_PER_INCH, M_PER_FOOT, FPS_PER_MPS,
+  KPH_PER_MPH, J_PER_FTLB, G_PER_GRAIN, MM_PER_INCH,
+} from './units.js';
+import { escapeHtml, computeAdjustments, showToast } from './prefs.js';
 import { applyMvSensitivity } from './mv-sens.js';
 import { toClicks, formatElevClicks, formatWindClicks, readClickValue, syncClickCustomVisibility } from './clicks.js';
-import { frhpProbability, frhpCrossoverRangeM, buildFrhpRows, validateFrhpInputs } from './frhp.js';
+import { frhpCrossoverRangeM, buildFrhpRows, validateFrhpInputs } from './frhp.js';
 import {
-  GAME_PRESETS, J_PER_FTLB, ENGINE_ROUNDING, isValidThreshold, fineRequest, findEffectiveRange,
+  GAME_PRESETS, ENGINE_ROUNDING, isValidThreshold, fineRequest, findEffectiveRange,
   floorDisplayRange, floorDisplayEnergy,
 } from './effective-range.js';
 import { isElevationTrusted, isWindTrusted, formatUnverified, formatUnverifiedClicks } from './provenance.js';
@@ -18,27 +22,28 @@ import { isElevationTrusted, isWindTrusted, formatUnverified, formatUnverifiedCl
  * @returns {{ moa: number, mrad: number }}
  */
 function calcMoaMrad(dropCm, rangeM) {
-  if (rangeM <= 0) return { moa: 0, mrad: 0 };
-  const dropM   = dropCm / 100;
-  const radians = Math.atan2(-dropM, rangeM);
-  const moa     = Math.round((radians * (180 / Math.PI) * 60) * 100) / 100;
-  const mrad    = Math.round((radians * 1000) * 100) / 100;
-  return { moa, mrad };
+  return computeAdjustments(dropCm, rangeM, 2);
 }
 
 // ── Unit conversion ───────────────────────────────────────────────────────────
 
 const CONVERSIONS = {
   // velocity
-  mps:  { fps: v => v * 3.28084,   kph: v => v * 3.6,       mph: v => v * 2.23694  },
-  fps:  { mps: v => v / 3.28084,   kph: v => v / 3.28084 * 3.6, mph: v => v / 1.46667 },
-  kph:  { mps: v => v / 3.6,       fps: v => v / 3.6 * 3.28084, mph: v => v / 1.60934 },
-  mph:  { mps: v => v / 2.23694,   fps: v => v * 1.46667,   kph: v => v * 1.60934  },
+  mps:  { fps: v => v * FPS_PER_MPS, kph: v => v * 3.6,                      mph: v => v * 3.6 / KPH_PER_MPH },
+  fps:  { mps: v => v * M_PER_FOOT,  kph: v => v * M_PER_FOOT * 3.6,         mph: v => v * M_PER_FOOT * 3.6 / KPH_PER_MPH },
+  kph:  { mps: v => v / 3.6,         fps: v => v / 3.6 * FPS_PER_MPS,        mph: v => v / KPH_PER_MPH },
+  mph:  { mps: v => v * KPH_PER_MPH / 3.6, fps: v => v * KPH_PER_MPH / 3.6 * FPS_PER_MPS, kph: v => v * KPH_PER_MPH },
   // distance
-  cm:   { in:  v => v / 2.54,      m:   v => v / 100,        yd:  v => v / 91.44   },
-  in:   { cm:  v => v * 2.54,      m:   v => v * 0.0254,     yd:  v => v / 36      },
-  m:    { cm:  v => v * 100,       in:  v => v / 0.0254,     yd:  v => v / 0.9144  },
-  yd:   { cm:  v => v * 91.44,     in:  v => v * 36,         m:   v => v * 0.9144  },
+  cm:   { in:  v => v / CM_PER_INCH, m:   v => v / 100,                      yd:  v => v / (M_PER_YARD * 100) },
+  in:   { cm:  v => v * CM_PER_INCH, m:   v => v * CM_PER_INCH / 100,        yd:  v => v / 36 },
+  m:    { cm:  v => v * 100,         in:  v => v * 100 / CM_PER_INCH,        yd:  v => v / M_PER_YARD },
+  yd:   { cm:  v => v * M_PER_YARD * 100, in: v => v * 36,                   m:   v => v * M_PER_YARD },
+  // mass
+  g:    { gr:  v => v / G_PER_GRAIN },
+  gr:   { g:   v => v * G_PER_GRAIN },
+  // energy
+  j:    { ftlb: v => v / J_PER_FTLB },
+  ftlb: { j:   v => v * J_PER_FTLB },
 };
 
 /**
@@ -86,7 +91,8 @@ function interpolateAt(points, distMeters, field) {
 }
 
 // ── DOPE Card (MH-3) ──────────────────────────────────────────────────────────
-let _dopeDistances    = [100, 200, 300, 400, 500, 600, 700, 800, 1000];
+const DEFAULT_DOPE_DISTANCES = [100, 200, 300, 400, 500, 600, 700, 800, 1000];
+let _dopeDistances    = [...DEFAULT_DOPE_DISTANCES];
 let _lastDopeResults  = null;
 let _toolsUnitSystem  = 'metric';
 // S25-6: slowest wind, in displayed units, that gets a hold column. The tolerance absorbs
@@ -95,7 +101,14 @@ const HOLD_MIN_SPEED       = Object.freeze({ metric: 5, imperial: 3 });
 const HOLD_SPEED_TOLERANCE = 0.001;
 
 function setToolsUnitSystem(unitSystem = 'metric') {
-  _toolsUnitSystem = normalizeUnitSystem(unitSystem);
+  const prevSys = _toolsUnitSystem;
+  const nextSys = normalizeUnitSystem(unitSystem);
+  _toolsUnitSystem = nextSys;
+  if (nextSys !== prevSys) {
+    _dopeDistances = _dopeDistances.map(d => toDisplay('range', fromDisplay('range', d, prevSys), nextSys));
+    _renderDopeDistanceInputs();
+    if (_lastDopeResults) _buildDopeTable(_lastDopeResults, nextSys);
+  }
   _paintEffectiveRange();
 }
 
@@ -218,10 +231,17 @@ function _buildDopeTable(results, unitSystem) {
 
 function _renderDopeDistanceInputs() {
   const row = document.getElementById('dopeDistanceRow');
+  const addBtn = document.getElementById('dopeAddDistBtn');
+  if (addBtn) addBtn.disabled = _dopeDistances.length >= 10;
   if (!row) return;
+  const canRemove = _dopeDistances.length > 1;
   row.innerHTML = _dopeDistances.map((d, i) => `
-    <input type="number" class="dope-dist-input" data-idx="${i}"
-           value="${d}" min="0" max="3000" step="25">
+    <span class="dope-dist-chip">
+      <input type="number" class="dope-dist-input" data-idx="${i}"
+             value="${d}" min="0" max="3000" step="25" aria-label="DOPE distance ${i + 1}">
+      <button type="button" class="dope-dist-remove" data-idx="${i}"
+              aria-label="Remove ${d} distance"${canRemove ? '' : ' disabled hidden'}>&times;</button>
+    </span>
   `).join('');
   row.querySelectorAll('.dope-dist-input').forEach(inp => {
     inp.addEventListener('change', e => {
@@ -234,6 +254,17 @@ function _renderDopeDistanceInputs() {
       }
     });
   });
+  row.querySelectorAll('.dope-dist-remove').forEach(btn => {
+    btn.addEventListener('click', e => {
+      /* istanbul ignore next -- remove button is disabled/hidden when <= 1 distance remains */
+      if (_dopeDistances.length <= 1) return;
+      const idx = +e.currentTarget.dataset.idx;
+      _dopeDistances.splice(idx, 1);
+      _renderDopeDistanceInputs();
+      _saveDopeDistances();
+      if (_lastDopeResults) _buildDopeTable(_lastDopeResults, _toolsUnitSystem);
+    });
+  });
 }
 
 function _copyDopeText() {
@@ -243,7 +274,14 @@ function _copyDopeText() {
   const text = Array.from(table.querySelectorAll('tr'))
     .map(tr => Array.from(tr.querySelectorAll('th,td')).map(c => c.textContent.trim()).join('\t'))
     .join('\n') + (note ? `\n${note}` : '');
-  navigator.clipboard?.writeText(text).catch(() => {});
+  const write = navigator.clipboard?.writeText?.bind(navigator.clipboard);
+  if (!write) {
+    showToast("Couldn't copy DOPE");
+    return;
+  }
+  Promise.resolve(write(text))
+    .then(() => showToast('DOPE copied'))
+    .catch(() => showToast("Couldn't copy DOPE"));
 }
 
 /**
@@ -263,8 +301,16 @@ function initDopeCard() {
   _renderDopeDistanceInputs();
 
   document.getElementById('dopeAddDistBtn')?.addEventListener('click', () => {
+    /* istanbul ignore if -- add button is disabled when 10 distances exist */
     if (_dopeDistances.length >= 10) return;
     _dopeDistances.push((_dopeDistances[_dopeDistances.length - 1] ?? 500) + 100);
+    _renderDopeDistanceInputs();
+    _saveDopeDistances();
+    if (_lastDopeResults) _buildDopeTable(_lastDopeResults, _toolsUnitSystem);
+  });
+
+  document.getElementById('dopeResetDistBtn')?.addEventListener('click', () => {
+    _dopeDistances = DEFAULT_DOPE_DISTANCES.map(d => toDisplay('range', d, _toolsUnitSystem));
     _renderDopeDistanceInputs();
     _saveDopeDistances();
     if (_lastDopeResults) _buildDopeTable(_lastDopeResults, _toolsUnitSystem);
@@ -304,8 +350,23 @@ const BC_CALC_ZERO_M = 100;
  * Initialise the BC back-calculator card DOM and wire the CALCULATE button.
  * @param {Function} solveBCFn  Single-round-trip worker solver (PERF-17)
  */
-function initBcSolver(solveBCFn = null) {
+function initBcSolver(solveBCFn = null, getPrefillContext = null) {
   _bcSolveFn = solveBCFn;
+
+  document.getElementById('bcCalcPrefillBtn')?.addEventListener('click', () => {
+    const ctx = typeof getPrefillContext === 'function' ? getPrefillContext() : null;
+    if (!ctx?.bullet) {
+      showToast('Select a round first');
+      return;
+    }
+    const sys = _toolsUnitSystem;
+    const mvMps = ctx.bullet.nominalMuzzleVelocityMps ?? ctx.bullet.muzzleVelocityMps;
+    document.getElementById('bcCalcWeightG').value = String(toDisplay('weight', ctx.bullet.bulletWeightGrams, sys));
+    document.getElementById('bcCalcMvMps').value   = String(toDisplay('velocity', mvMps, sys));
+    document.getElementById('bcCalcAltM').value    = String(toDisplay('altitude', ctx.altitudeMeters ?? 0, sys));
+    document.getElementById('bcCalcTempC').value   = String(toDisplay('temp', ctx.temperatureC ?? 15, sys));
+    showToast('Filled from active round');
+  });
 
   document.getElementById('bcCalcBtn')?.addEventListener('click', async () => {
     const sys     = _toolsUnitSystem;
@@ -333,7 +394,7 @@ function initBcSolver(solveBCFn = null) {
     if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
     try {
       const bc = typeof _bcSolveFn === 'function'
-        ? await _bcSolveFn({ weightG, mvMps, measuredDropCm: dropCm, rangeM, altM, tempC })
+        ? await _bcSolveFn({ weightG, mvMps, measuredDropCm: -Math.abs(dropCm), rangeM, altM, tempC })
         : null;
       if (bc === null) {
         result.textContent = 'Could not converge. Check inputs.';
@@ -352,29 +413,55 @@ function initBcSolver(solveBCFn = null) {
 
 // ── DOM wiring ────────────────────────────────────────────────────────────────
 
+function _syncCompatibleUnitTargets(fromEl, toEl) {
+  const fromVal = fromEl.value;
+  const supported = CONVERSIONS[fromVal] ?? {};
+  let firstCompat = null;
+  for (const opt of toEl.options) {
+    const ok = opt.value === fromVal || Object.prototype.hasOwnProperty.call(supported, opt.value);
+    opt.disabled = !ok;
+    if (ok && opt.value !== fromVal && !firstCompat) firstCompat = opt.value;
+  }
+  const curOpt = toEl.options[toEl.selectedIndex];
+  if (curOpt && curOpt.disabled && firstCompat) {
+    toEl.value = firstCompat;
+  }
+}
+
 function initTools() {
   const calcBtn = document.getElementById('toolCalcBtn');
   const unitBtn = document.getElementById('unitCalcBtn');
+  const dropEl  = document.getElementById('toolDrop');
+  const rangeEl = document.getElementById('toolRange');
+  const valEl   = document.getElementById('unitValue');
+  const fromEl  = document.getElementById('unitFrom');
+  const toEl    = document.getElementById('unitTo');
+  const swapBtn = document.getElementById('unitSwapBtn');
 
-  calcBtn?.addEventListener('click', () => {
+  const runMoaCalc = () => {
+    const resultsEl = document.getElementById('toolResults');
+    /* istanbul ignore if -- #toolResults always exists alongside #toolCalcBtn */
+    if (!resultsEl) return;
     const sys      = _toolsUnitSystem;
-    const drop     = fromDisplay('drop', parseFloat(document.getElementById('toolDrop').value) || 0, sys);
-    const rawRange = parseFloat(document.getElementById('toolRange').value);
+    const drop     = fromDisplay('drop', parseFloat(dropEl.value) || 0, sys);
+    const rawRange = parseFloat(rangeEl.value);
     const range    = rawRange ? fromDisplay('range', rawRange, sys) : 100;
     const { moa, mrad } = calcMoaMrad(drop, range);
     const moaLabel  = document.createElement('span'); moaLabel.className  = 'tool-label'; moaLabel.textContent  = 'MOA';
     const moaValue  = document.createElement('span'); moaValue.className  = 'tool-value'; moaValue.textContent  = moa;
     const mradLabel = document.createElement('span'); mradLabel.className = 'tool-label'; mradLabel.textContent = 'MRAD';
     const mradValue = document.createElement('span'); mradValue.className = 'tool-value'; mradValue.textContent = mrad;
-    document.getElementById('toolResults').replaceChildren(moaLabel, moaValue, mradLabel, mradValue);
-  });
+    resultsEl.replaceChildren(moaLabel, moaValue, mradLabel, mradValue);
+  };
 
-  unitBtn?.addEventListener('click', () => {
-    const value  = parseFloat(document.getElementById('unitValue').value);
-    const from   = document.getElementById('unitFrom').value;
-    const to     = document.getElementById('unitTo').value;
-    const result = convertUnit(value, from, to);
+  const runUnitCalc = () => {
     const container = document.getElementById('unitResults');
+    /* istanbul ignore if -- #unitResults always exists alongside #unitCalcBtn */
+    if (!container) return;
+    const value  = parseFloat(valEl.value);
+    const from   = fromEl.value;
+    const to     = toEl.value;
+    const result = convertUnit(value, from, to);
     if (result !== null) {
       const label = document.createElement('span'); label.className = 'tool-label'; label.textContent = to;
       const val   = document.createElement('span'); val.className   = 'tool-value'; val.textContent   = result;
@@ -386,7 +473,34 @@ function initTools() {
       span.textContent = 'Unsupported conversion';
       container.replaceChildren(span);
     }
-  });
+  };
+
+  if (calcBtn && dropEl && rangeEl) {
+    calcBtn.addEventListener('click', runMoaCalc);
+    dropEl.addEventListener('input', runMoaCalc);
+    dropEl.addEventListener('change', runMoaCalc);
+    rangeEl.addEventListener('input', runMoaCalc);
+    rangeEl.addEventListener('change', runMoaCalc);
+  }
+
+  if (unitBtn && valEl && fromEl && toEl) {
+    _syncCompatibleUnitTargets(fromEl, toEl);
+    unitBtn.addEventListener('click', runUnitCalc);
+    valEl.addEventListener('input', runUnitCalc);
+    valEl.addEventListener('change', runUnitCalc);
+    fromEl.addEventListener('change', () => {
+      _syncCompatibleUnitTargets(fromEl, toEl);
+      runUnitCalc();
+    });
+    toEl.addEventListener('change', runUnitCalc);
+    swapBtn?.addEventListener('click', () => {
+      const prevFrom = fromEl.value;
+      fromEl.value = toEl.value;
+      _syncCompatibleUnitTargets(fromEl, toEl);
+      toEl.value = prevFrom;
+      runUnitCalc();
+    });
+  }
 }
 
 // ── MPBR Calculator (ENH-4) ───────────────────────────────────────────────────
@@ -469,7 +583,7 @@ function renderMpbrTool(results, unitSystem = 'metric') {
   const container = document.getElementById('mpbrResults');
   if (!container) return;
   if (!results || results.length === 0) {
-    container.innerHTML = '';
+    container.replaceChildren();
     return;
   }
 
@@ -520,33 +634,8 @@ const TRUED_SUFFIX = ' (trued)';
 const CUSTOM_NAME_MAX = 64;
 const CUSTOM_SHORT_NAME_MAX = 16;
 const MAX_TRUING_RANGE_M = 5000;
-const MPS_PER_FPS = 0.3048;
-const G_PER_GRAIN = 0.06479891;
-const MM_PER_INCH = 25.4;
-/** Drop-matching tolerance (cm); engine drops are rounded to 0.1 cm so 0.05 is the tightest reachable. */
-const TRUING_TOL_CM = 0.05;
-/** Stand-in drop (cm) when the bullet cannot be simulated at the observed range. */
-const UNREACHABLE_DROP_CM = Infinity;
 /** Upper bound for a physically plausible solved MV (matches custom-bullet MV max: 5000 fps). */
-const MAX_SOLVED_MV_MPS = 5000 * MPS_PER_FPS;
-
-/**
- * Bisect for the muzzle velocity whose drop at the observed range matches `observedDropCm`.
- * @param {(mv:number)=>number} computeDropFn  drop (cm, positive = below line of sight) at the observed range
- * @returns {number|null} solved MV, or null when the target is not bracketed
- */
-function solveMV(computeDropFn, observedDropCm, mvLow = 50, mvHigh = 9999, tol = 0.01, maxIter = 100) {
-  const dLow = computeDropFn(mvLow) - observedDropCm;
-  const dHigh = computeDropFn(mvHigh) - observedDropCm;
-  if (dLow * dHigh > 0) return null; // no bracket
-  for (let i = 0; i < maxIter; i++) {
-    const mid = (mvLow + mvHigh) / 2;
-    const dMid = computeDropFn(mid) - observedDropCm;
-    if (Math.abs(dMid) <= tol) return mid;
-    if (dLow * dMid <= 0) { mvHigh = mid; } else { mvLow = mid; }
-  }
-  return (mvLow + mvHigh) / 2;
-}
+const MAX_SOLVED_MV_MPS = 5000 * M_PER_FOOT;
 
 /**
  * Validate the truing form. Drop is positive when the bullet impacts below the line of sight.
@@ -596,61 +685,19 @@ function truedBulletFields(bullet, mvMps) {
     ballisticCoefficientG7: bullet.ballisticCoefficientG7 == null ? '' : String(bullet.ballisticCoefficientG7),
     ballisticCoefficientG5: bullet.ballisticCoefficientG5 == null ? '' : String(bullet.ballisticCoefficientG5),
     bulletDiameterInches:   String(Math.round(bullet.bulletDiameterMm / MM_PER_INCH * 1000) / 1000),
-    muzzleVelocityFps:      String(Math.round(mvMps / MPS_PER_FPS * 10) / 10),
+    muzzleVelocityFps:      String(Math.round(mvMps / M_PER_FOOT * 10) / 10),
   };
 }
 
 // ── BC Truing (S24-4) ─────────────────────────────────────────────────────────
 
 const TRUED_BC_SUFFIX = ' (trued-BC)';
-const BC_SOLVE_MIN = 0.05;
-const BC_SOLVE_MAX = 1.5;
-const BC_SOLVE_TOL = 0.0001;
-const BC_SOLVE_MAX_ITER = 100;
 
 /** Bullet-object field the engine reads as BC for a given drag model. */
 function bcFieldFor(dragModel) {
   if (dragModel === 'G7') return 'ballisticCoefficientG7';
   if (dragModel === 'G5') return 'ballisticCoefficientG5';
   return 'ballisticCoefficient';
-}
-
-/**
- * Bisect for the ballistic coefficient (active drag model) whose drop at `rangeM`
- * matches `observedDropCm` (positive = below line of sight). MV is held fixed at the
- * effective MV of the last simulation (nominal MV + temperature sensitivity).
- * @param {number} observedDropCm
- * @param {number} rangeM
- * @param {{ simulate: Function, bullet: object, req: object }} params  engine fn, drag-model-resolved
- *        bullet and the last simulation request (atmosphere, zero range, sight height, mvSensMps…)
- * @returns {number|null} solved BC, or null when the drop is outside the achievable envelope
- */
-function solveBC(observedDropCm, rangeM, params) {
-  const { simulate, bullet, req } = params;
-  const bcField = bcFieldFor(req.dragModel);
-  const base = applyMvSensitivity(bullet, req.mvSensMps, req.temperatureC);
-  const steps = Math.ceil(rangeM / 500);
-  const simReq = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
-  const dropFor = bc => {
-    try {
-      const res = simulate({ ...base, [bcField]: bc }, simReq);
-      const last = res.points[res.points.length - 1];
-      if (!last || last.rangeMeters < rangeM - 1e-6) return UNREACHABLE_DROP_CM;
-      return -interpolateAt(res.points, rangeM, 'dropCm') - observedDropCm;
-    } catch (_) {
-      return UNREACHABLE_DROP_CM;
-    }
-  };
-  let lo = BC_SOLVE_MIN;
-  let hi = BC_SOLVE_MAX;
-  const fLo = dropFor(lo);   // low BC → large drop → positive residual
-  const fHi = dropFor(hi);
-  if (!(fLo >= 0) || !(fHi <= 0)) return null;
-  for (let i = 0; i < BC_SOLVE_MAX_ITER && hi - lo > BC_SOLVE_TOL; i++) {
-    const mid = (lo + hi) / 2;
-    if (dropFor(mid) > 0) lo = mid; else hi = mid;
-  }
-  return (lo + hi) / 2;
 }
 
 /** Name for a BC-trued copy, truncated so it always fits the custom-bullet name limit. */
@@ -673,18 +720,28 @@ function truedBcBulletFields(bullet, bc, dragModel) {
 let _bc = null;            // { baseBullet, bc, dragModel }
 let _bcGetContext = null;
 
+function _updateTruingTargets(ctx) {
+  const text = ctx ? `Active round: ${ctx.baseBullet.name}` : 'Select a round first';
+  const mvEl = document.getElementById('mvTruingTarget');
+  if (mvEl) mvEl.textContent = text;
+  const bcEl = document.getElementById('bcTruingTarget');
+  if (bcEl) bcEl.textContent = text;
+}
+
 /** Enable Solve only once a simulation (and bullet selection) exists. */
 function refreshBcTruing() {
+  const ctx = _bcGetContext ? _bcGetContext() : null;
   const btn = document.getElementById('solveBcBtn');
-  if (btn) btn.disabled = !(_bcGetContext && _bcGetContext());
+  if (btn) btn.disabled = !ctx;
+  _updateTruingTargets(ctx);
 }
 
 /**
  * Wire the BC Truing card (mirrors initMvTruing).
- * @param {{ getContext: Function, loadSimulate: Function,
+ * @param {{ getContext: Function, solveTruedBC: Function,
  *           saveTrued: (baseBullet:object, bc:number, dragModel:string) => ({ok:boolean, name?:string, message?:string}) }} deps
  */
-function initBcTruing({ getContext, loadSimulate, saveTrued }) {
+function initBcTruing({ getContext, solveTruedBC, saveTrued }) {
   _bc = null;
   _bcGetContext = getContext;
   const $ = id => document.getElementById(id);
@@ -705,14 +762,26 @@ function initBcTruing({ getContext, loadSimulate, saveTrued }) {
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
     const rangeError = _truingRangeError(parsed.rangeM, ctx.req, _toolsUnitSystem);
     if (rangeError) { setError(rangeError); return; }
-    let simulate;
+
+    const solveBtn = $('solveBcBtn');
+    solveBtn.disabled = true;
+    solveBtn.setAttribute('aria-busy', 'true');
+    let bc;
     try {
-      simulate = await loadSimulate();
-    } catch (_) {
-      setError('Could not load the physics engine.');
+      const effBullet = applyMvSensitivity(ctx.bullet, ctx.req.mvSensMps, ctx.req.temperatureC);
+      bc = await solveTruedBC({
+        bullet: effBullet,
+        req: ctx.req,
+        rangeM: parsed.rangeM,
+        observedDropCm: parsed.dropCm,
+      });
+    } catch (err) {
+      setError(err?.message || 'Could not run the physics engine.');
       return;
+    } finally {
+      solveBtn.removeAttribute('aria-busy');
+      refreshBcTruing();
     }
-    const bc = solveBC(parsed.dropCm, parsed.rangeM, { simulate, bullet: ctx.bullet, req: ctx.req });
     if (bc === null) {
       setError('No ballistic coefficient reproduces that drop. Check range, drop and units.');
       return;
@@ -745,13 +814,14 @@ let _truing = null; // { bullet, mvMps }
 /**
  * Wire the MV Truing card.
  * @param {{ getContext: () => ({bullet:object, baseBullet:object, req:object}|null),
- *           loadSimulate: () => Promise<Function>,
+ *           solveTruedMV: Function,
  *           saveTrued: (baseBullet:object, mvMps:number) => ({ok:boolean, name?:string, message?:string}) }} deps
  */
-function initMvTruing({ getContext, loadSimulate, saveTrued }) {
+function initMvTruing({ getContext, solveTruedMV, saveTrued }) {
   _truing = null;
   const $ = id => document.getElementById(id);
   const setError = msg => { $('truingError').textContent = msg; };
+  if ($('mvTruingTarget')) _updateTruingTargets(getContext());
 
   $('truingCalc')?.addEventListener('click', async () => {
     setError('');
@@ -765,39 +835,29 @@ function initMvTruing({ getContext, loadSimulate, saveTrued }) {
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
 
-    const { rangeM, dropCm } = parsed;
-    const rangeError = _truingRangeError(rangeM, ctx.req, sys);
+    const rangeError = _truingRangeError(parsed.rangeM, ctx.req, sys);
     if (rangeError) { setError(rangeError); return; }
-    const steps = Math.ceil(rangeM / 500);
-    let simulate;
+
+    const calcBtn = $('truingCalc');
+    calcBtn.disabled = true;
+    calcBtn.setAttribute('aria-busy', 'true');
+    let mv;
     try {
-      simulate = await loadSimulate();
-    } catch (_) {
-      setError('Could not load the physics engine.');
+      mv = await solveTruedMV({
+        bullet: ctx.bullet,
+        req: ctx.req,
+        rangeM: parsed.rangeM,
+        observedDropCm: parsed.dropCm,
+      });
+    } catch (err) {
+      setError(err?.message || 'Could not run the physics engine.');
       return;
+    } finally {
+      calcBtn.disabled = false;
+      calcBtn.removeAttribute('aria-busy');
     }
-    const params = {
-      ...ctx.req,
-      maxRangeMeters: rangeM,
-      stepMeters: rangeM / steps,
-    };
-    let lastEngineError = null;
-    const computeDropFn = mv => {
-      try {
-        const res = simulate({ ...ctx.bullet, muzzleVelocityMps: mv }, params);
-        const last = res.points[res.points.length - 1];
-        if (!last || last.rangeMeters < rangeM - 1e-6) return UNREACHABLE_DROP_CM;
-        return -interpolateAt(res.points, rangeM, 'dropCm');
-      } catch (e) {
-        lastEngineError = e;
-        return UNREACHABLE_DROP_CM;
-      }
-    };
-    const mv = solveMV(computeDropFn, dropCm, 50, 9999, TRUING_TOL_CM);
     if (mv === null) {
-      setError(lastEngineError
-        ? (lastEngineError.message || 'Engine error — check your inputs.')
-        : 'No muzzle velocity reproduces that drop. Check range, drop and units.');
+      setError('No muzzle velocity reproduces that drop. Check range, drop and units.');
       return;
     }
     if (mv > MAX_SOLVED_MV_MPS) { setError('Solved MV is out of range — check your inputs.'); return; }
@@ -1276,8 +1336,8 @@ window.addEventListener('pageshow', () => _paintEffectiveRange());
 
 export {
   initEffectiveRangeTool, renderEffectiveRangeTool, _retainedEffectiveRangeSamples,
-  solveMV, validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
-  solveBC, truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
+  validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
+  truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
   initFrhpTool, renderFrhpTool,
 };
 export { calcMoaMrad, convertUnit, initTools, CONVERSIONS, interpolateAt, initDopeCard, renderDopeCard, initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem };

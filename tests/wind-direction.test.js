@@ -129,8 +129,8 @@ describe('wind direction menu copy', () => {
   });
 
   test('tooltip explains the convention and the push direction', () => {
-    const tip = doc.getElementById('windDir').closest('.param-group').querySelector('span[title]');
-    expect(tip.getAttribute('title')).toBe(
+    const tip = doc.getElementById('windDir').closest('.param-group').querySelector('.info-tip');
+    expect(tip.dataset.tip).toBe(
       'Direction wind is coming FROM, relative to your line of fire (N = headwind). '
       + '90° = E = full crosswind from your right, which pushes the bullet left.',
     );

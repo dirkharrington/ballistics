@@ -1,62 +1,12 @@
 import { createPhysicsWorker } from './create-physics-worker.ts';
 import { TrajectoryInputError } from './errors.ts';
 import { unpackPoints } from './packed-points.ts';
-import type { Bullet, EffectiveDragModel, TrajectoryParams, TrajectoryResult, SolveBCParams } from './types.ts';
-
-interface WorkerRequest {
-  id: number;
-  bullet: Bullet;
-  params: TrajectoryParams;
-}
-
-interface WorkerSolveBCRequest {
-  type: 'solveBC';
-  id: number;
-  bcParams: SolveBCParams;
-}
-
-interface WorkerEnergyProfileRequest {
-  type: 'energyProfile';
-  id: number;
-  bullet: Bullet;
-  params: TrajectoryParams;
-}
-
-type WorkerPayload = WorkerRequest | WorkerSolveBCRequest | WorkerEnergyProfileRequest;
-
-interface WorkerEnergyProfileResponse {
-  id: number;
-  samples: Float64Array;
-}
-
-interface WorkerSuccessResponse {
-  id: number;
-  maxOrdinateCm: number;
-  maxOrdinateRangeMeters: number;
-  supersonicLimitMeters: number;
-  densityAltitudeMeters: number;
-  dragModel: EffectiveDragModel;
-  pointsBuffer: Float64Array;
-  hasCoriolis: boolean;
-  hasEotvos: boolean;
-}
-
-interface WorkerSolveBCResponse {
-  id: number;
-  bc: number | null;
-}
-
-interface WorkerErrorResponse {
-  id: number;
-  error: {
-    name: 'TrajectoryInputError';
-    field: string;
-    message: string;
-  };
-}
-
-type WorkerResponse =
-  | WorkerSuccessResponse | WorkerSolveBCResponse | WorkerEnergyProfileResponse | WorkerErrorResponse;
+import type {
+  Bullet, TrajectoryParams, TrajectoryResult, SolveBCParams, TruingMVParams, TruingBCParams,
+  WorkerSimulateRequest, WorkerSolveBCRequest, WorkerEnergyProfileRequest,
+  WorkerSolveTruedMVRequest, WorkerSolveTruedBCRequest,
+  WorkerRequest, WorkerResponse,
+} from './types.ts';
 
 export interface SimulateAsyncOptions {
   readonly signal?: AbortSignal;
@@ -69,7 +19,7 @@ interface WorkerSlot {
 
 interface QueuedTask {
   readonly id: number;
-  readonly payload: WorkerPayload;
+  readonly payload: WorkerRequest;
   readonly bullet?: Bullet;
   readonly params?: TrajectoryParams;
   readonly resolve: (value: any) => void;
@@ -164,6 +114,8 @@ function _spawnWorker(): WorkerSlot {
         task.reject(e);
       } else if ('bc' in evt.data) {
         task.resolve(evt.data.bc);
+      } else if ('mvMps' in evt.data) {
+        task.resolve(evt.data.mvMps);
       } else if ('samples' in evt.data) {
         task.resolve(evt.data.samples);
       } else {
@@ -218,7 +170,7 @@ function _drainQueue(): void {
 }
 
 function _enqueue<T>(
-  buildPayload: (id: number) => WorkerPayload,
+  buildPayload: (id: number) => WorkerRequest,
   signal?: AbortSignal,
   bullet?: Bullet,
   params?: TrajectoryParams,
@@ -282,7 +234,7 @@ export function simulateAsync(
     return Promise.resolve({ ...cached, bullet, request: params });
   }
   return _enqueue<TrajectoryResult>(
-    id => ({ id, bullet, params }),
+    id => ({ id, bullet, params } satisfies WorkerSimulateRequest),
     options?.signal,
     bullet,
     params,
@@ -303,7 +255,10 @@ export function energyProfileAsync(
   params: TrajectoryParams,
   options?: SimulateAsyncOptions,
 ): Promise<Float64Array> {
-  return _enqueue<Float64Array>(id => ({ type: 'energyProfile', id, bullet, params }), options?.signal);
+  return _enqueue<Float64Array>(
+    id => ({ type: 'energyProfile', id, bullet, params } satisfies WorkerEnergyProfileRequest),
+    options?.signal,
+  );
 }
 
 /**
@@ -313,7 +268,32 @@ export function solveBCAsync(
   bcParams: SolveBCParams,
   options?: SimulateAsyncOptions,
 ): Promise<number | null> {
-  return _enqueue<number | null>(id => ({ type: 'solveBC', id, bcParams }), options?.signal);
+  return _enqueue<number | null>(
+    id => ({ type: 'solveBC', id, bcParams } satisfies WorkerSolveBCRequest),
+    options?.signal,
+  );
+}
+
+/** Run MV truing inside the physics worker (S27-5). */
+export function solveTruedMVAsync(
+  truingParams: TruingMVParams,
+  options?: SimulateAsyncOptions,
+): Promise<number | null> {
+  return _enqueue<number | null>(
+    id => ({ type: 'solveTruedMV', id, truingParams } satisfies WorkerSolveTruedMVRequest),
+    options?.signal,
+  );
+}
+
+/** Run BC truing inside the physics worker (S27-5). */
+export function solveTruedBCAsync(
+  truingParams: TruingBCParams,
+  options?: SimulateAsyncOptions,
+): Promise<number | null> {
+  return _enqueue<number | null>(
+    id => ({ type: 'solveTruedBC', id, truingParams } satisfies WorkerSolveTruedBCRequest),
+    options?.signal,
+  );
 }
 
 /**

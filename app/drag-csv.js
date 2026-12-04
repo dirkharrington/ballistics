@@ -1,11 +1,15 @@
-const MIN_POINTS = 3;
-const MAX_POINTS = 100;
-const MACH_MIN   = 0.0;
-const MACH_MAX   = 5.0;
-const CD_MIN     = 0.001;
-const CD_MAX     = 2.0;
-const LOW_MACH_THRESHOLD  = 0.5;
-const HIGH_MACH_THRESHOLD = 2.0;
+import { DRAG_TABLE_LIMITS } from './physics/drag-table-limits.ts';
+
+const {
+  minPoints: MIN_POINTS,
+  maxPoints: MAX_POINTS,
+  machMin: MACH_MIN,
+  machMax: MACH_MAX,
+  cdMin: CD_MIN,
+  cdMax: CD_MAX,
+  lowMachThreshold: LOW_MACH_THRESHOLD,
+  highMachThreshold: HIGH_MACH_THRESHOLD,
+} = DRAG_TABLE_LIMITS;
 
 /**
  * Parse a user-supplied CSV text into a validated drag table array.

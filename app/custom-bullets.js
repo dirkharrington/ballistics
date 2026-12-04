@@ -3,6 +3,9 @@
 // custom-group DOM rendering for user-defined bullets.
 // It NEVER imports from ballistics.js (no import cycles).
 
+import { G_PER_GRAIN, M_PER_FOOT, MM_PER_INCH, FORBIDDEN_CHARS_RE } from './units.js';
+import { DRAG_TABLE_LIMITS } from './physics/drag-table-limits.ts';
+
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 export const CUSTOM_BULLETS_KEY       = 'ballistics:custom-bullets:v1';
@@ -20,18 +23,25 @@ export const CUSTOM_BULLET_LIMITS  = Object.freeze({
   muzzleVelocityFps:      { min: 300,  max: 5000 },
 });
 
+export const CUSTOM_BULLET_METRIC_LIMITS = Object.freeze({
+  bulletWeightGrains:   { min: 0.06, max: 64.8, unit: 'g'   },
+  bulletDiameterInches: { min: 2.54, max: 25.4, unit: 'mm'  },
+  muzzleVelocityFps:    { min: 91.4, max: 1524, unit: 'm/s' },
+});
+
+function _roundTo(val, dp) {
+  const factor = 10 ** dp;
+  return Math.round(val * factor) / factor;
+}
+
+function _clamp(val, min, max) {
+  return Math.min(max, Math.max(min, val));
+}
+
 export const CUSTOM_BULLET_PALETTE = Object.freeze([
   '#F472B6', '#38BDF8', '#FACC15', '#C084FC',
   '#22D3EE', '#FB7185', '#A3E635', '#FDBA74',
 ]);
-
-// Unit conversion constants (exact by definition)
-export const GRAINS_TO_GRAMS = 0.06479891;
-export const FPS_TO_MPS      = 0.3048;
-export const INCH_TO_MM      = 25.4;
-
-// Forbidden chars: C0/C1 controls and bidi overrides
-const FORBIDDEN_CHARS_RE = /[\u0000-\u001F\u007F-\u009F\u202A-\u202E\u2066-\u2069]/;
 
 // ── Id helpers ────────────────────────────────────────────────────────────────
 
@@ -78,6 +88,10 @@ export function customColor(id) {
 export function validateCustomBulletInput(raw, ctx) {
   const errors = [];
   const { records, builtInNames, editingId } = ctx;
+  const inputUnit = ctx.inputUnit === 'metric' ? 'metric' : 'imperial';
+  const limits = inputUnit === 'metric'
+    ? { ...CUSTOM_BULLET_LIMITS, ...CUSTOM_BULLET_METRIC_LIMITS }
+    : CUSTOM_BULLET_LIMITS;
 
   // Numeric parsing helper
   function parseNumericField(key, label, required) {
@@ -92,9 +106,10 @@ export function validateCustomBulletInput(raw, ctx) {
       return null;
     }
     const n = Number(t);
-    const lim = CUSTOM_BULLET_LIMITS[key];
-    if (lim && (n < lim.min || n > lim.max)) {
-      errors.push({ field: key, message: `${label} must be between ${lim.min} and ${lim.max}` });
+    const lim = limits[key];
+    if (n < lim.min || n > lim.max) {
+      const unitSuffix = lim.unit ? ` ${lim.unit}` : '';
+      errors.push({ field: key, message: `${label} must be between ${lim.min} and ${lim.max}${unitSuffix}` });
       return null;
     }
     return n;
@@ -153,17 +168,27 @@ export function validateCustomBulletInput(raw, ctx) {
 
   if (errors.length > 0) return { ok: false, errors };
 
+  const weightGrains = inputUnit === 'metric'
+    ? _clamp(_roundTo(bulletWeightGrains / G_PER_GRAIN, 2), CUSTOM_BULLET_LIMITS.bulletWeightGrains.min, CUSTOM_BULLET_LIMITS.bulletWeightGrains.max)
+    : bulletWeightGrains;
+  const diameterInches = inputUnit === 'metric'
+    ? _clamp(_roundTo(bulletDiameterInches / MM_PER_INCH, 3), CUSTOM_BULLET_LIMITS.bulletDiameterInches.min, CUSTOM_BULLET_LIMITS.bulletDiameterInches.max)
+    : bulletDiameterInches;
+  const velocityFps = inputUnit === 'metric'
+    ? _clamp(_roundTo(muzzleVelocityFps / M_PER_FOOT, 1), CUSTOM_BULLET_LIMITS.muzzleVelocityFps.min, CUSTOM_BULLET_LIMITS.muzzleVelocityFps.max)
+    : muzzleVelocityFps;
+
   return {
     ok: true,
     value: {
       name:                   nameRaw,
       shortName:              shortNameRaw,
-      bulletWeightGrains,
+      bulletWeightGrains:     weightGrains,
       ballisticCoefficientG1,
       ballisticCoefficientG7: bcG7Raw === '' ? null : ballisticCoefficientG7,
       ballisticCoefficientG5: bcG5Raw === '' ? null : ballisticCoefficientG5,
-      bulletDiameterInches,
-      muzzleVelocityFps,
+      bulletDiameterInches:   diameterInches,
+      muzzleVelocityFps:      velocityFps,
     },
   };
 }
@@ -172,17 +197,17 @@ export function validateCustomBulletInput(raw, ctx) {
 
 /** Validate a custom Mach→Cd drag table array (3–100 strictly increasing points). */
 export function isValidCustomDragTable(arr) {
-  if (!Array.isArray(arr) || arr.length < 3 || arr.length > 100) return false;
+  if (!Array.isArray(arr) || arr.length < DRAG_TABLE_LIMITS.minPoints || arr.length > DRAG_TABLE_LIMITS.maxPoints) return false;
   for (const p of arr) {
     if (p === null || typeof p !== 'object' || Array.isArray(p)) return false;
-    if (typeof p.mach !== 'number' || !Number.isFinite(p.mach) || p.mach < 0 || p.mach > 5) return false;
-    if (typeof p.cd   !== 'number' || !Number.isFinite(p.cd)   || p.cd   < 0.001 || p.cd > 2) return false;
+    if (typeof p.mach !== 'number' || !Number.isFinite(p.mach) || p.mach < DRAG_TABLE_LIMITS.machMin || p.mach > DRAG_TABLE_LIMITS.machMax) return false;
+    if (typeof p.cd   !== 'number' || !Number.isFinite(p.cd)   || p.cd   < DRAG_TABLE_LIMITS.cdMin   || p.cd   > DRAG_TABLE_LIMITS.cdMax)   return false;
   }
   for (let i = 1; i < arr.length; i++) {
     if (arr[i].mach <= arr[i - 1].mach) return false;
   }
-  if (!arr.some(p => p.mach <= 0.5)) return false;
-  if (!arr.some(p => p.mach >= 2.0)) return false;
+  if (!arr.some(p => p.mach <= DRAG_TABLE_LIMITS.lowMachThreshold)) return false;
+  if (!arr.some(p => p.mach >= DRAG_TABLE_LIMITS.highMachThreshold)) return false;
   return true;
 }
 
@@ -381,12 +406,12 @@ export function migrateLegacyCustomRounds(builtInNames = []) {
           id,
           name,
           shortName:              name.slice(0, 16).trim(),
-          bulletWeightGrains:     clamp(Math.round((weightG / GRAINS_TO_GRAMS) * 10) / 10, CUSTOM_BULLET_LIMITS.bulletWeightGrains),
+          bulletWeightGrains:     clamp(Math.round((weightG / G_PER_GRAIN) * 10) / 10, CUSTOM_BULLET_LIMITS.bulletWeightGrains),
           ballisticCoefficientG1: clamp(Math.round(bc * 1000) / 1000, CUSTOM_BULLET_LIMITS.ballisticCoefficientG1),
           ballisticCoefficientG7: null,
           ballisticCoefficientG5: null,
-          bulletDiameterInches:   clamp(Math.round((diaMm / INCH_TO_MM) * 1000) / 1000, CUSTOM_BULLET_LIMITS.bulletDiameterInches),
-          muzzleVelocityFps:      clamp(Math.round(mvMps / FPS_TO_MPS), CUSTOM_BULLET_LIMITS.muzzleVelocityFps),
+          bulletDiameterInches:   clamp(Math.round((diaMm / MM_PER_INCH) * 1000) / 1000, CUSTOM_BULLET_LIMITS.bulletDiameterInches),
+          muzzleVelocityFps:      clamp(Math.round(mvMps / M_PER_FOOT), CUSTOM_BULLET_LIMITS.muzzleVelocityFps),
           ...(legacyDrag ? { customDragTable: legacyDrag.map(pt => ({ mach: pt.mach, cd: pt.cd })) } : {}),
         });
         migrated++;
@@ -444,9 +469,9 @@ export function removeCustomBullet(records, id) {
 
 /** Convert a CustomBulletRecordV1 to a Bullet-compatible runtime object. */
 export function toBullet(record) {
-  const bulletWeightGrams  = record.bulletWeightGrains * GRAINS_TO_GRAMS;
-  const muzzleVelocityMps  = record.muzzleVelocityFps  * FPS_TO_MPS;
-  const bulletDiameterMm   = record.bulletDiameterInches * INCH_TO_MM;
+  const bulletWeightGrams  = record.bulletWeightGrains * G_PER_GRAIN;
+  const muzzleVelocityMps  = record.muzzleVelocityFps  * M_PER_FOOT;
+  const bulletDiameterMm   = record.bulletDiameterInches * MM_PER_INCH;
   const muzzleEnergyJoules = Math.round(0.5 * (bulletWeightGrams / 1000) * muzzleVelocityMps ** 2);
 
   return {
@@ -489,7 +514,7 @@ export function mergeCatalog(builtIns, records) {
  * Save button instead of Edit/Delete.
  */
 export function renderCustomBulletGroup(listEl, customBullets, ctx) {
-  const { selectedIds, storageStatus, onToggle, onEdit, onDelete, onSave } = ctx;
+  const { selectedIds, storageStatus, unitSystem = 'imperial', onToggle, onEdit, onDelete, onSave } = ctx;
 
   const group = document.createElement('div');
   group.id = 'customBulletGroup';
@@ -520,9 +545,10 @@ export function renderCustomBulletGroup(listEl, customBullets, ctx) {
   for (const b of customBullets) {
     const isSelected = selectedIds.has(b.id);
 
-    const displayGrains = String(Math.round(b.bulletWeightGrams / GRAINS_TO_GRAMS));
-    const displayFps    = String(Math.round(b.muzzleVelocityMps / FPS_TO_MPS));
-    const displayBcG1   = String(b.ballisticCoefficient);
+    const specMassVel = unitSystem === 'metric'
+      ? `${_roundTo(b.bulletWeightGrams, 2)} g · ${Math.round(b.muzzleVelocityMps)} m/s`
+      : `${Math.round(b.bulletWeightGrams / G_PER_GRAIN)} gr · ${Math.round(b.muzzleVelocityMps / M_PER_FOOT)} fps`;
+    const displayBcG1 = String(b.ballisticCoefficient);
 
     const card = document.createElement('div');
     card.id = 'card-' + b.id;
@@ -582,7 +608,7 @@ export function renderCustomBulletGroup(listEl, customBullets, ctx) {
 
     const specs = document.createElement('div');
     specs.className = 'bullet-specs';
-    let specText = `${b.shortName} · ${displayGrains} gr · ${displayFps} fps · G1 ${displayBcG1}`;
+    let specText = `${b.shortName} · ${specMassVel} · G1 ${displayBcG1}`;
     if (b.ballisticCoefficientG7 != null) {
       specText += ` · G7 ${b.ballisticCoefficientG7}`;
     }

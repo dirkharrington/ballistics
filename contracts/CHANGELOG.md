@@ -3,6 +3,15 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-04: S27-9 contract reconciliation (`url-state.md`, `custom-round-library.md`)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `custom-round-library.md` | 1.0.0 | Added `SUPERSEDED / RETIRED (CLN-11)` status banner pointing to `contracts/ux1-custom-bullet-catalog.md` (`app/custom-rounds.js` removed in `CLN-11`). | No |
+| `url-state.md` | 1.2.0 | Reconciled header for `app/url-state.js`: documents `SEC-LAT-URL` (`latitudeDeg`/`azimuthDeg` excluded from URLs), `units`, `mvSens`, `clickValue`/`clickValueCustom`, `pressureHpa`, `humidityPercent`, `includeEotvos`, `tab`, and `G5` `dragModel`. | No |
+
+---
+
 ## 2026-12-01: ELEV-1 stage-2 rulings (GG1′ trailing row, test edits, TOF table)
 
 | Contract | Version | Change | Breaking |

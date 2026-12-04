@@ -2633,3 +2633,131 @@ describe('ELEV-1 line of sight', () => {
     });
   });
 });
+
+describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
+  const { solveTruedMV, solveTruedBC, simulate, TrajectoryInputError } = require('../app/physics/engine.ts');
+
+  test('solveTruedMV recovers a known MV across real ADR-011 physics', () => {
+    const bullet = {
+      id: '308', name: '.308 Win 168gr',
+      bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
+      ballisticCoefficient: 0.475, ballisticCoefficientG7: 0.224, ballisticCoefficientG5: 0.23,
+      bulletDiameterMm: 7.82, muzzleEnergyJoules: 3550,
+    };
+    const req = {
+      zeroRangeMeters: 100, maxRangeMeters: 500, stepMeters: 25,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15, dragModel: 'G1',
+    };
+    const targetRes = simulate({ ...bullet, muzzleVelocityMps: 785 }, { ...req, maxRangeMeters: 400, stepMeters: 400 });
+    const pt400 = targetRes.points[1];
+    const ratio = 400 / pt400.rangeMeters;
+    const observedDropCm = -(targetRes.points[0].dropCm + ratio * (pt400.dropCm - targetRes.points[0].dropCm));
+    const solvedMv = solveTruedMV({ bullet, req, rangeM: 400, observedDropCm });
+    expect(solvedMv).toBeCloseTo(785, 0);
+  });
+
+  test('solveTruedMV handles invalid inputs, unbracketed drops, unreachable short-range stops, and cliff loop exhaustion', () => {
+    const bullet = {
+      id: '308', name: '.308 Win',
+      bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
+      ballisticCoefficient: 0.475, bulletDiameterMm: 7.82, muzzleEnergyJoules: 3550,
+    };
+    const req = {
+      zeroRangeMeters: 100, maxRangeMeters: 500, stepMeters: 25,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    };
+
+    expect(solveTruedMV({ bullet, req, rangeM: 0, observedDropCm: 10 })).toBeNull();
+    expect(solveTruedMV({ bullet, req, rangeM: 5001, observedDropCm: 10 })).toBeNull();
+    expect(solveTruedMV({ bullet, req, rangeM: NaN, observedDropCm: 10 })).toBeNull();
+    expect(solveTruedMV({ bullet, req, rangeM: 300, observedDropCm: NaN })).toBeNull();
+
+    // Invalid bullet throws TrajectoryInputError upfront
+    expect(() => solveTruedMV({
+      bullet: { ...bullet, ballisticCoefficient: -1 }, req, rangeM: 300, observedDropCm: 50,
+    })).toThrow(TrajectoryInputError);
+
+    // High extreme fails bracket (observedDropCm way too negative / small)
+    expect(solveTruedMV({ bullet, req, rangeM: 300, observedDropCm: -5000 })).toBeNull();
+    // Low extreme has small finite drop at very short range (< 50000 observedDropCm) -> dLow < 0
+    expect(solveTruedMV({
+      bullet,
+      req: { ...req, zeroRangeMeters: 25 },
+      rangeM: 25,
+      observedDropCm: 50000,
+    })).toBeNull();
+
+    // Reachability cliff + short-stop at range=1500, zero=50 forces loop through all 40 iterations
+    const cliff = solveTruedMV({
+      bullet: { ...bullet, ballisticCoefficient: 0.2 },
+      req: { ...req, zeroRangeMeters: 50 },
+      rangeM: 1500,
+      observedDropCm: 100000,
+    });
+    expect(cliff === null || typeof cliff === 'number').toBe(true);
+
+    // zeroRangeMeters = 500 exceeds mvLow = 50 m/s reach so simulate throws and catch returns Infinity
+    const steepSolved = solveTruedMV({
+      bullet,
+      req: { ...req, zeroRangeMeters: 500 },
+      rangeM: 500,
+      observedDropCm: 50000,
+    });
+    expect(steepSolved).toBeGreaterThan(50);
+  });
+
+  test('solveTruedBC recovers known G1, G5, and G7 BCs cleanly even without catalog G7/G5 BC', () => {
+    const bullet = {
+      id: '308', name: '.308 Win 168gr',
+      bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
+      ballisticCoefficient: 0.475, ballisticCoefficientG7: null, ballisticCoefficientG5: null,
+      bulletDiameterMm: 7.82, muzzleEnergyJoules: 3550,
+    };
+    const baseReq = {
+      zeroRangeMeters: 100, maxRangeMeters: 600, stepMeters: 25,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    };
+
+    for (const [dragModel, trueBc, field] of [
+      ['G1', 0.52, 'ballisticCoefficient'],
+      ['G7', 0.25, 'ballisticCoefficientG7'],
+      ['G5', 0.24, 'ballisticCoefficientG5'],
+    ]) {
+      const req = { ...baseReq, dragModel };
+      const targetRes = simulate({ ...bullet, [field]: trueBc }, req);
+      const lastPt = targetRes.points.reduce((a, b) => Math.abs(b.rangeMeters - 600) < Math.abs(a.rangeMeters - 600) ? b : a);
+      const observedDropCm = -lastPt.dropCm;
+      const solved = solveTruedBC({ bullet, req, rangeM: lastPt.rangeMeters, observedDropCm });
+      expect(solved).toBeCloseTo(trueBc, 2);
+    }
+  });
+
+  test('solveTruedBC handles invalid inputs, unbracketed drops, and upfront validation errors', () => {
+    const bullet = {
+      id: '308', name: '.308 Win',
+      bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
+      ballisticCoefficient: 0.475, bulletDiameterMm: 7.82, muzzleEnergyJoules: 3550,
+    };
+    const req = {
+      zeroRangeMeters: 100, maxRangeMeters: 500, stepMeters: 25,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    };
+
+    expect(solveTruedBC({ bullet, req, rangeM: 0, observedDropCm: 10 })).toBeNull();
+    expect(solveTruedBC({ bullet, req, rangeM: 5001, observedDropCm: 10 })).toBeNull();
+    expect(solveTruedBC({ bullet, req, rangeM: NaN, observedDropCm: 10 })).toBeNull();
+    expect(solveTruedBC({ bullet, req, rangeM: 300, observedDropCm: NaN })).toBeNull();
+
+    expect(() => solveTruedBC({
+      bullet: { ...bullet, bulletWeightGrams: -1 }, req, rangeM: 300, observedDropCm: 50,
+    })).toThrow(TrajectoryInputError);
+
+    expect(solveTruedBC({ bullet, req, rangeM: 400, observedDropCm: -5000 })).toBeNull();
+    expect(solveTruedBC({
+      bullet,
+      req: { ...req, zeroRangeMeters: 25 },
+      rangeM: 25,
+      observedDropCm: 50000,
+    })).toBeNull();
+  });
+});

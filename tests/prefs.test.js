@@ -3,7 +3,7 @@ const {
   AUTO_COMPUTE_KEY, THEME_KEY,
   formatNumber, safeGetItem, safeSetItem, safeRemoveItem,
   loadAutoComputePref, saveAutoComputePref,
-  escapeHtml, computeAdjustments, showToast, _setSimStatus, _setSimulationError,
+  escapeHtml, computeAdjustments, showToast, clearToastTimers, _setSimStatus, _setSimulationError,
   savePrefs, loadPrefs, updateToggleLabel, applyTheme, initThemeToggle,
   pushRecentCombo, loadRecentCombos,
 } = require('../app/prefs.js');
@@ -32,10 +32,14 @@ beforeEach(() => {
   buildPrefsDOM();
   localStorage.clear();
   document.documentElement.removeAttribute('data-theme');
+  document.head.querySelector('meta[name="theme-color"]')?.remove();
+  delete window.matchMedia;
   jest.restoreAllMocks();
 });
 
 afterEach(() => {
+  document.head.querySelector('meta[name="theme-color"]')?.remove();
+  delete window.matchMedia;
   jest.useRealTimers();
 });
 
@@ -118,6 +122,29 @@ describe('DOM feedback helpers (showToast, _setSimStatus, _setSimulationError)',
     expect(el.classList.contains('toast-visible')).toBe(false);
     jest.advanceTimersByTime(300);
     expect(el.style.display).toBe('none');
+  });
+
+  test('rapid consecutive showToast calls reset prior timers cleanly', () => {
+    const el = document.getElementById('toast');
+    showToast('First');
+    jest.advanceTimersByTime(2000);
+    showToast('Second');
+    jest.advanceTimersByTime(2000);
+    // Still visible at t=4000ms (2000ms after Second)
+    expect(el.textContent).toBe('Second');
+    expect(el.classList.contains('toast-visible')).toBe(true);
+    expect(el.style.display).toBe('block');
+
+    // Interrupt during 300ms fade-out window cancels _toastHideTimer cleanly
+    jest.advanceTimersByTime(1100);
+    expect(el.classList.contains('toast-visible')).toBe(false);
+    showToast('Third');
+    jest.advanceTimersByTime(250);
+    expect(el.textContent).toBe('Third');
+    expect(el.classList.contains('toast-visible')).toBe(true);
+    expect(el.style.display).toBe('block');
+
+    clearToastTimers();
   });
 
   test('_setSimStatus sets status text and _setSimulationError toggles banner', () => {
@@ -221,14 +248,38 @@ describe('theme helpers (updateToggleLabel, applyTheme, initThemeToggle)', () =>
     expect(() => updateToggleLabel('dark')).not.toThrow();
   });
 
-  test('applyTheme sets data-theme and invokes optional callback', () => {
+  test('applyTheme sets data-theme, updates theme-color meta when present, and invokes optional callback', () => {
     const cb = jest.fn();
     applyTheme('light');
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
 
+    const meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('content', '#00d4ff');
+    document.head.appendChild(meta);
+
+    applyTheme('light');
+    expect(meta.getAttribute('content')).toBe('#e2e8f0');
+
     applyTheme('dark', cb);
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+    expect(meta.getAttribute('content')).toBe('#00d4ff');
     expect(cb).toHaveBeenCalledWith('dark');
+  });
+
+  test('initThemeToggle honors prefers-color-scheme: light when bv_theme is unset', () => {
+    window.matchMedia = jest.fn(() => ({ matches: true }));
+    initThemeToggle();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+
+    localStorage.setItem(THEME_KEY, 'dark');
+    initThemeToggle();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
+
+    localStorage.removeItem(THEME_KEY);
+    window.matchMedia = jest.fn(() => ({ matches: false }));
+    initThemeToggle();
+    expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 
   test('initThemeToggle restores saved theme, handles click with AbortSignal, and handles absent button', () => {

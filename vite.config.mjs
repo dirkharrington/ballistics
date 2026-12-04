@@ -5,8 +5,10 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import * as yaml from 'js-yaml'
 import catalogProjection from './catalog-projection.cjs'
+import physicsTablesProjection from './physics-tables-projection.cjs'
 
 const { projectBulletCatalog } = catalogProjection
+const { projectPhysicsTables } = physicsTablesProjection
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -174,11 +176,7 @@ function physicsTablesPlugin() {
       if (id === resolvedId) {
         const raw = readFileSync(
           resolve(__dirname, 'app/data/physics-tables.yaml'), 'utf-8')
-        const data = yaml.load(raw)
-        const G1_CD_TABLE = data.g1CdTable.map(({ mach, cd }) => ({ mach, cd }))
-        const G5_CD_TABLE = data.g5CdTable.map(({ mach, cd }) => ({ mach, cd }))
-        const G7_CD_TABLE = data.g7CdTable.map(({ mach, cd }) => ({ mach, cd }))
-        const ATMOSPHERE = data.atmosphere
+        const { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE, ATMOSPHERE } = projectPhysicsTables(yaml.load(raw))
         return `export const G1_CD_TABLE = ${JSON.stringify(G1_CD_TABLE)};\n`
              + `export const G5_CD_TABLE = ${JSON.stringify(G5_CD_TABLE)};\n`
              + `export const G7_CD_TABLE = ${JSON.stringify(G7_CD_TABLE)};\n`

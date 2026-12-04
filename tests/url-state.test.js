@@ -30,8 +30,8 @@ const STATE_20 = { ...BASE_STATE, bulletIds: make20Bullets() };
 
 // ── URL_PARAM_KEYS ─────────────────────────────────────────────────────────────
 describe('URL_PARAM_KEYS', () => {
-  test('contains exactly 17 keys', () => {
-    expect(URL_PARAM_KEYS).toHaveLength(17);
+  test('contains exactly 18 keys', () => {
+    expect(URL_PARAM_KEYS).toHaveLength(18);
   });
   test('is frozen', () => {
     expect(Object.isFrozen(URL_PARAM_KEYS)).toBe(true);
@@ -67,7 +67,7 @@ describe('encodeState', () => {
   test('always emits all required keys; optional keys absent when null', () => {
     const qs = encodeState(BASE_STATE);
     const params = new URLSearchParams(qs);
-    const OPTIONAL = new Set(['pressureHpa', 'humidityPercent', 'includeEotvos', 'units', 'mvSens', 'clickValue', 'clickValueCustom']);
+    const OPTIONAL = new Set(['pressureHpa', 'humidityPercent', 'includeEotvos', 'units', 'mvSens', 'clickValue', 'clickValueCustom', 'tab']);
     URL_PARAM_KEYS.filter(k => !OPTIONAL.has(k)).forEach(k => expect(params.has(k)).toBe(true));
     expect(params.has('latitudeDeg')).toBe(false);
     expect(params.has('azimuthDeg')).toBe(false);
@@ -397,7 +397,7 @@ describe('mergeIntoSearch', () => {
   test('all required owned keys are always emitted; optional keys absent when null', () => {
     const result = mergeIntoSearch('', BASE_STATE);
     const params = new URLSearchParams(result);
-    const OPTIONAL = new Set(['pressureHpa', 'humidityPercent', 'includeEotvos', 'units', 'mvSens', 'clickValue', 'clickValueCustom']);
+    const OPTIONAL = new Set(['pressureHpa', 'humidityPercent', 'includeEotvos', 'units', 'mvSens', 'clickValue', 'clickValueCustom', 'tab']);
     URL_PARAM_KEYS.filter(k => !OPTIONAL.has(k)).forEach(k => expect(params.has(k)).toBe(true));
     expect(params.has('latitudeDeg')).toBe(false);
     expect(params.has('azimuthDeg')).toBe(false);
@@ -564,6 +564,34 @@ describe('click settings – encode/decode', () => {
     expect(decodeState('?clickValueCustom=abc').params.clickValueCustom).toBeUndefined();
     expect(decodeState('?clickValueCustom=100').params.clickValueCustom).toBe(100);
     expect(decodeState('?clickValueCustom=0.25').params.clickValueCustom).toBe(0.25);
+  });
+});
+
+// ── S26-5: active workspace tab URL state ─────────────────────────────────────
+describe('S26-5: tab URL state', () => {
+  test('omits tab when null, undefined, or default charts; emits data and tools', () => {
+    expect(new URLSearchParams(encodeState(BASE_STATE)).has('tab')).toBe(false);
+    expect(new URLSearchParams(encodeState({ ...BASE_STATE, tab: null })).has('tab')).toBe(false);
+    expect(new URLSearchParams(encodeState({ ...BASE_STATE, tab: 'charts' })).has('tab')).toBe(false);
+    expect(new URLSearchParams(encodeState({ ...BASE_STATE, tab: 'data' })).get('tab')).toBe('data');
+    expect(new URLSearchParams(encodeState({ ...BASE_STATE, tab: 'tools' })).get('tab')).toBe('tools');
+  });
+
+  test('decodes valid tabs and rejects unknown values with recognized: true', () => {
+    expect(decodeState('?tab=charts').params.tab).toBe('charts');
+    expect(decodeState('?tab=data').params.tab).toBe('data');
+    expect(decodeState('?tab=tools').params.tab).toBe('tools');
+    const bad = decodeState('?tab=invalid');
+    expect(bad.params.tab).toBeUndefined();
+    expect(bad.recognized).toBe(true);
+  });
+
+  test('round-trips tab through encodeState and mergeIntoSearch', () => {
+    const qs = encodeState({ ...BASE_STATE, tab: 'tools' });
+    expect(decodeState('?' + qs).params.tab).toBe('tools');
+
+    const merged = mergeIntoSearch('?utm_source=x&tab=tools', BASE_STATE);
+    expect(new URLSearchParams(merged).has('tab')).toBe(false);
   });
 });
 

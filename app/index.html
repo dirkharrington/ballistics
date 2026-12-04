@@ -56,6 +56,10 @@
 
   <!-- SIDEBAR -->
   <aside class="sidebar" id="sidebar">
+    <div class="sidebar-drawer-header">
+      <span class="sidebar-drawer-title">Setup &amp; Parameters</span>
+      <button type="button" id="sidebarCloseBtn" class="sidebar-close-btn" aria-label="Close parameters">✕ DONE</button>
+    </div>
 
     <div class="section-label">Rifle Profiles</div>
     <div id="profileBar" class="profile-bar">
@@ -77,6 +81,11 @@
       <input type="search" id="bulletSearch" placeholder="Filter rounds..." aria-label="Filter rounds" autocomplete="off">
       <button type="button" id="bulletSearchClear" aria-label="Clear filter" hidden>&times;</button>
     </div>
+    <div class="bullet-filter-chips" id="bulletFilterChips" role="toolbar" aria-label="Quick filter rounds">
+      <button type="button" class="filter-chip active" id="filterChipAll" data-filter="all" aria-pressed="true">All</button>
+      <button type="button" class="filter-chip" id="filterChipSelected" data-filter="selected" aria-pressed="false">Selected (0)</button>
+      <button type="button" class="filter-chip" id="filterChipCustom" data-filter="custom" aria-pressed="false" hidden>Custom</button>
+    </div>
     <div class="selection-meta">
       <span id="selectedCount">0 / 5 selected</span>
       <button type="button" id="clearSelectionBtn">Clear</button>
@@ -90,7 +99,10 @@
       <ul class="recent-combo-list"></ul>
     </details>
 
-    <div class="section-label">Parameters</div>
+    <div class="section-label section-label--row">
+      <span>Parameters</span>
+      <button type="button" id="resetParamsBtn" class="clear-btn">Reset</button>
+    </div>
     <div class="params">
       <div class="param-row">
         <div class="param-group">
@@ -108,7 +120,7 @@
           <input type="number" id="windSpeed" value="16" min="0" max="80" step="1">
         </div>
         <div class="param-group">
-          <label>Wind Dir <span title="Direction wind is coming FROM, relative to your line of fire (N = headwind). 90° = E = full crosswind from your right, which pushes the bullet left.">ℹ</span></label>
+          <label for="windDir">Wind Dir <button type="button" class="info-tip" aria-label="Wind direction help" data-tip="Direction wind is coming FROM, relative to your line of fire (N = headwind). 90° = E = full crosswind from your right, which pushes the bullet left.">ℹ</button></label>
           <select id="windDir">
             <option value="0">N (headwind)</option>
             <option value="45">NE</option>
@@ -133,25 +145,8 @@
           <input type="number" id="altitude" value="0" min="0" max="3000" step="100">
         </div>
         <div class="param-group">
-          <label for="pressureHpa">Pressure (<span data-unit-kind="pressure">hPa</span>)</label>
-          <input type="number" id="pressureHpa" placeholder="auto" min="500" max="1100" step="0.1">
-        </div>
-      </div>
-      <div class="param-row">
-        <div class="param-group">
           <label for="temperature">Temp (<span data-unit-kind="temp">°C</span>)</label>
           <input type="number" id="temperature" value="15" min="-30" max="50" step="1">
-        </div>
-        <div class="param-group">
-          <label for="mvSens">MV Temp Sensitivity (<span data-unit-kind="mvSens">m/s/°C</span>)</label>
-          <input type="number" id="mvSens" value="0" min="-5.5" max="5.5" step="0.05" aria-describedby="mvSens-error">
-          <small class="field-error" id="mvSens-error"></small>
-        </div>
-      </div>
-      <div class="param-row">
-        <div class="param-group">
-          <label for="humidityPercent">Humidity (%)</label>
-          <input type="number" id="humidityPercent" placeholder="auto" min="0" max="100" step="1">
         </div>
       </div>
       <div class="param-row">
@@ -159,20 +154,18 @@
           <label for="step">Step (<span data-unit-kind="step">m</span>)</label>
           <input type="number" id="step" value="25" min="10" max="100" step="10">
         </div>
-      </div>
-      <div class="param-row">
         <div class="param-group">
           <label for="sightHeight">Sight Height (<span data-unit-kind="sightHeight">mm</span>)</label>
           <input type="number" id="sightHeight" value="38.1" min="10" max="100" step="0.1">
         </div>
-        <div class="param-group">
-          <label for="shootingAngle">Angle (°) <span title="Line-of-sight angle to the target. Positive = uphill, negative = downhill. Ranges are measured along the line of sight; the rifle is assumed zeroed on level ground.">ℹ</span></label>
-          <input type="number" id="shootingAngle" value="0" min="-45" max="45" step="1">
-        </div>
       </div>
       <div class="param-row">
         <div class="param-group">
-          <label>Drag Model <span title="G1: standard flat-base/spitzer. G5/G7: boat-tail standards — uses the bullet's G5/G7 BC; bullets without one are computed with G1.">ℹ</span></label>
+          <label for="shootingAngle">Angle (°) <button type="button" class="info-tip" aria-label="Shooting angle help" data-tip="Line-of-sight angle to the target. Positive = uphill, negative = downhill. Ranges are measured along the line of sight; the rifle is assumed zeroed on level ground.">ℹ</button></label>
+          <input type="number" id="shootingAngle" value="0" min="-45" max="45" step="1">
+        </div>
+        <div class="param-group">
+          <label for="dragModel">Drag Model <button type="button" class="info-tip" aria-label="Drag model help" data-tip="G1: standard flat-base/spitzer. G5/G7: boat-tail standards — uses the bullet's G5/G7 BC; bullets without one are computed with G1.">ℹ</button></label>
           <select id="dragModel">
             <option value="G1" selected>G1 (standard)</option>
             <option value="G5">G5 (VLD long boattail)</option>
@@ -180,26 +173,59 @@
           </select>
         </div>
       </div>
-      <div class="param-row">
-        <div class="param-group">
-          <label>Twist rate (in/turn) <span title="Barrel twist rate for gyroscopic spin drift computation. Example: 10 for 1-in-10 inch twist. Leave blank to disable spin drift.">ℹ</span></label>
-          <input type="number" id="twistRate" placeholder="1:10" min="1" max="100" step="0.5">
+      <details class="param-accordion" id="atmoAdvancedGroup">
+        <summary>
+          <span>Atmosphere &amp; Powder</span>
+          <span class="param-active-badge" id="atmoActiveBadge" hidden>active</span>
+        </summary>
+        <div class="param-accordion-body">
+          <div class="param-row">
+            <div class="param-group">
+              <label for="pressureHpa">Pressure (<span data-unit-kind="pressure">hPa</span>)</label>
+              <input type="number" id="pressureHpa" placeholder="auto" min="500" max="1100" step="0.1">
+            </div>
+            <div class="param-group">
+              <label for="humidityPercent">Humidity (%)</label>
+              <input type="number" id="humidityPercent" placeholder="auto" min="0" max="100" step="1">
+            </div>
+          </div>
+          <div class="param-row">
+            <div class="param-group">
+              <label for="mvSens">MV Temp Sensitivity (<span data-unit-kind="mvSens">m/s/°C</span>)</label>
+              <input type="number" id="mvSens" value="0" min="-5.5" max="5.5" step="0.05" aria-describedby="mvSens-error">
+              <small class="field-error" id="mvSens-error"></small>
+            </div>
+          </div>
         </div>
-      </div>
-      <div id="coriolisSection" class="param-row">
-        <div class="param-group">
-          <label for="latitudeDeg">Latitude (°) <span title="Your geographic latitude. North positive, South negative. Leave blank to disable Coriolis. Computed locally in your browser.">ℹ</span></label>
-          <input type="number" id="latitudeDeg" placeholder="e.g. 45.0" min="-90" max="90" step="0.1">
+      </details>
+      <details class="param-accordion" id="coriolisAdvancedGroup">
+        <summary>
+          <span>Spin Drift &amp; Coriolis</span>
+          <span class="param-active-badge" id="coriolisActiveBadge" hidden>active</span>
+        </summary>
+        <div class="param-accordion-body">
+          <div class="param-row">
+            <div class="param-group">
+              <label for="twistRate">Twist rate (in/turn) <button type="button" class="info-tip" aria-label="Twist rate help" data-tip="Barrel twist rate for gyroscopic spin drift computation. Example: 10 for 1-in-10 inch twist. Leave blank to disable spin drift.">ℹ</button></label>
+              <input type="number" id="twistRate" placeholder="1:10" min="1" max="100" step="0.5">
+            </div>
+          </div>
+          <div id="coriolisSection" class="param-row">
+            <div class="param-group">
+              <label for="latitudeDeg">Latitude (°) <button type="button" class="info-tip" aria-label="Latitude help" data-tip="Your geographic latitude. North positive, South negative. Leave blank to disable Coriolis. Computed locally in your browser.">ℹ</button></label>
+              <input type="number" id="latitudeDeg" placeholder="e.g. 45.0" min="-90" max="90" step="0.1">
+            </div>
+            <div class="param-group">
+              <label for="azimuthDeg">Azimuth (°) <button type="button" class="info-tip" aria-label="Azimuth help" data-tip="Shooting direction, degrees clockwise from North. 0 = North, 90 = East, 180 = South, 270 = West.">ℹ</button></label>
+              <input type="number" id="azimuthDeg" placeholder="0 = North" min="0" max="360" step="1" value="0">
+            </div>
+          </div>
+          <label class="eotvos-label" for="includeEotvos">
+            <input type="checkbox" id="includeEotvos">
+            <span>Vertical Coriolis (Eötvös)</span>
+          </label>
         </div>
-        <div class="param-group">
-          <label for="azimuthDeg">Azimuth (°) <span title="Shooting direction, degrees clockwise from North. 0 = North, 90 = East, 180 = South, 270 = West.">ℹ</span></label>
-          <input type="number" id="azimuthDeg" placeholder="0 = North" min="0" max="360" step="1" value="0">
-        </div>
-      </div>
-      <label class="eotvos-label" for="includeEotvos">
-        <input type="checkbox" id="includeEotvos">
-        <span>Vertical Coriolis (Eötvös)</span>
-      </label>
+      </details>
     </div>
 
     <div class="sidebar-tools">
@@ -212,6 +238,16 @@
         <form id="customBulletForm" class="custom-bullet-form" hidden novalidate
               aria-labelledby="customBulletFormTitle">
           <div id="customBulletFormTitle" class="bullet-group-label">Add custom bullet</div>
+          <div id="cbTemplateWrap" class="param-group cb-form-toolbar">
+            <label for="cbTemplateSelect">Copy from round</label>
+            <select id="cbTemplateSelect" aria-label="Copy specs from existing round">
+              <option value="">— Start blank or copy from round —</option>
+            </select>
+          </div>
+          <div id="cbUnitModeToggle" class="cb-unit-toggle" role="group" aria-label="Custom bullet entry units">
+            <button type="button" class="cb-unit-btn active" data-cb-unit="imperial" aria-pressed="true">gr · in · fps</button>
+            <button type="button" class="cb-unit-btn" data-cb-unit="metric" aria-pressed="false">g · mm · m/s</button>
+          </div>
           <!-- Row 1: Name (full width) -->
           <div class="param-group">
             <label for="cbName">Name</label>
@@ -230,7 +266,7 @@
               <small class="field-error" id="cbShortName-error"></small>
             </div>
             <div class="param-group">
-              <label for="cbBulletWeightGrains">Mass (gr)</label>
+              <label for="cbBulletWeightGrains">Mass (<span id="cbWeightUnit">gr</span>)</label>
               <input type="number" id="cbBulletWeightGrains" name="cbBulletWeightGrains"
                      min="1" max="1000" step="0.1" inputmode="decimal" required
                      aria-describedby="cbBulletWeightGrains-error">
@@ -267,14 +303,14 @@
           <!-- Row C: Diameter + MV -->
           <div class="param-row">
             <div class="param-group">
-              <label for="cbBulletDiameterInches">Diameter (in)</label>
+              <label for="cbBulletDiameterInches">Diameter (<span id="cbDiamUnit">in</span>)</label>
               <input type="number" id="cbBulletDiameterInches" name="cbBulletDiameterInches"
                      min="0.1" max="1.0" step="0.001" inputmode="decimal" required
                      aria-describedby="cbBulletDiameterInches-error">
               <small class="field-error" id="cbBulletDiameterInches-error"></small>
             </div>
             <div class="param-group">
-              <label for="cbMuzzleVelocityFps">MV (fps)</label>
+              <label for="cbMuzzleVelocityFps">MV (<span id="cbMvUnit">fps</span>)</label>
               <input type="number" id="cbMuzzleVelocityFps" name="cbMuzzleVelocityFps"
                      min="300" max="5000" step="1" inputmode="decimal" required
                      aria-describedby="cbMuzzleVelocityFps-error">
@@ -283,7 +319,7 @@
           </div>
           <!-- Row D: Optional custom drag curve CSV -->
           <div class="param-group">
-            <label for="cbDragCsv">Drag CSV (Mach,CD optional) <span id="dragTableHelp" title="Mach,CD columns — this bullet's own drag curve. Computed from sectional density (weight ÷ diameter²); the BC fields are ignored for this bullet.">ℹ</span></label>
+            <label for="cbDragCsv">Drag CSV (Mach,CD optional) <button type="button" id="dragTableHelp" class="info-tip" aria-label="Drag CSV help" data-tip="Mach,CD columns — this bullet's own drag curve. Computed from sectional density (weight ÷ diameter²); the BC fields are ignored for this bullet.">ℹ</button></label>
             <input type="file" id="cbDragCsv" name="cbDragCsv" accept=".csv,text/csv" aria-describedby="cbDragCsv-error">
             <div id="cbDragCsvStatus" class="cb-drag-csv-status" hidden>
               <span id="cbDragCsvName"></span>
@@ -294,9 +330,9 @@
               <div class="cb-drag-preview-title" id="cbDragPreviewTitle">Cd curve preview</div>
               <fieldset class="cb-drag-ref">
                 <legend>Reference curve</legend>
-                <label><input type="radio" name="cbDragRef" id="cbDragRefG1" value="G1" checked> G1</label>
-                <label><input type="radio" name="cbDragRef" id="cbDragRefG5" value="G5"> G5</label>
-                <label><input type="radio" name="cbDragRef" id="cbDragRefG7" value="G7"> G7</label>
+                <label for="cbDragRefG1"><input type="radio" name="cbDragRef" id="cbDragRefG1" value="G1" checked> G1</label>
+                <label for="cbDragRefG5"><input type="radio" name="cbDragRef" id="cbDragRefG5" value="G5"> G5</label>
+                <label for="cbDragRefG7"><input type="radio" name="cbDragRef" id="cbDragRefG7" value="G7"> G7</label>
               </fieldset>
               <div class="cb-drag-preview-wrap">
                 <canvas id="cbDragPreviewChart" role="img"
@@ -317,14 +353,14 @@
           </div>
         </form>
       </div>
-      <label class="auto-compute-label">
+      <label class="auto-compute-label" for="autoComputeToggle">
         <input type="checkbox" id="autoComputeToggle" checked>
         <span>Auto-compute on change</span>
       </label>
       <div id="sweepControls" style="display:none; margin-top:8px;">
         <div class="param-row">
           <div class="param-group" style="flex:1">
-            <label>Sweep param</label>
+            <label for="sweepParam">Sweep param</label>
             <select id="sweepParam">
               <option value="wind" data-unit-label="windSpeed" data-label-prefix="Wind">Wind (km/h)</option>
               <option value="altitude" data-unit-label="altitude" data-label-prefix="Altitude">Altitude (m)</option>
@@ -342,11 +378,11 @@
     </div>
     <div id="simulationError" class="simulation-error" hidden aria-live="assertive" role="alert"></div>
     <div class="export-dropdown">
-      <button class="export-toggle">⬇ EXPORT ▾</button>
-      <div class="export-menu">
-        <button class="export-csv-btn">CSV</button>
-        <button class="export-json-btn">JSON</button>
-        <button class="export-md-btn">Markdown</button>
+      <button type="button" class="export-toggle" aria-haspopup="menu" aria-expanded="false" disabled>⬇ EXPORT ▾</button>
+      <div class="export-menu" role="menu">
+        <button type="button" class="export-csv-btn" role="menuitem">CSV</button>
+        <button type="button" class="export-json-btn" role="menuitem">JSON</button>
+        <button type="button" class="export-md-btn" role="menuitem">Markdown</button>
       </div>
     </div>
     <button type="button" id="importJsonBtn" class="copy-link-btn" aria-label="Import previously exported trajectory JSON">⬆ IMPORT JSON</button>
@@ -357,12 +393,13 @@
 
   <!-- MAIN -->
   <main class="main">
+    <div id="computeProgress" class="compute-progress" aria-hidden="true"></div>
 
     <!-- TABS -->
-    <div class="tabs">
-      <div class="tab active" id="tab-charts">Trajectory Charts</div>
-      <div class="tab" id="tab-data">Data Table</div>
-      <div class="tab" id="tab-tools">Tools</div>
+    <div class="tabs" role="tablist" aria-label="Workspace views">
+      <button type="button" class="tab active" id="tab-charts" role="tab" aria-selected="true" aria-controls="chartsPanel" tabindex="0">Trajectory Charts</button>
+      <button type="button" class="tab" id="tab-data" role="tab" aria-selected="false" aria-controls="dataPanel" tabindex="-1">Data Table</button>
+      <button type="button" class="tab" id="tab-tools" role="tab" aria-selected="false" aria-controls="toolsPanel" tabindex="-1">Tools</button>
     </div>
 
     <!-- One-time physics correction notice (ELEV-2) -->
@@ -371,7 +408,7 @@
     <div class="notice" role="status" id="importNotice" hidden></div>
 
     <!-- CHARTS PANEL -->
-    <div id="chartsPanel" class="charts-panel active">
+    <div id="chartsPanel" class="charts-panel active" role="tabpanel" aria-labelledby="tab-charts">
 
       <div id="emptyState" class="empty-state">
         <div class="crosshair-big">
@@ -397,16 +434,19 @@
           <div class="readout-header">
             <span class="readout-range-label">RANGE</span>
             <span id="readoutRange" class="readout-range-value">— m</span>
-            <button id="readoutPin" class="readout-pin-btn">PIN</button>
+            <button type="button" id="readoutPin" class="readout-pin-btn" aria-pressed="false">PIN</button>
           </div>
           <table class="readout-table">
             <thead>
               <tr>
                 <th>Round</th>
                 <th>Drop</th>
+                <th>Elev</th>
                 <th>Velocity</th>
                 <th>Energy</th>
                 <th>Wind</th>
+                <th id="readoutSpinHeader" hidden>Spin Drift</th>
+                <th id="readoutCorHeader" hidden>Coriolis</th>
               </tr>
             </thead>
             <tbody id="readoutBody"></tbody>
@@ -420,7 +460,7 @@
     </div>
 
     <!-- DATA TABLE PANEL -->
-    <div id="dataPanel" class="data-panel">
+    <div id="dataPanel" class="data-panel" role="tabpanel" aria-labelledby="tab-data">
       <div class="table-wrap">
         <table id="dataTable">
           <thead>
@@ -447,7 +487,7 @@
       </div>
     </div>
 
-    <div id="toolsPanel" class="tools-panel">
+    <div id="toolsPanel" class="tools-panel" role="tabpanel" aria-labelledby="tab-tools">
       <div class="tools-grid">
 
         <!-- DOPE Card -->
@@ -466,7 +506,10 @@
             <input type="number" id="clickValueCustom" style="display:none" min="0.001" step="0.001" value="0.25" aria-label="Custom click value (MOA)">
           </div>
           <div id="dopeDistanceRow" style="display:flex; flex-wrap:wrap; gap:4px; margin-bottom:8px;"></div>
-          <button class="tool-calc-btn" id="dopeAddDistBtn" style="margin-bottom:8px;">+ Add distance</button>
+          <div class="dope-dist-actions">
+            <button type="button" class="tool-calc-btn" id="dopeAddDistBtn">+ Add distance</button>
+            <button type="button" class="tool-secondary-btn" id="dopeResetDistBtn">Reset distances</button>
+          </div>
           <!-- Print only: one table per bullet when several are selected -->
           <div id="dopePrintStack"></div>
           <div id="dopeTableWrap" style="overflow-x:auto">
@@ -480,6 +523,7 @@
         <!-- BC Back-Calculator -->
         <div class="tool-card" id="bcCalcCard">
           <h3 class="tool-title">BC BACK-CALCULATOR</h3>
+          <button type="button" id="bcCalcPrefillBtn" class="tool-secondary-btn">Use active round &amp; atmosphere</button>
           <div class="tool-row">
             <label for="bcCalcWeightG">Weight (<span data-unit-kind="weight">g</span>)</label>
             <input type="number" id="bcCalcWeightG" step="0.01" placeholder="10.89">
@@ -512,6 +556,7 @@
         <!-- MV Truing -->
         <section class="tool-card" id="mvTruingCard">
           <h3 class="tool-title">MV TRUING</h3>
+          <div class="tool-subtitle" id="mvTruingTarget">Select a round first</div>
           <div class="tool-row">
             <label for="truingRange">Observed range (<span data-unit-kind="range">m</span>)</label>
             <input type="number" id="truingRange" min="1" step="1" placeholder="500">
@@ -537,6 +582,7 @@
         <!-- BC Truing -->
         <section class="tool-card" id="bcTruingCard">
           <h3 class="tool-title">BC TRUING</h3>
+          <div class="tool-subtitle" id="bcTruingTarget">Select a round first</div>
           <div class="tool-row">
             <label for="bcTruingRange">Observed range (<span data-unit-kind="range">m</span>)</label>
             <input type="number" id="bcTruingRange" min="1" step="1" placeholder="500">
@@ -642,11 +688,11 @@
         <div class="tool-card">
           <h3 class="tool-title">Unit Converter</h3>
           <div class="tool-row">
-            <label>Value</label>
+            <label for="unitValue">Value</label>
             <input type="number" id="unitValue" value="1" step="any">
           </div>
           <div class="tool-row">
-            <label>From</label>
+            <label for="unitFrom">From</label>
             <select id="unitFrom">
               <option value="mps">m/s</option>
               <option value="fps">ft/s</option>
@@ -656,10 +702,17 @@
               <option value="in">in</option>
               <option value="m">m</option>
               <option value="yd">yd</option>
+              <option value="g">g</option>
+              <option value="gr">gr</option>
+              <option value="j">J</option>
+              <option value="ftlb">ft·lb</option>
             </select>
           </div>
           <div class="tool-row">
-            <label>To</label>
+            <button type="button" id="unitSwapBtn" class="tool-swap-btn" aria-label="Swap units" title="Swap units">⇄ Swap</button>
+          </div>
+          <div class="tool-row">
+            <label for="unitTo">To</label>
             <select id="unitTo">
               <option value="fps">ft/s</option>
               <option value="mps">m/s</option>
@@ -669,6 +722,10 @@
               <option value="cm">cm</option>
               <option value="yd">yd</option>
               <option value="m">m</option>
+              <option value="gr">gr</option>
+              <option value="g">g</option>
+              <option value="ftlb">ft·lb</option>
+              <option value="j">J</option>
             </select>
           </div>
           <button class="tool-calc-btn" id="unitCalcBtn">Convert</button>
@@ -694,7 +751,7 @@
 </div>
 
 <!-- Mobile: floating params toggle (hidden on desktop via CSS) -->
-<button id="paramsToggle" class="fab-params" aria-label="Open parameters">☰ PARAMS</button>
+<button type="button" id="paramsToggle" class="fab-params" aria-label="Open parameters" aria-controls="sidebar" aria-expanded="false">☰ PARAMS</button>
 <div id="sidebarBackdrop" class="sidebar-backdrop"></div>
 
 <script type="module" src="./ballistics.js"></script>

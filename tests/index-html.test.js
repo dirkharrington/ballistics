@@ -75,3 +75,42 @@ describe('SEC-3: index.html Content-Security-Policy meta tag', () => {
     expect(policy).not.toContain('frame-ancestors');
   });
 });
+
+describe('S26-7, S26-8, S26-9: accessibility & workflow controls', () => {
+  test('every interactive <input> and <select> has an explicit <label for> or aria-label', () => {
+    const labelFors = new Set([...html.matchAll(/<label[^>]+for=["']([^"']+)["']/gi)].map(m => m[1]));
+    const controls = [...html.matchAll(/<(input|select)\b([^>]*)>/gi)];
+    expect(controls.length).toBeGreaterThan(20);
+    for (const [, , attrs] of controls) {
+      if (/aria-hidden=["']true["']/i.test(attrs)) continue;
+      const hasAriaLabel = /\baria-label=["'][^"']+["']/i.test(attrs);
+      const idMatch = /\bid=["']([^"']+)["']/i.exec(attrs);
+      const hasLabelFor = idMatch ? labelFors.has(idMatch[1]) : false;
+      expect(hasAriaLabel || hasLabelFor).toBe(true);
+    }
+  });
+
+  test('exposes Sprint 26 Wave 3 sidebar, custom bullet, and tools controls', () => {
+    for (const id of [
+      'resetParamsBtn', 'atmoAdvancedGroup', 'coriolisAdvancedGroup',
+      'atmoActiveBadge', 'coriolisActiveBadge',
+      'cbTemplateSelect', 'cbUnitModeToggle',
+      'dopeResetDistBtn', 'bcCalcPrefillBtn',
+      'mvTruingTarget', 'bcTruingTarget', 'unitSwapBtn',
+    ]) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    expect(html).not.toMatch(/<span[^>]*title=[^>]*>ℹ<\/span>/);
+  });
+});
+
+describe('S26-10: quick-filter chip controls', () => {
+  test('contains #bulletFilterChips toolbar with All, Selected, and Custom chips', () => {
+    expect(html).toContain('id="bulletFilterChips"');
+    expect(html).toContain('role="toolbar"');
+    expect(html).toContain('aria-label="Quick filter rounds"');
+    expect(html).toContain('id="filterChipAll"');
+    expect(html).toContain('id="filterChipSelected"');
+    expect(html).toContain('id="filterChipCustom"');
+  });
+});

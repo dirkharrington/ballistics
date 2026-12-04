@@ -206,9 +206,8 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
 
   if (canReuse) {
     sweepDefs.forEach(def => {
-      const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
-      /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
-      if (subEl) subEl.textContent = subtitle;
+      const subEl = document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle');
+      subEl.textContent = subtitle;
       const meta = _getChartMeta(def.id);
       const datasets = buildSweepDatasets(def, mode === 'multi' ? meta.sweepHidden : null);
       if (mode === 'multi') {
@@ -226,7 +225,7 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
     return true;
   }
 
-  cc.innerHTML = '';
+  cc.replaceChildren();
   destroyCharts();
 
   sweepDefs.forEach(def => {

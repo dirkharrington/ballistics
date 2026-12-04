@@ -312,7 +312,7 @@ describe('D3 / D6: charts', () => {
     updateReadout(results, 2);
     const cells = [...document.querySelectorAll('#readoutBody tr')].map(tr => {
       const td = tr.querySelectorAll('td');
-      return [td[1].textContent, td[4].textContent];
+      return [td[1].textContent, td[5].textContent];
     });
     expect(cells).toEqual([['–', '+12 cm'], ['-14 cm', '±12 cm'], ['-14 cm', '+12 cm']]);
   });
@@ -336,11 +336,10 @@ describe('D3 / D6: charts', () => {
 const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
 describe.each([
-  ['T1: MV truing', initMvTruing, 'truingRange', 'truingDrop', 'truingCalc', 'truingError'],
-  ['T2: BC truing', initBcTruing, 'bcTruingRange', 'bcTruingDrop', 'solveBcBtn', 'bcTruingError'],
-])('%s range guard', (_label, init, rangeId, dropId, buttonId, errorId) => {
-  let simulate;
-  let loadSimulate;
+  ['T1: MV truing', initMvTruing, 'solveTruedMV', 850,  'truingRange', 'truingDrop', 'truingCalc', 'truingError'],
+  ['T2: BC truing', initBcTruing, 'solveTruedBC', 0.45, 'bcTruingRange', 'bcTruingDrop', 'solveBcBtn', 'bcTruingError'],
+])('%s range guard', (_label, init, solverKey, solvedVal, rangeId, dropId, buttonId, errorId) => {
+  let solver;
 
   beforeEach(() => {
     document.body.innerHTML = `
@@ -350,15 +349,14 @@ describe.each([
       <input id="bcTruingRange"><input id="bcTruingDrop"><select id="bcTruingDropUnit"><option value="cm">cm</option></select>
       <button id="solveBcBtn"></button><small id="bcTruingError"></small>
       <div id="bcTruingResult"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span><span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>`;
-    simulate = jest.fn(() => ({ points: [] }));
-    loadSimulate = jest.fn(async () => simulate);
+    solver = jest.fn(async () => solvedVal);
   });
 
   async function solve(zeroRangeMeters, range, units = 'metric') {
     const bullet = { name: 'A', ballisticCoefficient: 0.45, muzzleVelocityMps: 800 };
     init({
       getContext: () => ({ bullet, baseBullet: bullet, req: { zeroRangeMeters, temperatureC: 15 } }),
-      loadSimulate,
+      [solverKey]: solver,
       saveTrued: jest.fn(),
     });
     setToolsUnitSystem(units);
@@ -371,18 +369,17 @@ describe.each([
 
   test.each([50, 100])('refuses %i m with a 100 m zero without simulating', async range => {
     expect(await solve(100, range)).toBe('Observed range must be beyond your zero range (100 m).');
-    expect(loadSimulate).not.toHaveBeenCalled();
-    expect(simulate).not.toHaveBeenCalled();
+    expect(solver).not.toHaveBeenCalled();
   });
 
   test('names the zero in imperial units', async () => {
     expect(await solve(91.44, 100, 'imperial')).toBe('Observed range must be beyond your zero range (100 yd).');
-    expect(simulate).not.toHaveBeenCalled();
+    expect(solver).not.toHaveBeenCalled();
   });
 
   test('simulates beyond the zero', async () => {
     expect(await solve(100, 101)).not.toContain('beyond your zero range');
-    expect(simulate).toHaveBeenCalled();
+    expect(solver).toHaveBeenCalled();
   });
 });
 

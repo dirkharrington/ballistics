@@ -22,6 +22,45 @@ export function colorFor(bullet) {
 export const TRAJECTORY_CHART_IDS = ['dropChart', 'velocityChart', 'energyChart', 'windChart', 'adjustChart'];
 export const CHART_LOAD_ERROR_MSG = "Couldn't load the chart library. Check your connection and try again.";
 
+const LIGHT_CHART_PALETTE = Object.freeze({
+  legendColor: '#1a2a38',
+  axisTitleColor: '#334e68',
+  tickColor: '#486581',
+  axisLineColor: '#7090a8',
+  gridColor: 'rgba(148,163,184,0.45)',
+  tooltipBg: '#ffffff',
+  tooltipBorder: '#b0c4d8',
+  tooltipTitle: '#0077aa',
+  tooltipBody: '#1a2a38',
+  crosshairColor: 'rgba(0,119,170,0.45)',
+  crosshairPinnedColor: 'rgba(0,119,170,0.85)',
+  maxOrdAnnotationColor: 'rgba(0,119,170,0.65)',
+});
+
+const DARK_CHART_PALETTE = Object.freeze({
+  legendColor: '#c8dde8',
+  axisTitleColor: '#7a9eb0',
+  tickColor: '#7a9eb0',
+  axisLineColor: '#5a7e92',
+  gridColor: 'rgba(30,48,64,0.6)',
+  tooltipBg: '#141d26',
+  tooltipBorder: '#1e3040',
+  tooltipTitle: '#00d4ff',
+  tooltipBody: '#c8dde8',
+  crosshairColor: 'rgba(0,212,255,0.35)',
+  crosshairPinnedColor: 'rgba(0,212,255,0.7)',
+  maxOrdAnnotationColor: 'rgba(0,212,255,0.55)',
+});
+
+function _activeTheme() {
+  return document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+}
+
+/** Return WCAG-AA chart palette colours for the given theme ('dark' | 'light'). */
+export function getChartThemePalette(theme = _activeTheme()) {
+  return theme === 'light' ? LIGHT_CHART_PALETTE : DARK_CHART_PALETTE;
+}
+
 // ── Module state ──────────────────────────────────────────────────────────────
 
 let charts = {};
@@ -63,14 +102,6 @@ export function _warmChart() {
 
 // ── Axis colours ──────────────────────────────────────────────────────────────
 
-/**
- * Per theme, on the chart panel: tick and title text reach 4.5:1 and the axis line
- * 3:1 (WCAG 1.4.3 and 1.4.11). Canvas cannot read CSS custom properties.
- */
-const AXIS_COLORS = Object.freeze({
-  dark:  Object.freeze({ text: '#7397ac', line: '#5a7e92' }),
-  light: Object.freeze({ text: '#3a5060', line: '#7090a8' }),
-});
 const AXIS_FONT = Object.freeze({ family: 'Share Tech Mono', size: 9 });
 
 /** Charts owned by other modules that follow theme changes. */
@@ -78,12 +109,11 @@ const _themedCharts = new Set();
 
 /** Title, tick and axis-line options for one scale, in the colours of the current theme. */
 export function axisStyle(title) {
-  const isLight = document.documentElement.getAttribute('data-theme') === 'light';
-  const { text, line } = AXIS_COLORS[isLight ? 'light' : 'dark'];
+  const palette = getChartThemePalette(_activeTheme());
   return {
-    title:  { display: true, text: title, color: text, font: { ...AXIS_FONT } },
-    ticks:  { color: text, font: { ...AXIS_FONT } },
-    border: { color: line },
+    title:  { display: true, text: title, color: palette.axisTitleColor, font: { ...AXIS_FONT } },
+    ticks:  { color: palette.tickColor, font: { ...AXIS_FONT } },
+    border: { color: palette.axisLineColor },
   };
 }
 
@@ -93,11 +123,15 @@ export function followChartTheme(chart) {
   return () => _themedCharts.delete(chart);
 }
 
-function _paintAxes(chart, { text, line }) {
-  for (const scale of Object.values(chart.options.scales ?? {})) {
-    scale.title.color  = text;
-    scale.ticks.color  = text;
-    scale.border.color = line;
+function _paintScaleTheme(scales, palette) {
+  if (!scales) return;
+  for (const scale of Object.values(scales)) {
+    if (scale.title) scale.title.color = palette.axisTitleColor;
+    if (scale.ticks) scale.ticks.color = palette.tickColor;
+    if (scale.border) scale.border.color = palette.axisLineColor;
+    if (scale.grid && scale.grid.drawOnChartArea !== false) {
+      scale.grid.color = palette.gridColor;
+    }
   }
 }
 
@@ -275,11 +309,12 @@ export const crosshairPlugin = {
     const x = meta.data[crosshairIndex].x;
     const { top, bottom } = chart.chartArea;
     const ctx = chart.ctx;
+    const palette = getChartThemePalette(_activeTheme());
     ctx.save();
     ctx.beginPath();
     ctx.moveTo(x, top);
     ctx.lineTo(x, bottom);
-    ctx.strokeStyle = crosshairPinned ? 'rgba(0,212,255,0.7)' : 'rgba(0,212,255,0.35)';
+    ctx.strokeStyle = crosshairPinned ? palette.crosshairPinnedColor : palette.crosshairColor;
     ctx.lineWidth = 1;
     ctx.setLineDash([4, 4]);
     ctx.stroke();
@@ -289,15 +324,18 @@ export const crosshairPlugin = {
 
 // ── Touch forwarder (Item 4) ──────────────────────────────────────────────────
 
-/** Translates touchmove to mousemove on chart canvases for mobile crosshair scrubbing. */
+/** Translates single-touch touchstart/touchmove to mousemove on chart canvases for mobile inspection. */
 export function _attachTouchForwarder(canvas) {
-  canvas.addEventListener('touchmove', e => {
+  const forwardTouch = e => {
+    if (e.touches.length !== 1) return;
     const t = e.touches[0];
     canvas.dispatchEvent(new MouseEvent('mousemove', {
       clientX: t.clientX, clientY: t.clientY,
       bubbles: true, cancelable: true,
     }));
-  }, { passive: true });
+  };
+  canvas.addEventListener('touchstart', forwardTouch, { passive: true });
+  canvas.addEventListener('touchmove', forwardTouch, { passive: true });
 }
 
 // ── Range readout (PERF-32 cached cells) ──────────────────────────────────────
@@ -311,13 +349,15 @@ function _buildReadoutRow(r) {
   nameCell.appendChild(dot);
   nameCell.appendChild(document.createTextNode(r.bullet.name));
   const dropCell   = document.createElement('td');
+  const elevCell   = document.createElement('td');
   const velCell    = document.createElement('td');
   const energyCell = document.createElement('td');
   const windCell   = document.createElement('td');
-  row.append(nameCell, dropCell, velCell, energyCell, windCell);
+  row.append(nameCell, dropCell, elevCell, velCell, energyCell, windCell);
   return {
     row,
     dropCell,
+    elevCell,
     velCell,
     energyCell,
     windCell,
@@ -341,64 +381,77 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
   const drUnit = unitLabel('drift', sys);
 
   const range = toDisplay('range', first.points[dataIndex].rangeMeters, sys);
-  const rangeEl = document.getElementById('readoutRange');
-  /* istanbul ignore else -- #readoutRange is always present in the app shell */
-  if (rangeEl) rangeEl.textContent = `${range} ${rUnit}`;
+  document.getElementById('readoutRange').textContent = `${range} ${rUnit}`;
+
+  const anySpin = results.some(r => r.points[dataIndex]?.spinDriftCm > 0);
+  const anyCor  = results.some(r => r.points[dataIndex]?.coriolisDeflectionCm != null);
+  const spinHdr = document.getElementById('readoutSpinHeader');
+  if (spinHdr) spinHdr.hidden = !anySpin;
+  const corHdr  = document.getElementById('readoutCorHeader');
+  if (corHdr) corHdr.hidden = !anyCor;
 
   const tbody = document.getElementById('readoutBody');
-  /* istanbul ignore else -- #readoutBody is always present in the app shell */
-  if (tbody) {
-    if (!_readoutCache || _readoutCache.results !== results || _readoutCache.tbody !== tbody) {
-      const frag = document.createDocumentFragment();
-      const rows = results.map(r => {
-        const entry = _buildReadoutRow(r);
-        frag.appendChild(entry.row);
-        return entry;
-      });
-      tbody.textContent = '';
-      tbody.appendChild(frag);
-      _readoutCache = { results, tbody, rows };
+  if (!_readoutCache || _readoutCache.results !== results || _readoutCache.tbody !== tbody) {
+    const frag = document.createDocumentFragment();
+    const rows = results.map(r => {
+      const entry = _buildReadoutRow(r);
+      frag.appendChild(entry.row);
+      return entry;
+    });
+    tbody.textContent = '';
+    tbody.appendChild(frag);
+    _readoutCache = { results, tbody, rows };
+  }
+
+  const sign = v => v > 0 ? '+' : '';
+  const fmtAdj = v => `${sign(v)}${v.toFixed(1)}`;
+  for (let i = 0; i < results.length; i++) {
+    const entry = _readoutCache.rows[i];
+    const r = results[i];
+    const p = r.points[dataIndex];
+    if (!p) {
+      entry.row.style.display = 'none';
+      continue;
+    }
+    entry.row.style.display = '';
+    const showElev = isElevationTrusted(r);
+    const showWind = isWindTrusted(r);
+    const dropVal   = toDisplay('drop', p.dropCm, sys);
+    const adj       = computeAdjustments(p.dropCm, p.rangeMeters);
+    const velVal    = toDisplay('velocity', p.velocityMps, sys);
+    const energyVal = toDisplay('energy', p.energyJoules, sys);
+    const windVal   = toDisplay('drift', p.windDriftCm, sys);
+    entry.dropCell.textContent   = showElev ? `${sign(dropVal)}${dropVal} ${dUnit}` : '–';
+    entry.elevCell.textContent   = showElev ? `${fmtAdj(adj.moa)} MOA / ${fmtAdj(adj.mrad)} MRAD` : '–';
+    entry.velCell.textContent    = `${velVal} ${vUnit}`;
+    entry.energyCell.textContent = `${energyVal} ${eUnit}`;
+    entry.windCell.textContent   = showWind
+      ? `${sign(windVal)}${windVal} ${drUnit}`
+      : `${formatUnverified(windVal)} ${drUnit}`;
+
+    if (anySpin) {
+      entry.spinCell.textContent = p.spinDriftCm > 0
+        ? `+${toDisplay('drift', p.spinDriftCm, sys).toFixed(1)} ${drUnit}`
+        : '—';
+      if (entry.spinCell.parentNode !== entry.row) {
+        entry.row.insertBefore(entry.spinCell, entry.corCell.parentNode === entry.row ? entry.corCell : null);
+      }
+    } else if (entry.spinCell.parentNode === entry.row) {
+      entry.spinCell.remove();
     }
 
-    const sign = v => v > 0 ? '+' : '';
-    for (let i = 0; i < results.length; i++) {
-      const entry = _readoutCache.rows[i];
-      const p = results[i].points[dataIndex];
-      if (!p) {
-        entry.row.style.display = 'none';
-        continue;
-      }
-      entry.row.style.display = '';
-      const dropVal   = toDisplay('drop', p.dropCm, sys);
-      const velVal    = toDisplay('velocity', p.velocityMps, sys);
-      const energyVal = toDisplay('energy', p.energyJoules, sys);
-      const windVal   = toDisplay('drift', p.windDriftCm, sys);
-      entry.dropCell.textContent   = isElevationTrusted(results[i]) ? `${sign(dropVal)}${dropVal} ${dUnit}` : '–';
-      entry.velCell.textContent    = `${velVal} ${vUnit}`;
-      entry.energyCell.textContent = `${energyVal} ${eUnit}`;
-      entry.windCell.textContent   = isWindTrusted(results[i])
-        ? `${sign(windVal)}${windVal} ${drUnit}`
-        : `${formatUnverified(windVal)} ${drUnit}`;
-
-      if (p.spinDriftCm > 0) {
-        const spinVal = toDisplay('drift', p.spinDriftCm, sys);
-        entry.spinCell.textContent = `Spin Drift: ${spinVal.toFixed(1)} ${drUnit}`;
-        if (entry.spinCell.parentNode !== entry.row) {
-          entry.row.insertBefore(entry.spinCell, entry.corCell.parentNode === entry.row ? entry.corCell : null);
-        }
-      } else if (entry.spinCell.parentNode === entry.row) {
-        entry.spinCell.remove();
-      }
-
+    if (anyCor) {
       if (p.coriolisDeflectionCm != null) {
         const corVal = toDisplay('drift', p.coriolisDeflectionCm, sys);
-        entry.corCell.textContent = `Coriolis: ${corVal >= 0 ? '+' : ''}${corVal.toFixed(1)} ${drUnit}`;
-        if (entry.corCell.parentNode !== entry.row) {
-          entry.row.appendChild(entry.corCell);
-        }
-      } else if (entry.corCell.parentNode === entry.row) {
-        entry.corCell.remove();
+        entry.corCell.textContent = `${corVal >= 0 ? '+' : ''}${corVal.toFixed(1)} ${drUnit}`;
+      } else {
+        entry.corCell.textContent = '—';
       }
+      if (entry.corCell.parentNode !== entry.row) {
+        entry.row.appendChild(entry.corCell);
+      }
+    } else if (entry.corCell.parentNode === entry.row) {
+      entry.corCell.remove();
     }
   }
 
@@ -451,11 +504,8 @@ export function _observeChartCanvases(ids) {
   });
   for (const id of ids) {
     const el = document.getElementById(id);
-    /* istanbul ignore else -- canvas is always present when chart is created */
-    if (el) {
-      _visibleChartIds.add(id);
-      _chartObserver.observe(el);
-    }
+    _visibleChartIds.add(id);
+    _chartObserver.observe(el);
   }
 }
 
@@ -480,9 +530,7 @@ export function scheduleCrosshairSync(nextIndex, sourceChartId, results, unitSys
       if (index !== null) {
         updateReadout(res, index, sys);
       } else {
-        const panel = document.getElementById('rangeReadout');
-        /* istanbul ignore else -- #rangeReadout is always present in the app shell */
-        if (panel) panel.style.display = 'none';
+        document.getElementById('rangeReadout').style.display = 'none';
       }
       _redrawSiblingCharts(srcId);
     });
@@ -494,19 +542,15 @@ function _handleChartClick(elements, results, unitSystem) {
   _cancelCrosshairRaf();
   crosshairPinned = !crosshairPinned;
   const btn = document.getElementById('readoutPin');
-  /* istanbul ignore else -- #readoutPin is always present in the app shell */
-  if (btn) {
-    btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
-    btn.classList.toggle('pinned', crosshairPinned);
-  }
+  btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
+  btn.classList.toggle('pinned', crosshairPinned);
+  btn.setAttribute('aria-pressed', String(crosshairPinned));
   if (crosshairPinned) {
     crosshairIndex = elements[0].index;
     updateReadout(results, crosshairIndex, unitSystem);
   } else {
     crosshairIndex = null;
-    const panel = document.getElementById('rangeReadout');
-    /* istanbul ignore else -- #rangeReadout is always present in the app shell */
-    if (panel) panel.style.display = 'none';
+    document.getElementById('rangeReadout').style.display = 'none';
   }
   _redrawSiblingCharts(null);
 }
@@ -515,16 +559,12 @@ function _handleChartClick(elements, results, unitSystem) {
 export function toggleReadoutPin() {
   crosshairPinned = !crosshairPinned;
   const btn = document.getElementById('readoutPin');
-  /* istanbul ignore else -- #readoutPin is always present in the app shell */
-  if (btn) {
-    btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
-    btn.classList.toggle('pinned', crosshairPinned);
-  }
+  btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
+  btn.classList.toggle('pinned', crosshairPinned);
+  btn.setAttribute('aria-pressed', String(crosshairPinned));
   if (!crosshairPinned) {
     crosshairIndex = null;
-    const panel = document.getElementById('rangeReadout');
-    /* istanbul ignore else -- #rangeReadout is always present in the app shell */
-    if (panel) panel.style.display = 'none';
+    document.getElementById('rangeReadout').style.display = 'none';
     _redrawSiblingCharts(null);
   }
 }
@@ -536,10 +576,12 @@ export function resetCrosshairState() {
   crosshairIndex  = null;
   crosshairPinned = false;
   const pinBtn = document.getElementById('readoutPin');
-  /* istanbul ignore else -- #readoutPin is always present in the app shell */
-  if (pinBtn) { pinBtn.textContent = 'PIN'; pinBtn.classList.remove('pinned'); }
+  if (pinBtn) {
+    pinBtn.textContent = 'PIN';
+    pinBtn.classList.remove('pinned');
+    pinBtn.setAttribute('aria-pressed', 'false');
+  }
   const readout = document.getElementById('rangeReadout');
-  /* istanbul ignore else -- #rangeReadout is always present in the app shell */
   if (readout) readout.style.display = 'none';
 }
 
@@ -689,17 +731,18 @@ export function windChartSubtitle(req, unitSystem = 'metric') {
  */
 export function buildChartConfig(def, datasets, results, { unitSystem = 'metric' } = {}) {
   const sys = normalizeUnitSystem(unitSystem);
+  const palette = getChartThemePalette(_activeTheme());
   const getResults    = () => _chartMeta[def.id]?.results ?? results;
   const getUnitSystem = () => _chartMeta[def.id]?.unitSystem ?? sys;
   const scales = def.scales ?? {
     x: {
       type: 'linear',
       ...axisStyle(`Range (${unitLabel('range', sys)})`),
-      grid: { color: 'rgba(30,48,64,0.6)' },
+      grid: { color: palette.gridColor },
     },
     y: {
       ...axisStyle(def.yLabel),
-      grid: { color: 'rgba(30,48,64,0.6)' },
+      grid: { color: palette.gridColor },
     },
   };
   return {
@@ -712,12 +755,12 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
       animation: _chartAnimation(datasets),
       events: ['mousemove', 'mouseout', 'click', 'touchstart', 'touchmove'],
       interaction: { mode: 'nearest', intersect: false },
-      onHover: (event, elements) => {
+      onHover: (_event, elements) => {
         if (crosshairPinned) return;
         const nextIndex = elements.length > 0 ? elements[0].index : null;
         scheduleCrosshairSync(nextIndex, def.id, getResults(), getUnitSystem());
       },
-      onClick: (event, elements) => {
+      onClick: (_event, elements) => {
         _handleChartClick(elements, getResults(), getUnitSystem());
       },
       scales,
@@ -725,15 +768,15 @@ export function buildChartConfig(def, datasets, results, { unitSystem = 'metric'
         decimation: { enabled: true, algorithm: 'lttb', samples: 250, threshold: 250 },
         legend: {
           labels: {
-            color: '#c8dde8', font: { family: 'Rajdhani', size: 12, weight: '600' },
+            color: palette.legendColor, font: { family: 'Rajdhani', size: 12, weight: '600' },
             usePointStyle: true, pointStyleWidth: 12,
           },
         },
         tooltip: {
-          backgroundColor: '#141d26', borderColor: '#1e3040', borderWidth: 1,
+          backgroundColor: palette.tooltipBg, borderColor: palette.tooltipBorder, borderWidth: 1,
           titleFont: { family: 'Share Tech Mono', size: 10 },
           bodyFont:  { family: 'Share Tech Mono', size: 10 },
-          titleColor: '#00d4ff', bodyColor: '#c8dde8',
+          titleColor: palette.tooltipTitle, bodyColor: palette.tooltipBody,
           padding: 10, displayColors: true,
         },
       },
@@ -865,28 +908,39 @@ export function destroyCharts() {
   _teardownChartObserver();
 }
 
-/** Update chart tooltip and axis colours to match the active theme. */
+/** Update Chart.js legend, scales, gridlines, annotations, tooltips, and followed charts to match the active theme. */
 export function _applyChartTheme(theme) {
-  const isDark = theme === 'dark';
-  const bg     = isDark ? '#141d26' : '#ffffff';
-  const border = isDark ? '#1e3040' : '#b0c4d8';
-  const title  = isDark ? '#00d4ff' : '#0077aa';
-  const body   = isDark ? '#c8dde8' : '#1a2a38';
-  const axis   = AXIS_COLORS[isDark ? 'dark' : 'light'];
-  Object.values(charts).forEach(chart => {
-    if (chart.options?.plugins?.tooltip) {
-      chart.options.plugins.tooltip.backgroundColor = bg;
-      chart.options.plugins.tooltip.borderColor     = border;
-      chart.options.plugins.tooltip.titleColor      = title;
-      chart.options.plugins.tooltip.bodyColor       = body;
-      _paintAxes(chart, axis);
-      chart.update('none');
+  const palette = getChartThemePalette(theme);
+  for (const [id, chart] of Object.entries(charts)) {
+    const opts = chart.options;
+    if (!opts) continue;
+    const plugins = opts.plugins;
+    if (plugins?.legend?.labels) {
+      plugins.legend.labels.color = palette.legendColor;
+      const canvasEl = document.getElementById(id);
+      if (canvasEl) canvasEl.dataset.legendColor = palette.legendColor;
     }
-  });
-  _themedCharts.forEach(chart => {
-    _paintAxes(chart, axis);
+    if (plugins?.tooltip) {
+      plugins.tooltip.backgroundColor = palette.tooltipBg;
+      plugins.tooltip.borderColor     = palette.tooltipBorder;
+      plugins.tooltip.titleColor      = palette.tooltipTitle;
+      plugins.tooltip.bodyColor       = palette.tooltipBody;
+    }
+    _paintScaleTheme(opts.scales, palette);
+    const meta = _chartMeta[id];
+    if (meta?.annotations) {
+      for (const ann of meta.annotations) {
+        if (ann.label === 'MAX ORD' || ann.label === 'PEAK') {
+          ann.color = palette.maxOrdAnnotationColor;
+        }
+      }
+    }
     chart.update('none');
-  });
+  }
+  for (const chart of _themedCharts) {
+    _paintScaleTheme(chart.options?.scales, palette);
+    chart.update('none');
+  }
 }
 
 /**
@@ -896,7 +950,6 @@ export function _applyChartTheme(theme) {
  */
 export function syncModelPill(dragModel = 'G1', isCustom = false, results = null, req = null) {
   const modelEl = document.getElementById('modelStatus');
-  /* istanbul ignore else -- #modelStatus is always present in the app shell */
   if (!modelEl) return;
   if (isCustom) {
     modelEl.textContent = 'MODEL: CUSTOM';
@@ -941,8 +994,9 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   _readoutCache = null;
 
   const first = results[0];
+  const palette = getChartThemePalette(_activeTheme());
   const SONIC_COLOR = 'rgba(255,160,0,0.6)';
-  const ORD_COLOR   = 'rgba(0,212,255,0.4)';
+  const ORD_COLOR   = palette.maxOrdAnnotationColor;
   const sonicAnn = first
     ? [{ type: 'vertical',   value: toDisplay('range', first.supersonicLimitMeters, sys),  label: 'SUPERSONIC ←', color: SONIC_COLOR }]
     : [];
@@ -980,9 +1034,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
     const canReuse = TRAJECTORY_CHART_IDS.every(id => charts[id] && _chartMeta[id] && document.getElementById(id));
 
     if (canReuse) {
-      const existingStats = cc.querySelector('.stats-grid');
-      /* istanbul ignore else -- .stats-grid is always created on initial renderCharts */
-      if (existingStats) existingStats.outerHTML = _statCardsHtml(results, sys);
+      cc.querySelector('.stats-grid').outerHTML = _statCardsHtml(results, sys);
 
       const firstMeta = _chartMeta[chartDefs[0].id];
       const mode = _detectUpdateMode(firstMeta.results, results, firstMeta.unitSystem, sys);
@@ -997,9 +1049,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         );
 
         chartDefs.forEach(def => {
-          const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
-          /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
-          if (subEl) subEl.textContent = def.subtitle;
+          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const meta = _chartMeta[def.id];
           meta.results = results;
           meta.annotations.splice(0, meta.annotations.length, ...def.annotations);
@@ -1029,9 +1079,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         charts.adjustChart.update('none');
       } else if (mode === 'full') {
         chartDefs.forEach(def => {
-          const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
-          /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
-          if (subEl) subEl.textContent = def.subtitle;
+          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const datasets = _buildTrajectoryDatasets(def, results, sys);
           const meta = _chartMeta[def.id];
           meta.results = results;
@@ -1059,9 +1107,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         // noop: no dataset rebuild, but refresh meta and annotations then redraw so annotation
         // values (supersonic limit, max ordinate) are current if result order changed.
         chartDefs.forEach(def => {
-          const subEl = document.getElementById(def.id)?.closest('.chart-panel')?.querySelector('.chart-subtitle');
-          /* istanbul ignore else -- .chart-subtitle is always present inside .chart-panel */
-          if (subEl) subEl.textContent = def.subtitle;
+          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const meta = _chartMeta[def.id];
           meta.results = results;
           meta.annotations.splice(0, meta.annotations.length, ...def.annotations);
@@ -1073,7 +1119,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         charts.adjustChart.update('none');
       }
     } else {
-      cc.innerHTML = '';
+      cc.replaceChildren();
       destroyCharts();
       renderStatCards(results, cc, sys);
 
@@ -1096,6 +1142,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         _chartMeta[def.id] = { results, annotations: def.annotations, unitSystem: sys };
         const canvas = document.getElementById(def.id);
         charts[def.id] = new ChartCtor(canvas.getContext('2d'), buildChartConfig(def, datasets, results, { unitSystem: sys }));
+        canvas.dataset.legendColor = palette.legendColor;
         _attachTouchForwarder(canvas);
       });
 
@@ -1122,12 +1169,13 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         id: 'adjustChart',
         annotations: adjAnns,
         scales: {
-          x:     { type: 'linear', ...axisStyle(`Range (${rUnit})`), grid: { color: 'rgba(30,48,64,0.6)' } },
-          yMoa:  { type: 'linear', position: 'left',  ...axisStyle('MOA'),  grid: { color: 'rgba(30,48,64,0.6)' } },
+          x:     { type: 'linear', ...axisStyle(`Range (${rUnit})`), grid: { color: palette.gridColor } },
+          yMoa:  { type: 'linear', position: 'left',  ...axisStyle('MOA'),  grid: { color: palette.gridColor } },
           yMrad: { type: 'linear', position: 'right', ...axisStyle('MRAD'), grid: { drawOnChartArea: false } },
         },
       };
       charts.adjustChart = new ChartCtor(adjCanvas.getContext('2d'), buildChartConfig(adjDef, adjDatasets, results, { unitSystem: sys }));
+      adjCanvas.dataset.legendColor = palette.legendColor;
       _attachTouchForwarder(adjCanvas);
 
       _observeChartCanvases(TRAJECTORY_CHART_IDS);

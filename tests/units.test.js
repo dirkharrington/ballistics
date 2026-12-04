@@ -4,6 +4,16 @@ const {
   UNIT_SYSTEMS,
   UNITS_STORAGE_KEY,
   UNIT_LABELS,
+  M_PER_YARD,
+  CM_PER_INCH,
+  M_PER_FOOT,
+  FPS_PER_MPS,
+  KPH_PER_MPH,
+  J_PER_FTLB,
+  G_PER_GRAIN,
+  MM_PER_INCH,
+  HPA_PER_INHG,
+  FORBIDDEN_CHARS_RE,
   normalizeUnitSystem,
   getUnitSystem,
   setUnitSystemState,
@@ -35,6 +45,17 @@ describe('constants & unit labels', () => {
     expect(unitLabel('energy', 'imperial')).toBe('ft·lb');
     expect(unitLabel('pressure', 'imperial')).toBe('inHg');
     expect(unitLabel('unknown', 'metric')).toBe('');
+    expect(M_PER_YARD).toBe(0.9144);
+    expect(CM_PER_INCH).toBe(2.54);
+    expect(M_PER_FOOT).toBe(0.3048);
+    expect(FPS_PER_MPS).toBeCloseTo(1 / 0.3048, 12);
+    expect(KPH_PER_MPH).toBe(1.609344);
+    expect(J_PER_FTLB).toBe(1.35582);
+    expect(G_PER_GRAIN).toBe(0.06479891);
+    expect(MM_PER_INCH).toBe(25.4);
+    expect(HPA_PER_INHG).toBe(33.8638866667);
+    expect(FORBIDDEN_CHARS_RE.test('\u0007')).toBe(true);
+    expect(FORBIDDEN_CHARS_RE.test('Match Grade 168')).toBe(false);
   });
 });
 
