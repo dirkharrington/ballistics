@@ -75,7 +75,8 @@ function _findBracket(points, distMeters) {
   if (!points || points.length === 0) return null;
   if (distMeters <= points[0].rangeMeters) return { p0: points[0], p1: points[0], t: 0 };
   const last = points[points.length - 1];
-  if (distMeters >= last.rangeMeters) return { p0: last, p1: last, t: 0 };
+  if (distMeters > last.rangeMeters) return null;
+  if (distMeters === last.rangeMeters) return { p0: last, p1: last, t: 0 };
   // Lower-bound binary search: find smallest i in [1, n-1] with points[i].rangeMeters >= distMeters.
   let lo = 1, hi = points.length - 1;
   while (lo < hi) {

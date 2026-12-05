@@ -428,6 +428,16 @@ describe('S25-12: renderRangeCard', () => {
     expect(noteRows()).toEqual(['Trajectory ends at 499 m.']);
   });
 
+  test('UX-RANGE-CARD-END-NOTE: no false early-end note when trailing point beyond non-divisible maxRange is capped out', () => {
+    const req1000 = { ...REQ, maxRangeMeters: 1000 };
+    rc.renderRangeCard([result('A', { request: req1000, points: [P0, at(990), at(1020)] })], req1000, 'metric');
+    expect(ranges()).toEqual(['0', '990']);
+    expect(noteRows()).toEqual([]);
+
+    rc.renderRangeCard([result('A', { request: req1000, points: [P0, at(800)] })], req1000, 'metric');
+    expect(noteRows()).toEqual(['Trajectory ends at 800 m.']);
+  });
+
   test.each([Infinity, '500', -5])('RC16 no early-end note when the max is %p', maxRangeMeters => {
     const request = { ...REQ, maxRangeMeters };
     rc.renderRangeCard([result('A', { request, points: [at(-10)] })], REQ, 'metric');

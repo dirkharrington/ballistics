@@ -2118,6 +2118,8 @@ tr:hover td { background: var(--bg3); }
     transform: none;
   }
   .sidebar,
+  #sidebar,
+  .sidebar-backdrop,
   .run-btn,
   .run-btn::before,
   .bullet-card,

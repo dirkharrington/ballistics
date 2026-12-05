@@ -453,7 +453,7 @@ function findZeroAngleCompiled(
   const warm = hintAngle !== undefined
     ? hintAngle
     : Math.atan2(sightHtFt + 0.5 * G_FPS2 * estT * estT, zeroFt);
-  if (warm >= ZERO_ANGLE_MIN && warm <= 0.05) {
+  if (warm >= ZERO_ANGLE_MIN && warm <= ZERO_ANGLE_MAX) {
     const f0 = evalHeightAtZero(warm, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
     if (Math.abs(f0) <= 1e-9) return warm;
     // Slight over-relaxation (1.25x Newton) accounts for sub-unity dh/dtheta under drag so [warm, x1] brackets immediately
@@ -1223,7 +1223,7 @@ export function solveTruedMV(params: TruingMVParams): number | null {
 
   let xPrev = hi, dPrev = dHigh, xCurr = hi, dCurr = dHigh, hasTwo = false;
   let prevSide = 0;
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 22; i++) {
     const span = hi - lo;
     const margin = 1e-4 * span;
     let secant = Number.NaN;
