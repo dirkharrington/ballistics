@@ -363,12 +363,15 @@ function evalHeightAtZero(
   const sixthDt = DT_S / 6;
   let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
   let x = 0, y = 0;
+  let prevX = 0, prevY = 0;
   let idx = startIdx;
 
   while (x < zeroFt) {
     const v1 = Math.sqrt(vx * vx + vy * vy);
     // horizontal-speed stop: guarantees termination under terminal-velocity fall (ADR 011)
     if (vx < 50) break;
+    prevX = x;
+    prevY = y;
     let drag1: number;
     if (v1 <= vMin) { idx = 1; drag1 = fMin; }
     else if (v1 >= vMax) { idx = last; drag1 = fMax; }
@@ -430,7 +433,8 @@ function evalHeightAtZero(
     x  += dx;
     y  += dy;
   }
-  return x >= zeroFt ? y : Number.NEGATIVE_INFINITY;
+  if (!(x >= zeroFt)) return Number.NEGATIVE_INFINITY;
+  return prevY + (zeroFt - prevX) / (x - prevX) * (y - prevY);
 }
 
 /** @internal */

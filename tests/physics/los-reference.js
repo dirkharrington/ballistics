@@ -32,13 +32,13 @@ const MAX_FLIGHT_SEC = 30;   // bounds the loop if a shot never reaches the last
  *   dt:           time step in seconds
  *   windModel:    'ode' (correct 3-D crosswind drag) or 'lag-along-los' (old bug)
  *   coriolis:     null or { latDeg, azDeg, omegaAlongTrack = 1 } (full -2Ω × v)
- *   zero:         'engine' (shared findZeroAngleFps; becomes 'own' in stage E)
+ *   zero:         'own' (independent bisection + linear interpolation) or 'engine'
  *
  * Path, wind, and lateral slopes are dimensionless (cm per cm of range); the speed slope is (m/s) per m.
  * Entries for ranges the shot never reaches are absent from the returned array.
  */
 function losReference(bullet, params, rangesM, {
-  alongGravity = 1, position = 'rk4', dt = 0.00025, windModel = 'ode', coriolis = null,
+  alongGravity = 1, position = 'rk4', dt = 0.00025, windModel = 'ode', coriolis = null, zero = 'own',
 } = {}) {
   const sound = soundSpeedFps(params.temperatureC);
   const rho = stationAirDensityRatio(
@@ -50,13 +50,10 @@ function losReference(bullet, params, rangesM, {
     : referenceDragTable(model, sound);
   const sightFt = (params.sightHeightMm ?? 38.1) / 25.4 / 12;
   const mvFps = bullet.muzzleVelocityMps * FT_PER_M;
-  const zeroAngle = findZeroAngleFps(
-    mvFps, divisor, rho, params.zeroRangeMeters * FT_PER_M, sightFt, table);
   const phi = (params.shootingAngleDegrees ?? 0) * Math.PI / 180;
   const kDrag = CD_TO_RETARD * rho / divisor;
   const windDirRad = (params.windDirectionDeg ?? 90) * Math.PI / 180;
   const crosswindFps = -params.windSpeedKph * 0.621371 * Math.sin(windDirRad) * 1.46667;
-  const muzzleAlongFps = mvFps * Math.cos(zeroAngle);
 
   const dragCoefficient = speed => {
     if (speed <= table[0][0]) return table[0][1];
@@ -66,6 +63,56 @@ function losReference(bullet, params, rangesM, {
     const [v1, c1] = table[hi];
     return c0 + (speed - v0) / (v1 - v0) * (c1 - c0);
   };
+
+  function solveOwnZeroAngle() {
+    const zeroFt = params.zeroRangeMeters * FT_PER_M;
+    const maxSteps = Math.floor(MAX_FLIGHT_SEC / dt);
+    const evalZero = ang => {
+      let X = 0, Y = 0, vx = mvFps * Math.cos(ang), vy = mvFps * Math.sin(ang);
+      let prevX = 0, prevY = 0;
+      const deriv = ([xVx, xVy]) => {
+        const speed = Math.hypot(xVx, xVy);
+        const k = kDrag * dragCoefficient(speed) * speed;
+        return [-k * xVx, -k * xVy - GRAVITY_FPS2];
+      };
+      for (let s = 0; X < zeroFt && s < maxSteps; s++) {
+        if (vx < 50) return Number.NEGATIVE_INFINITY;
+        prevX = X;
+        prevY = Y;
+        const [ax1, ay1] = deriv([vx, vy]);
+        const vx2 = vx + 0.5 * dt * ax1, vy2 = vy + 0.5 * dt * ay1;
+        const [ax2, ay2] = deriv([vx2, vy2]);
+        const vx3 = vx + 0.5 * dt * ax2, vy3 = vy + 0.5 * dt * ay2;
+        const [ax3, ay3] = deriv([vx3, vy3]);
+        const vx4 = vx + dt * ax3, vy4 = vy + dt * ay3;
+        const [ax4, ay4] = deriv([vx4, vy4]);
+        X += (dt / 6) * (vx + 2 * vx2 + 2 * vx3 + vx4);
+        Y += (dt / 6) * (vy + 2 * vy2 + 2 * vy3 + vy4);
+        vx += (dt / 6) * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
+        vy += (dt / 6) * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
+      }
+      if (!(X >= zeroFt)) return Number.NEGATIVE_INFINITY;
+      return prevY + (zeroFt - prevX) / (X - prevX) * (Y - prevY) - sightFt;
+    };
+
+    let lo = -0.05, hi = 0.5;
+    const fLo = evalZero(lo);
+    const fHi = evalZero(hi);
+    if (!(fLo < 0 && fHi >= 0)) {
+      throw new Error(`Reference zero bracket failed: fLo=${fLo}, fHi=${fHi}`);
+    }
+    while (hi - lo > 1e-12) {
+      const mid = 0.5 * (lo + hi);
+      if (evalZero(mid) < 0) lo = mid;
+      else hi = mid;
+    }
+    return 0.5 * (lo + hi);
+  }
+
+  const zeroAngle = zero === 'engine'
+    ? findZeroAngleFps(mvFps, divisor, rho, params.zeroRangeMeters * FT_PER_M, sightFt, table)
+    : solveOwnZeroAngle();
+  const muzzleAlongFps = mvFps * Math.cos(zeroAngle);
 
   // Gravity in earth axes. The along-path part is scaled by `alongGravity` for wrong variants.
   const along = GRAVITY_FPS2 * Math.sin(phi);

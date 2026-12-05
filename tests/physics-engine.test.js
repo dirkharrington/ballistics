@@ -1333,9 +1333,12 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
       for (let i = 0; i < 64; i++) {
         const mid = (lo + hi) / 2;
         let vx = mvFps * Math.cos(mid), vy = mvFps * Math.sin(mid), x = 0, y = 0;
+        let prevX = 0, prevY = 0;
         while (x < zeroFt) {
           const v1 = Math.sqrt(vx * vx + vy * vy);
           if (vx < 50) break;
+          prevX = x;
+          prevY = y;
           const k1 = refInterpolateDrag(v1, G1_TABLE) * kDrag * v1;
           const ax1 = -vx * k1, ay1 = -vy * k1 - 32.174;
           const vx2 = vx + 0.00025 * ax1, vy2 = vy + 0.00025 * ay1;
@@ -1355,7 +1358,10 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
           vx += (0.0005 / 6) * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
           vy += (0.0005 / 6) * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
         }
-        if (y < sightHtFt) lo = mid; else hi = mid;
+        const yAtZero = x >= zeroFt
+          ? prevY + ((zeroFt - prevX) / (x - prevX)) * (y - prevY)
+          : Number.NEGATIVE_INFINITY;
+        if (yAtZero < sightHtFt) lo = mid; else hi = mid;
       }
       return (lo + hi) / 2;
     }
@@ -2584,13 +2590,17 @@ describe('ELEV-1 line of sight', () => {
     }
   });
 
-  test('L19b: the zero finder integrates the vacuum parabola', () => {
+  test('Z1: the zero finder interpolates linearly between RK4 steps in vacuum (replaces L19b)', () => {
     const angle = findZeroAngleFps(
       3000, VACUUM_BC, 1, 300, 0.125, referenceDragTable('G1', soundSpeedFps(15)));
-    // the finder reads the height at the first step at or past the zero range
-    const stepFt = 3000 * Math.cos(angle) * 0.0005;
-    const x = Math.ceil(300 / stepFt) * stepFt;
-    expect(Math.abs(vacuumHeightFt(x, angle, 3000) - 0.125)).toBeLessThanOrEqual(2e-9);
+    const vxF = 3000 * Math.cos(angle);
+    const n = Math.ceil(300 / (vxF * 0.0005));
+    const x1 = (n - 1) * vxF * 0.0005;
+    const x2 = n * vxF * 0.0005;
+    const h1 = vacuumHeightFt(x1, angle, 3000);
+    const h2 = vacuumHeightFt(x2, angle, 3000);
+    const hInterp = h1 + ((300 - x1) / (x2 - x1)) * (h2 - h1);
+    expect(Math.abs(hInterp - 0.125)).toBeLessThanOrEqual(2e-9);
   });
 
   test('L19c: the solveBC objective integrates the vacuum parabola', () => {
@@ -2602,12 +2612,13 @@ describe('ELEV-1 line of sight', () => {
       .toBeLessThanOrEqual(1e-4);
   });
 
-  // L20: the zero is not interpolated (Q6), so at exactly the zero range the path may miss the
-  // line of sight by at most one engine step of travel along the local slope.
-  test.each(LEVEL_CASES)('L20: %s places the zero within one integration step', (_name, bullet, params) => {
-    const [atZero] = losReference(bullet, params, [params.zeroRangeMeters]);
-    const bound = Math.abs(atZero.pathSlope) * atZero.alongMps * 100 * 0.0005 + 1e-4;
-    expect(Math.abs(atZero.pathCm)).toBeLessThanOrEqual(bound);
+  // Z2: linearly interpolated zero places path within 1e-4 cm of the line of sight (replaces L20)
+  test.each([
+    ...LEVEL_CASES,
+    ['§6.1 bullet 300 m zero', LOS_BULLET, { ...LOS_PARAMS, zeroRangeMeters: 300 }],
+  ])('Z2: %s places the zero within 1e-4 cm', (_name, bullet, params) => {
+    const [atZero] = losReference(bullet, params, [params.zeroRangeMeters], { zero: 'engine' });
+    expect(Math.abs(atZero.pathCm)).toBeLessThanOrEqual(1e-4);
   });
 
   // E-EXT (§3.2): Federal Gold Medal Match GM308M published table, inches and fps.
