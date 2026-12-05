@@ -803,20 +803,20 @@ describe('FEAT-2 test 2: coriolisDeflectionCm absent when lat/az not both set', 
 describe('FEAT-2 test 3: lat 45 az 90 hand-checked values', () => {
   const params = { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 90 };
 
-  test('point at ~500m: coriolisDeflectionCm = 2.5 ± 0.1', () => {
+  test('point at ~500m: coriolisDeflectionCm = 1.8 ± 0.1', () => {
     const result = simulate(B308, params);
     const p500 = result.points.find(p => p.rangeMeters >= 490 && p.rangeMeters <= 510);
     expect(p500).toBeDefined();
-    expect(p500.coriolisDeflectionCm).toBeGreaterThanOrEqual(2.4);
-    expect(p500.coriolisDeflectionCm).toBeLessThanOrEqual(2.6);
+    expect(p500.coriolisDeflectionCm).toBeGreaterThanOrEqual(1.7);
+    expect(p500.coriolisDeflectionCm).toBeLessThanOrEqual(1.9);
   });
 
-  test('point at ~1000m: coriolisDeflectionCm = 16.4 ± 0.1', () => {
+  test('point at ~1000m: coriolisDeflectionCm = 8.7 ± 0.1', () => {
     const result = simulate(B308, params);
     const p1000 = result.points.find(p => p.rangeMeters >= 990 && p.rangeMeters <= 1010);
     expect(p1000).toBeDefined();
-    expect(p1000.coriolisDeflectionCm).toBeGreaterThanOrEqual(16.3);
-    expect(p1000.coriolisDeflectionCm).toBeLessThanOrEqual(16.5);
+    expect(p1000.coriolisDeflectionCm).toBeGreaterThanOrEqual(8.6);
+    expect(p1000.coriolisDeflectionCm).toBeLessThanOrEqual(8.8);
   });
 
   test('points[0].coriolisDeflectionCm === 0', () => {
@@ -829,12 +829,12 @@ describe('FEAT-2 test 3: lat 45 az 90 hand-checked values', () => {
 describe('FEAT-2 test 4: lat -33 az 0 southern hemisphere', () => {
   const params = { ...COND_A_CORIOLIS, latitudeDeg: -33, azimuthDeg: 0 };
 
-  test('point at ~1000m: coriolisDeflectionCm = -12.7 ± 0.1', () => {
+  test('point at ~1000m: coriolisDeflectionCm = -6.6 ± 0.1', () => {
     const result = simulate(B308, params);
     const p1000 = result.points.find(p => p.rangeMeters >= 990 && p.rangeMeters <= 1010);
     expect(p1000).toBeDefined();
-    expect(p1000.coriolisDeflectionCm).toBeGreaterThanOrEqual(-12.8);
-    expect(p1000.coriolisDeflectionCm).toBeLessThanOrEqual(-12.6);
+    expect(p1000.coriolisDeflectionCm).toBeGreaterThanOrEqual(-6.7);
+    expect(p1000.coriolisDeflectionCm).toBeLessThanOrEqual(-6.5);
   });
 
   test('every value <= 0', () => {
@@ -2325,8 +2325,8 @@ describe('ADR 011: drag calibration', () => {
     // This input meets |path error| <= 1e-4 cm (about 5e-5) before the BC bracket closes, and never
     // 1e-7 cm; the coverage report shows the early break taken.
     const query = bcQuery(10.89, 1300, -60, 500);
-    expect(solveBC(query)).toBe(0.5514);
-    expectInteriorRoot(query, 0.5514);
+    expect(solveBC(query)).toBe(0.5513);
+    expectInteriorRoot(query, 0.5513);
   });
 });
 

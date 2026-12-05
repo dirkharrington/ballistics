@@ -969,17 +969,9 @@ function evalSimDropCm(bullet: Bullet, simReq: TrajectoryParams, rangeM: number)
     const pts = res.points;
     const last = pts[pts.length - 1]!;
     if (last.rangeMeters < rangeM - 1e-6) return Infinity;
-    let lo = 1;
-    let hi = pts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (pts[mid]!.rangeMeters < rangeM) lo = mid + 1;
-      else hi = mid;
-    }
-    const p0 = pts[lo - 1]!;
-    const p1 = pts[lo]!;
-    const t = (rangeM - p0.rangeMeters) / (p1.rangeMeters - p0.rangeMeters);
-    return -(p0.dropCm + t * (p1.dropCm - p0.dropCm));
+    const p0 = pts[pts.length - 2]!;
+    const t = (rangeM - p0.rangeMeters) / (last.rangeMeters - p0.rangeMeters);
+    return -(p0.dropCm + t * (last.dropCm - p0.dropCm));
   } catch (_) {
     return Infinity;
   }
