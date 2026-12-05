@@ -214,7 +214,7 @@ export function encodeState(state) {
       continue;
     }
     if (key === 'tab') {
-      if (val === 'data' || val === 'tools') params.set(key, val);
+      if (val === 'data' || val === 'tools' || val === '3d') params.set(key, val);
       continue;
     }
     if (OPTIONAL_URL_KEYS.has(key) && val == null) continue;

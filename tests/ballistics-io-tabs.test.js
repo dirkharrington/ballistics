@@ -20,10 +20,21 @@ jest.mock('../app/physics/engine-async.ts', () => {
 });
 const { simulate } = require('../app/physics/engine.ts');
 const { simulateAsync } = require('../app/physics/engine-async.ts');
+jest.mock('../app/view3d.js', () => ({
+  isWebGLAvailable: jest.fn(() => true),
+  initView3D: jest.fn(() => true),
+  renderView3D: jest.fn(() => true),
+  pauseView3D: jest.fn(),
+  resumeView3D: jest.fn(),
+  destroyView3D: jest.fn(),
+  _getView3DState: jest.fn(() => ({})),
+}));
 const { onSortHeaderClick, _getSortState } = require('../app/table.js');
+const view3dMock = require('../app/view3d.js');
 const mod = require('../app/ballistics.js');
 
 beforeEach(() => {
+  jest.clearAllMocks();
   resetBallisticsTestState(mod, {
     MockChart,
     mockChartDestroy,
@@ -1239,6 +1250,7 @@ describe('S26-5: WAI-ARIA tabs keyboard navigation & URL tab persistence', () =>
     const cTab = document.getElementById('tab-charts');
     const dTab = document.getElementById('tab-data');
     const tTab = document.getElementById('tab-tools');
+    const vTab = document.getElementById('tab-3d');
 
     // Non-tab target and non-navigation key are ignored
     tablist.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
@@ -1256,25 +1268,30 @@ describe('S26-5: WAI-ARIA tabs keyboard navigation & URL tab persistence', () =>
     expect(document.activeElement).toBe(dTab);
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('data');
 
-    // ArrowRight -> tools, then ArrowRight wraps -> charts (omits tab from URL)
+    // ArrowRight -> tools -> 3d -> wraps to charts (omits tab from URL)
     dTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     await flushMicrotasks();
     expect(tTab.getAttribute('aria-selected')).toBe('true');
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('tools');
 
     tTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    await flushMicrotasks();
+    expect(vTab.getAttribute('aria-selected')).toBe('true');
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('3d');
+
+    vTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
     expect(cTab.getAttribute('aria-selected')).toBe('true');
     expect(new URLSearchParams(window.location.search).has('tab')).toBe(false);
 
-    // ArrowLeft wraps charts -> tools, Home -> charts, End -> tools
+    // ArrowLeft wraps charts -> 3d, Home -> charts, End -> 3d
     cTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
     await flushMicrotasks();
-    expect(tTab.getAttribute('aria-selected')).toBe('true');
-    tTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(vTab.getAttribute('aria-selected')).toBe('true');
+    vTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     expect(cTab.getAttribute('aria-selected')).toBe('true');
     cTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     await flushMicrotasks();
-    expect(tTab.getAttribute('aria-selected')).toBe('true');
+    expect(vTab.getAttribute('aria-selected')).toBe('true');
   });
 
   test('init restores non-default tab from URL ?tab=data and ?tab=tools, and switchTab works with omitted element', async () => {
@@ -1316,5 +1333,143 @@ describe('readoutPin unpin with populated charts', () => {
     expect(pinBtn.textContent).toBe('PIN');
     // The mock Chart's draw() should have been called at least once
     expect(mockChartDraw).toHaveBeenCalled();
+  });
+});
+
+describe('S28-3: 3D View tab lazy loading, deferred flush & focal selector', () => {
+  test('defers 3D render while inactive, flushes on #tab-3d click, pauses on leave, and switches focal/showOthers without recomputing', async () => {
+    mod.init();
+    const bullets = mod.getBuiltInBullets().slice(0, 2);
+    const req = {
+      zeroRangeMeters: 100, maxRangeMeters: 300, stepMeters: 100,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    };
+    const results = bullets.map(b => simulate(b, req));
+    mod._setBullets(mod.getBuiltInBullets());
+    mod._setSelectedIds(new Set(bullets.map(b => b.id)));
+    mod._setLastResults(results);
+
+    await mod.renderResults(results, req);
+    expect(view3dMock.renderView3D).not.toHaveBeenCalled();
+    expect(document.getElementById('view3dBulletSelect').options).toHaveLength(2);
+
+    // Activate 3D View via tab click -> lazy loads & flushes pending results
+    document.getElementById('tab-3d').click();
+    await flushMicrotasks();
+    expect(document.getElementById('view3dPanel').classList.contains('active')).toBe(true);
+    expect(view3dMock.renderView3D).toHaveBeenCalledTimes(1);
+
+    // Changing focal round and showOthers re-renders immediately without running physics
+    simulateAsync.mockClear();
+    const sel = document.getElementById('view3dBulletSelect');
+    sel.value = bullets[1].id;
+    sel.dispatchEvent(new Event('change'));
+    await flushMicrotasks();
+    expect(view3dMock.renderView3D).toHaveBeenLastCalledWith(
+      results, req, expect.objectContaining({ focalBulletId: bullets[1].id, showOthers: false }),
+    );
+
+    // Preserves previously chosen focal ID across a subsequent renderResults while active
+    const cbOthers = document.getElementById('view3dShowOthers');
+    cbOthers.checked = true;
+    cbOthers.dispatchEvent(new Event('change'));
+    await flushMicrotasks();
+    expect(view3dMock.renderView3D).toHaveBeenLastCalledWith(
+      results, req, expect.objectContaining({ focalBulletId: bullets[1].id, showOthers: true }),
+    );
+    expect(simulateAsync).not.toHaveBeenCalled();
+
+    // Selecting while already on 3D View renders immediately with preserved focal round
+    mod._setLastResults(results);
+    await mod.renderResults(results, req);
+    expect(sel.value).toBe(bullets[1].id);
+
+    // Leaving 3D View pauses rendering; returning cleanly resumes without dirty flush
+    await mod.switchTab('charts');
+    expect(view3dMock.pauseView3D).toHaveBeenCalledTimes(1);
+    await mod.switchTab('3d');
+    expect(view3dMock.initView3D).toHaveBeenCalled();
+    expect(view3dMock.resumeView3D).toHaveBeenCalled();
+
+    // Clearing selection while active clears 3D view & dropdown cleanly
+    mod.clearSelection();
+    await flushMicrotasks();
+    expect(document.getElementById('view3dBulletSelect').options).toHaveLength(0);
+    expect(view3dMock.renderView3D).toHaveBeenLastCalledWith([], {}, expect.any(Object));
+
+    // Exercises _view3dPendingReq ?? _reqForResults() fallback on select/toggle/tab-switch
+    mod._setLastResults(results);
+    cbOthers.checked = false;
+    cbOthers.dispatchEvent(new Event('change'));
+    sel.dispatchEvent(new Event('change'));
+    await flushMicrotasks();
+    await mod.switchTab('charts');
+    mod.clearSelection();
+    await mod.switchTab('3d');
+    await flushMicrotasks();
+    expect(view3dMock.renderView3D).toHaveBeenLastCalledWith([], {}, expect.any(Object));
+  });
+
+  test('ignores focal/showOthers changes when 3D panel inactive or empty, and restores ?tab=3d on init', async () => {
+    history.replaceState(null, '', '/?tab=3d');
+    mod.init();
+    await flushMicrotasks();
+    expect(document.getElementById('tab-3d').getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById('view3dPanel').classList.contains('active')).toBe(true);
+
+    // With empty lastResults, change events do not trigger renderView3D
+    view3dMock.renderView3D.mockClear();
+    const sel = document.getElementById('view3dBulletSelect');
+    sel.dispatchEvent(new Event('change'));
+    document.getElementById('view3dShowOthers').dispatchEvent(new Event('change'));
+    await flushMicrotasks();
+    expect(view3dMock.renderView3D).not.toHaveBeenCalled();
+
+    // Switch back to charts with optional 3D controls removed -> no throws
+    await mod.switchTab('charts');
+    document.getElementById('view3dBulletSelect').remove();
+    const resReq = {
+      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    };
+    const res = [simulate(mod.getBuiltInBullets()[0], resReq)];
+    await mod.renderResults(res, resReq);
+    expect(document.getElementById('chartsPanel').classList.contains('active')).toBe(true);
+  });
+
+  test('shows simulation error when lazy-loading app/view3d.js rejects cleanly', async () => {
+    jest.resetModules();
+    let fail3d = true;
+    jest.doMock('../app/view3d.js', () => {
+      if (fail3d) throw new Error('network error');
+      return {
+        isWebGLAvailable: jest.fn(() => true),
+        initView3D: jest.fn(() => true),
+        renderView3D: jest.fn(() => true),
+        pauseView3D: jest.fn(),
+        resumeView3D: jest.fn(),
+        destroyView3D: jest.fn(),
+      };
+    });
+    const isoMod = require('../app/ballistics.js');
+    isoMod.init();
+    const r = simulate(isoMod.getBuiltInBullets()[0], {
+      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    });
+    isoMod._setLastResults([r]);
+
+    // Case 1: switch to 3D without dirty results -> hits switchTab try/catch
+    await isoMod.switchTab('3d');
+    expect(document.getElementById('simulationError').hidden).toBe(false);
+
+    // Case 2: retry with dirty results -> hits _flushView3d try/catch, then recovers when online
+    await isoMod.renderResults([r], { zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100 });
+    expect(document.getElementById('simulationError').textContent).toContain('3D trajectory view');
+
+    fail3d = false;
+    await isoMod.switchTab('3d');
+    expect(document.getElementById('view3dPanel').classList.contains('active')).toBe(true);
+    jest.dontMock('../app/view3d.js');
   });
 });

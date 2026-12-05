@@ -124,6 +124,7 @@ class TubeGeometry extends BufferGeometry {
     this.radius = radius;
     this.radialSegments = radialSegments;
     this.closed = closed;
+    this.attributes.position = { count: (tubularSegments + 1) * (radialSegments + 1) };
   }
 }
 

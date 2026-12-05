@@ -14,7 +14,7 @@ import { UNIT_SYSTEMS } from './units.js';
 export const DRAG_MODELS = Object.freeze(['G1', 'G5', 'G7']);
 export const VALID_WIND_DIRS = Object.freeze([0, 45, 90, 135, 180, 225, 270, 315]);
 export const UNIT_SYSTEM_VALUES = Object.freeze([UNIT_SYSTEMS.METRIC, UNIT_SYSTEMS.IMPERIAL]);
-export const VALID_TABS = Object.freeze(['charts', 'data', 'tools']);
+export const VALID_TABS = Object.freeze(['charts', 'data', 'tools', '3d']);
 
 const _WIND_DIR_SET = new Set(VALID_WIND_DIRS);
 const _CLICK_VALUE_SET = new Set(CLICK_VALUE_IDS);
