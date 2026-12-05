@@ -1508,7 +1508,8 @@ describe('PERF-30: warm-bracket findZeroAngleFps, safeguarded secant solveBC & h
     const sightHtFt = 38.1 / 25.4 / 12;
     const unhinted = findZeroAngleFps(mvFps, 0.475, rho, zeroFt, sightHtFt, G1_TABLE);
 
-    // Warm-bracket hit
+    // Exact hint short-circuits at f0, plus warm-bracket hit
+    expect(findZeroAngleFps(mvFps, 0.475, rho, zeroFt, sightHtFt, G1_TABLE, unhinted)).toBe(unhinted);
     const hintedHit = findZeroAngleFps(mvFps, 0.475, rho, zeroFt, sightHtFt, G1_TABLE, unhinted + 0.0005);
     expect(Math.abs(hintedHit - unhinted)).toBeLessThan(1e-12);
 
@@ -1588,6 +1589,14 @@ describe('PERF-30: warm-bracket findZeroAngleFps, safeguarded secant solveBC & h
     const earlyExitBc = solveBC(steepQuery);
     expect(earlyExitBc).toBe(0.016);
     expectLowerClamp(steepQuery, earlyExitBc);
+
+    // Low-MV long-range query where probe BC=0.35 stalls infeasible while higher BC=1.2 reaches target
+    const longRes = simulate(
+      { id: 'lr', name: 'LR', bulletWeightGrams: 16.2, muzzleVelocityMps: 600, ballisticCoefficient: 1.2, bulletDiameterMm: 8.59, muzzleEnergyJoules: 2916 },
+      { zeroRangeMeters: 100, maxRangeMeters: 5000, stepMeters: 500, windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15, sightHeightMm: 38.1, shootingAngleDegrees: 0, dragModel: 'G1' },
+    );
+    const pt5000 = longRes.points.find(p => Math.abs(p.rangeMeters - 5000) < 5);
+    expect(solveBC(bcQuery(16.2, 600, pt5000.dropCm, pt5000.rangeMeters))).toBeCloseTo(1.2, 2);
   });
 });
 
@@ -2775,6 +2784,39 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
       rangeM: 25,
       observedDropCm: 50000,
     })).toBeNull();
+
+    // Custom table V4 stability + sub-vMin vel inside evalDropCmAtRangeCompiled
+    expect(solveTruedMV({
+      bullet: { ...bullet, bulletWeightGrams: 1, bulletDiameterMm: 20 },
+      req: { ...req, customDragTable: [{ mach: 0, cd: 2 }, { mach: 1, cd: 2 }, { mach: 3, cd: 2 }] },
+      rangeM: 300,
+      observedDropCm: 100,
+    })).toBeNull();
+    const subVminReq = { ...req, zeroRangeMeters: 50, maxRangeMeters: 150, customDragTable: [{ mach: 0.5, cd: 0.25 }, { mach: 1.0, cd: 0.3 }, { mach: 2.0, cd: 0.2 }] };
+    const subVminBullet = { ...bullet, muzzleVelocityMps: 160, ballisticCoefficient: 0.45 };
+    const subVminPt = simulate(subVminBullet, subVminReq).points.reduce((a, b) => Math.abs(b.rangeMeters - 100) < Math.abs(a.rangeMeters - 100) ? b : a);
+    expect(solveTruedBC({
+      bullet: { ...subVminBullet, ballisticCoefficient: 0.25 },
+      req: subVminReq,
+      rangeM: subVminPt.rangeMeters,
+      observedDropCm: -subVminPt.dropCm,
+    })).toBeGreaterThan(0);
+
+    // RK4 substage drag clamp branches (v2 <= vMin uphill & v2 >= vMax downhill) + fLo = Infinity in solveTruedBC
+    expect(simulate(
+      { ...bullet, muzzleVelocityMps: 170.20, ballisticCoefficient: 0.45 },
+      { ...req, zeroRangeMeters: 10, maxRangeMeters: 20, stepMeters: 10, shootingAngleDegrees: 45, customDragTable: [{ mach: 0.5, cd: 2 }, { mach: 1.0, cd: 2 }, { mach: 2.0, cd: 2 }] },
+    ).points.length).toBeGreaterThan(0);
+    expect(simulate(
+      { ...bullet, muzzleVelocityMps: 680.547, bulletWeightGrams: 100, bulletDiameterMm: 2, ballisticCoefficient: 0.45 },
+      { ...req, altitudeMeters: 10000, zeroRangeMeters: 10, maxRangeMeters: 20, stepMeters: 10, shootingAngleDegrees: -45, customDragTable: [{ mach: 0.5, cd: 0.001 }, { mach: 1.0, cd: 0.001 }, { mach: 2.0, cd: 0.001 }] },
+    ).points.length).toBeGreaterThan(0);
+    expect(solveTruedBC({
+      bullet: { ...bullet, muzzleVelocityMps: 250 },
+      req: { ...req, zeroRangeMeters: 50, maxRangeMeters: 1000 },
+      rangeM: 1000,
+      observedDropCm: 50000,
+    })).toBeGreaterThan(0.05);
   });
 });
 
@@ -2785,7 +2827,9 @@ describe('ENG-ACC engine accuracy', () => {
   const {
     solveBC,
     integrateTrajectoryFps,
+    simulateEnergyProfile,
   } = require('../app/physics/engine.ts');
+  const { packEnergySamples } = require('../app/physics/packed-points.ts');
 
   const BULLET_61 = {
     id: 'acc-61', name: '§6.1 10.89g G1',
@@ -2799,6 +2843,44 @@ describe('ENG-ACC engine accuracy', () => {
     altitudeMeters: 0, temperatureC: 15,
     sightHeightMm: 38.1, shootingAngleDegrees: 0, dragModel: 'G1',
   };
+
+  test('simulateEnergyProfile matches packEnergySamples(simulate(...).points) across normal, custom, hypersonic, early-stop, and fine runs', () => {
+    const fineReq = { ...PARAMS_61_BASE, maxRangeMeters: 2000, stepMeters: 0.25 };
+    expect(simulateEnergyProfile(BULLET_61, fineReq))
+      .toEqual(packEnergySamples(simulate(BULLET_61, fineReq).points));
+
+    // Covers sub-vMin, super-vMax, G7/G5, inclined angle, custom drag table, and early vx < 100 stop
+    const customTable = [{ mach: 0.5, cd: 0.25 }, { mach: 1.0, cd: 0.30 }, { mach: 2.0, cd: 0.20 }];
+    for (const [b, p] of [
+      [{ ...BULLET_61, muzzleVelocityMps: 1300 }, { ...PARAMS_61_BASE, maxRangeMeters: 200, stepMeters: 50, dragModel: 'G7', shootingAngleDegrees: 15 }],
+      [{ ...BULLET_61, muzzleVelocityMps: 160 }, { ...PARAMS_61_BASE, zeroRangeMeters: 50, maxRangeMeters: 100, stepMeters: 50, customDragTable: customTable }],
+      [{ ...BULLET_61, muzzleVelocityMps: 750 }, { ...PARAMS_61_BASE, zeroRangeMeters: 50, maxRangeMeters: 100, stepMeters: 50, customDragTable: customTable }],
+      [{ ...BULLET_61, muzzleVelocityMps: 45, ballisticCoefficient: 0.05 }, { ...PARAMS_61_BASE, zeroRangeMeters: 10, maxRangeMeters: 1000, stepMeters: 100, sightHeightMm: 0 }],
+      [{ ...BULLET_61, muzzleVelocityMps: 50, ballisticCoefficient: 0.8 }, { ...PARAMS_61_BASE, zeroRangeMeters: 10, maxRangeMeters: 200, stepMeters: 50, shootingAngleDegrees: -45, sightHeightMm: 0 }],
+    ]) {
+      expect(simulateEnergyProfile(b, p)).toEqual(packEnergySamples(simulate(b, p).points));
+    }
+
+    // Covers V4 stability error and unzeroable range error in simulateEnergyProfile
+    expect(() => simulateEnergyProfile(
+      { ...BULLET_61, ballisticCoefficient: 0.001, muzzleVelocityMps: 1500 },
+      PARAMS_61_BASE,
+    )).toThrow(TrajectoryInputError);
+    expect(() => simulateEnergyProfile(
+      { ...BULLET_61, ballisticCoefficient: 0.01, muzzleVelocityMps: 91.44 },
+      { ...PARAMS_61_BASE, zeroRangeMeters: 1000 },
+    )).toThrow(TrajectoryInputError);
+    expect(() => simulateEnergyProfile(
+      { ...BULLET_61, bulletDiameterMm: 20 },
+      { ...PARAMS_61_BASE, ballisticCoefficient: 0.01, customDragTable: [{ mach: 0, cd: 2 }, { mach: 1, cd: 2 }, { mach: 3, cd: 2 }], maxRangeMeters: 100, zeroRangeMeters: 10 },
+    )).not.toThrow();
+
+    // Custom table V4 throw inside simulateEnergyProfile
+    expect(() => simulateEnergyProfile(
+      { ...BULLET_61, bulletWeightGrams: 0.5, bulletDiameterMm: 25, muzzleVelocityMps: 2000 },
+      { ...PARAMS_61_BASE, customDragTable: [{ mach: 0, cd: 2 }, { mach: 1, cd: 2 }, { mach: 3, cd: 2 }] },
+    )).toThrow(TrajectoryInputError);
+  });
 
   function interpDrop(points, rangeM) {
     const i = points.findIndex(p => p.rangeMeters >= rangeM);

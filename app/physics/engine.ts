@@ -181,25 +181,28 @@ interface CompiledDragTable {
   readonly f: Float64Array;
   readonly dv: Float64Array;
   readonly df: Float64Array;
+  readonly slope: Float64Array;
   readonly last: number;
 }
 
 /** @internal */
 export function compileDragTable(table: DragTable): CompiledDragTable {
-  const n = table.length;
-  const v  = new Float64Array(n);
-  const f  = new Float64Array(n);
-  const dv = new Float64Array(n);
-  const df = new Float64Array(n);
+  const n     = table.length;
+  const v     = new Float64Array(n);
+  const f     = new Float64Array(n);
+  const dv    = new Float64Array(n);
+  const df    = new Float64Array(n);
+  const slope = new Float64Array(n);
   for (let i = 0; i < n; i++) {
     v[i] = table[i]![0];
     f[i] = table[i]![1];
     if (i > 0) {
-      dv[i] = v[i]! - v[i - 1]!;
-      df[i] = f[i]! - f[i - 1]!;
+      dv[i]    = v[i]! - v[i - 1]!;
+      df[i]    = f[i]! - f[i - 1]!;
+      slope[i] = df[i]! / dv[i]!;
     }
   }
-  return { v, f, dv, df, last: n - 1 };
+  return { v, f, dv, df, slope, last: n - 1 };
 }
 
 const _compiledCache = new WeakMap<DragTable, CompiledDragTable>();
@@ -349,15 +352,14 @@ function evalHeightAtZero(
   angle: number, mvFps: number, kDrag: number, zeroFt: number,
   ct: CompiledDragTable, startIdx: number
 ): number {
-  const vArr  = ct.v;
-  const fArr  = ct.f;
-  const dvArr = ct.dv;
-  const dfArr = ct.df;
-  const last  = ct.last;
-  const vMin  = vArr[0]!;
-  const vMax  = vArr[last]!;
-  const fMin  = fArr[0]!;
-  const fMax  = fArr[last]!;
+  const vArr     = ct.v;
+  const fArr     = ct.f;
+  const slopeArr = ct.slope;
+  const last     = ct.last;
+  const vMin     = vArr[0]!;
+  const vMax     = vArr[last]!;
+  const fMin     = fArr[0]!;
+  const fMax     = fArr[last]!;
 
   const halfDt  = 0.5 * DT_S;
   const sixthDt = DT_S / 6;
@@ -378,7 +380,7 @@ function evalHeightAtZero(
     else {
       while (idx > 1 && v1 <= vArr[idx - 1]!) idx--;
       while (idx < last && v1 > vArr[idx]!) idx++;
-      drag1 = fArr[idx - 1]! + ((v1 - vArr[idx - 1]!) / dvArr[idx]!) * dfArr[idx]!;
+      drag1 = fArr[idx - 1]! + (v1 - vArr[idx - 1]!) * slopeArr[idx]!;
     }
     const k1  = drag1 * kDrag * v1;
     const ax1 = -vx * k1;
@@ -387,12 +389,12 @@ function evalHeightAtZero(
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
     const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
     let i2 = idx, drag2: number;
-    if (v2 <= vMin) { i2 = 1; drag2 = fMin; }
-    else if (v2 >= vMax) { i2 = last; drag2 = fMax; }
+    if (v2 <= vMin) { drag2 = fMin; }
+    else if (v2 >= vMax) { drag2 = fMax; }
     else {
       while (i2 > 1 && v2 <= vArr[i2 - 1]!) i2--;
       while (i2 < last && v2 > vArr[i2]!) i2++;
-      drag2 = fArr[i2 - 1]! + ((v2 - vArr[i2 - 1]!) / dvArr[i2]!) * dfArr[i2]!;
+      drag2 = fArr[i2 - 1]! + (v2 - vArr[i2 - 1]!) * slopeArr[i2]!;
     }
     const k2  = drag2 * kDrag * v2;
     const ax2 = -vx2 * k2;
@@ -401,12 +403,12 @@ function evalHeightAtZero(
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
     const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
     let i3 = idx, drag3: number;
-    if (v3 <= vMin) { i3 = 1; drag3 = fMin; }
-    else if (v3 >= vMax) { i3 = last; drag3 = fMax; }
+    if (v3 <= vMin) { drag3 = fMin; }
+    else if (v3 >= vMax) { drag3 = fMax; }
     else {
       while (i3 > 1 && v3 <= vArr[i3 - 1]!) i3--;
       while (i3 < last && v3 > vArr[i3]!) i3++;
-      drag3 = fArr[i3 - 1]! + ((v3 - vArr[i3 - 1]!) / dvArr[i3]!) * dfArr[i3]!;
+      drag3 = fArr[i3 - 1]! + (v3 - vArr[i3 - 1]!) * slopeArr[i3]!;
     }
     const k3  = drag3 * kDrag * v3;
     const ax3 = -vx3 * k3;
@@ -415,12 +417,12 @@ function evalHeightAtZero(
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
     const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
     let i4 = idx, drag4: number;
-    if (v4 <= vMin) { i4 = 1; drag4 = fMin; }
-    else if (v4 >= vMax) { i4 = last; drag4 = fMax; }
+    if (v4 <= vMin) { drag4 = fMin; }
+    else if (v4 >= vMax) { drag4 = fMax; }
     else {
       while (i4 > 1 && v4 <= vArr[i4 - 1]!) i4--;
       while (i4 < last && v4 > vArr[i4]!) i4++;
-      drag4 = fArr[i4 - 1]! + ((v4 - vArr[i4 - 1]!) / dvArr[i4]!) * dfArr[i4]!;
+      drag4 = fArr[i4 - 1]! + (v4 - vArr[i4 - 1]!) * slopeArr[i4]!;
     }
     const k4  = drag4 * kDrag * v4;
     const ax4 = -vx4 * k4;
@@ -437,6 +439,64 @@ function evalHeightAtZero(
   return prevY + (zeroFt - prevX) / (x - prevX) * (y - prevY);
 }
 
+function findZeroAngleCompiled(
+  mvFps: number, kDrag: number, zeroFt: number,
+  sightHtFt: number, ct: CompiledDragTable, startIdx: number,
+  hintAngle?: number
+): number {
+  let lo = ZERO_ANGLE_MIN, hi = 0.05;
+  let hit = false;
+  let xPrev = 0, fPrev = 0, xCurr = 0, fCurr = 0;
+
+  // Vacuum parabola warm start when no hintAngle is supplied; otherwise start directly at hintAngle
+  const estT = zeroFt / mvFps;
+  const warm = hintAngle !== undefined
+    ? hintAngle
+    : Math.atan2(sightHtFt + 0.5 * G_FPS2 * estT * estT, zeroFt);
+  if (warm >= ZERO_ANGLE_MIN && warm <= 0.05) {
+    const f0 = evalHeightAtZero(warm, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
+    if (Math.abs(f0) <= 1e-9) return warm;
+    // Slight over-relaxation (1.25x Newton) accounts for sub-unity dh/dtheta under drag so [warm, x1] brackets immediately
+    const x1 = Math.min(ZERO_ANGLE_MAX, Math.max(ZERO_ANGLE_MIN, warm - 1.25 * (f0 / zeroFt)));
+    const f1 = evalHeightAtZero(x1, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
+    if (f0 < 0 && f1 >= 0) {
+      lo = warm; hi = x1; hit = true;
+      xPrev = warm; fPrev = f0; xCurr = x1; fCurr = f1;
+    } else if (f1 < 0 && f0 >= 0) {
+      lo = x1; hi = warm; hit = true;
+      xPrev = warm; fPrev = f0; xCurr = x1; fCurr = f1;
+    }
+  }
+
+  if (!hit) {
+    let fLo = evalHeightAtZero(lo, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
+    if (fLo >= 0) return Number.NaN;
+    let fHi = evalHeightAtZero(hi, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
+    while (fHi < 0 && hi < ZERO_ANGLE_MAX) {       // upward expansion 0.05 → 0.1 → 0.2 → 0.4 → 0.5
+      lo = hi; fLo = fHi;
+      hi = Math.min(hi * 2, ZERO_ANGLE_MAX);
+      fHi = evalHeightAtZero(hi, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
+    }
+    if (fHi < 0) return Number.NaN;
+    xPrev = lo; fPrev = fLo; xCurr = hi; fCurr = fHi;
+  }
+
+  // True 2-point secant with bisection safeguard
+  for (let i = 0; i < 64 && hi - lo > 1e-13; i++) {
+    const margin = 1e-6 * (hi - lo);
+    const secant = xCurr - fCurr * ((xCurr - xPrev) / (fCurr - fPrev));
+    const mid = (secant > lo + margin && secant < hi - margin)
+      ? secant
+      : (lo + hi) / 2;
+    const fMid = evalHeightAtZero(mid, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
+    if (Math.abs(fMid) <= 1e-9) { lo = hi = mid; break; }
+    xPrev = xCurr; fPrev = fCurr;
+    xCurr = mid;   fCurr = fMid;
+    if (fMid < 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
 /** @internal */
 export function findZeroAngleFps(
   mvFps: number, bc: number, rho: number, zeroFt: number,
@@ -446,53 +506,7 @@ export function findZeroAngleFps(
   const ct       = getCompiledDragTable(dragTable);
   const kDrag    = CD_TO_RETARD * rho / bc;
   const startIdx = findBracket(mvFps, ct, ct.last);
-
-  let lo = ZERO_ANGLE_MIN, hi = 0.05;
-  let fLo = 0, fHi = 0;
-  let hit = false;
-
-  if (hintAngle !== undefined) {
-    const hLo = Math.max(ZERO_ANGLE_MIN, hintAngle - 0.002);
-    const hHi = Math.min(ZERO_ANGLE_MAX, hintAngle + 0.002);
-    fLo = evalHeightAtZero(hLo, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-    if (fLo < 0) {
-      fHi = evalHeightAtZero(hHi, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-      if (fHi >= 0) {
-        lo = hLo;
-        hi = hHi;
-        hit = true;
-      }
-    }
-  }
-
-  if (!hit) {
-    fLo = evalHeightAtZero(lo, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-    if (fLo >= 0) return Number.NaN;
-    fHi = evalHeightAtZero(hi, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-    while (fHi < 0 && hi < ZERO_ANGLE_MAX) {       // upward expansion 0.05 → 0.1 → 0.2 → 0.4 → 0.5
-      lo = hi; fLo = fHi;
-      hi = Math.min(hi * 2, ZERO_ANGLE_MAX);
-      fHi = evalHeightAtZero(hi, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-    }
-    if (fHi < 0) return Number.NaN;
-  }
-
-  // Safeguarded secant with bisection fallback (PERF-16): converges in ~5–9 passes
-  // instead of 64 fixed bisection passes while matching to <1e-12 rad.
-  for (let i = 0; i < 64 && hi - lo > 1e-13; i++) {
-    const span = hi - lo;
-    // fLo can be -Infinity when the ZERO_ANGLE_MIN shot stalls before the zero range;
-    // NaN here forces the bisection fallback rather than a secant step.
-    const secant = Number.isFinite(fLo) ? hi - fHi * (span / (fHi - fLo)) : Number.NaN;
-    const margin = 0.05 * span;
-    const mid = (secant > lo + margin && secant < hi - margin)
-      ? secant
-      : (lo + hi) / 2;
-    const fMid = evalHeightAtZero(mid, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-    if (Math.abs(fMid) <= 1e-9) { lo = hi = mid; break; }
-    if (fMid < 0) { lo = mid; fLo = fMid; } else { hi = mid; fHi = fMid; }
-  }
-  return (lo + hi) / 2;
+  return findZeroAngleCompiled(mvFps, kDrag, zeroFt, sightHtFt, ct, startIdx, hintAngle);
 }
 
 /**
@@ -511,16 +525,15 @@ export function integrateTrajectoryFps(
   soundFps: number = soundSpeedFps(15),
   sightHtFt: number = 0
 ): { points: TrajectoryPoint[]; maxOrdIn: number; maxOrdRangeYd: number; supersonicLimYd: number } {
-  const ct    = getCompiledDragTable(dragTable);
-  const vArr  = ct.v;
-  const fArr  = ct.f;
-  const dvArr = ct.dv;
-  const dfArr = ct.df;
-  const last  = ct.last;
-  const vMin  = vArr[0]!;
-  const vMax  = vArr[last]!;
-  const fMin  = fArr[0]!;
-  const fMax  = fArr[last]!;
+  const ct       = getCompiledDragTable(dragTable);
+  const vArr     = ct.v;
+  const fArr     = ct.f;
+  const slopeArr = ct.slope;
+  const last     = ct.last;
+  const vMin     = vArr[0]!;
+  const vMax     = vArr[last]!;
+  const fMin     = fArr[0]!;
+  const fMax     = fArr[last]!;
 
   const kDrag         = CD_TO_RETARD * rho / bc;
   const halfDt        = 0.5 * DT_S;
@@ -549,11 +562,12 @@ export function integrateTrajectoryFps(
   let maxPathFt = -sightHtFt, maxPathX = 0, supersonicLimYd = maxRangeYd;
   let supersonicLogged = false;
   const muzzleHorizFps = vx * cosLos - vy * sinLos;
-  const windFps    = windMph * MPH_TO_FPS;
-  let idx = findBracket(mvFps, ct, last);
-  let done = false;   // ENG-TRAIL-ROW: true once a row at or past maxRange has been emitted
+  const windFps        = windMph * MPH_TO_FPS;
+  let idx              = findBracket(mvFps, ct, last);
+  const maxStopFt      = (maxRangeYd + stepYd) * 3;
+  let done             = false;   // ENG-TRAIL-ROW: true once a row at or past maxRange has been emitted
 
-  while ((x / 3) <= maxRangeYd + stepYd || !done) {
+  while (x <= maxStopFt || !done) {
     const rangeYd = x / 3;
     const vel     = Math.sqrt(vx * vx + vy * vy);
 
@@ -595,7 +609,7 @@ export function integrateTrajectoryFps(
     else {
       while (idx > 1 && vel <= vArr[idx - 1]!) idx--;
       while (idx < last && vel > vArr[idx]!) idx++;
-      drag1 = fArr[idx - 1]! + ((vel - vArr[idx - 1]!) / dvArr[idx]!) * dfArr[idx]!;
+      drag1 = fArr[idx - 1]! + (vel - vArr[idx - 1]!) * slopeArr[idx]!;
     }
     const k1  = drag1 * kDrag * vel;
     const ax1 = -vx * k1 - gAlong;
@@ -604,12 +618,12 @@ export function integrateTrajectoryFps(
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
     const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
     let i2 = idx, drag2: number;
-    if (v2 <= vMin) { i2 = 1; drag2 = fMin; }
-    else if (v2 >= vMax) { i2 = last; drag2 = fMax; }
+    if (v2 <= vMin) { drag2 = fMin; }
+    else if (v2 >= vMax) { drag2 = fMax; }
     else {
       while (i2 > 1 && v2 <= vArr[i2 - 1]!) i2--;
       while (i2 < last && v2 > vArr[i2]!) i2++;
-      drag2 = fArr[i2 - 1]! + ((v2 - vArr[i2 - 1]!) / dvArr[i2]!) * dfArr[i2]!;
+      drag2 = fArr[i2 - 1]! + (v2 - vArr[i2 - 1]!) * slopeArr[i2]!;
     }
     const k2  = drag2 * kDrag * v2;
     const ax2 = -vx2 * k2 - gAlong;
@@ -618,12 +632,12 @@ export function integrateTrajectoryFps(
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
     const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
     let i3 = idx, drag3: number;
-    if (v3 <= vMin) { i3 = 1; drag3 = fMin; }
-    else if (v3 >= vMax) { i3 = last; drag3 = fMax; }
+    if (v3 <= vMin) { drag3 = fMin; }
+    else if (v3 >= vMax) { drag3 = fMax; }
     else {
       while (i3 > 1 && v3 <= vArr[i3 - 1]!) i3--;
       while (i3 < last && v3 > vArr[i3]!) i3++;
-      drag3 = fArr[i3 - 1]! + ((v3 - vArr[i3 - 1]!) / dvArr[i3]!) * dfArr[i3]!;
+      drag3 = fArr[i3 - 1]! + (v3 - vArr[i3 - 1]!) * slopeArr[i3]!;
     }
     const k3  = drag3 * kDrag * v3;
     const ax3 = -vx3 * k3 - gAlong;
@@ -632,12 +646,12 @@ export function integrateTrajectoryFps(
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
     const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
     let i4 = idx, drag4: number;
-    if (v4 <= vMin) { i4 = 1; drag4 = fMin; }
-    else if (v4 >= vMax) { i4 = last; drag4 = fMax; }
+    if (v4 <= vMin) { drag4 = fMin; }
+    else if (v4 >= vMax) { drag4 = fMax; }
     else {
       while (i4 > 1 && v4 <= vArr[i4 - 1]!) i4--;
       while (i4 < last && v4 > vArr[i4]!) i4++;
-      drag4 = fArr[i4 - 1]! + ((v4 - vArr[i4 - 1]!) / dvArr[i4]!) * dfArr[i4]!;
+      drag4 = fArr[i4 - 1]! + (v4 - vArr[i4 - 1]!) * slopeArr[i4]!;
     }
     const k4  = drag4 * kDrag * v4;
     const ax4 = -vx4 * k4 - gAlong;
@@ -680,7 +694,7 @@ export function integrateTrajectoryFps(
   return { points, maxOrdIn: maxPathFt * 12, maxOrdRangeYd: maxPathX / 3, supersonicLimYd };
 }
 
-export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryResult {
+function prepareSim(bullet: Bullet, params: TrajectoryParams) {
   validate(bullet, params);
 
   const soundFps = soundSpeedFps(params.temperatureC);
@@ -697,8 +711,9 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
   const dragTable = dragModel === 'custom'
     ? toDragTable(params.customDragTable!, soundFps)
     : referenceDragTable(dragModel, soundFps);
+  const ct = getCompiledDragTable(dragTable);
 
-  // V4: RK4 stability guard (ADR 011 §3.9) — must run before findZeroAngleFps
+  // V4: RK4 stability guard (ADR 011 §3.9) — must run before zero finder
   const v4MaxCd = dragModel === 'custom'
     ? Math.max(...params.customDragTable!.map(r => r.cd))
     : MAX_CD_REF[dragModel as ReferenceDragModel];
@@ -712,6 +727,20 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
         ? 'small enough relative to bullet weight for this muzzle velocity and drag table (integration stability)'
         : 'large enough for this muzzle velocity and drag model (integration stability)');
   }
+
+  const sightHtFt = (params.sightHeightMm ?? 38.1) / 25.4 / 12;
+  const losRad    = (params.shootingAngleDegrees ?? 0) * Math.PI / 180;
+  // zeroed once, on level ground: the bore-to-sight angle does not depend on the shooting angle
+  const zeroFt    = params.zeroRangeMeters * FT_PER_M;
+  const startIdx  = findBracket(mvFps, ct, ct.last);
+  const angle     = findZeroAngleCompiled(mvFps, CD_TO_RETARD * rho / divisor, zeroFt, sightHtFt, ct, startIdx);
+  if (Number.isNaN(angle)) throw new TrajectoryInputError('zeroRangeMeters', 'within reach of this projectile (no launch angle between -0.05 and 0.5 rad zeroes it)');
+
+  return { soundFps, mvFps, wLbs, rho, dragModel, divisor, dragTable, ct, sightHtFt, losRad, startIdx, angle };
+}
+
+export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryResult {
+  const { soundFps, mvFps, wLbs, rho, dragModel, divisor, dragTable, sightHtFt, losRad, angle } = prepareSim(bullet, params);
 
   const twist  = params.twistRateInchesPerTurn;
   const lat = params.latitudeDeg;
@@ -729,13 +758,6 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
       ? 2 * EARTH_OMEGA_RADS * Math.cos(latRad) * Math.sin(azRad)
       : null,
   };
-
-  const sightHtFt = (params.sightHeightMm ?? 38.1) / 25.4 / 12;
-  const losRad    = (params.shootingAngleDegrees ?? 0) * Math.PI / 180;
-  // zeroed once, on level ground: the bore-to-sight angle does not depend on the shooting angle
-  const zeroFt    = params.zeroRangeMeters * FT_PER_M;
-  const angle     = findZeroAngleFps(mvFps, divisor, rho, zeroFt, sightHtFt, dragTable);
-  if (Number.isNaN(angle)) throw new TrajectoryInputError('zeroRangeMeters', 'within reach of this projectile (no launch angle between -0.05 and 0.5 rad zeroes it)');
 
   const totalWindMph  = params.windSpeedKph * MPH_PER_KPH;
   const windDirRad    = ((params.windDirectionDeg ?? 90) * Math.PI) / 180;
@@ -769,29 +791,23 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
   };
 }
 
-/**
- * Lightweight single-scalar evaluation of the path relative to the line of sight at targetFt,
- * on level fire, for BC back-calculation (PERF-17).
- * Avoids allocating TrajectoryPoint objects or computing unused spin/Coriolis/energy fields.
- * @internal
- */
-export function evalDropCmAtRange(
+function evalDropCmAtRangeCompiled(
   mvFps: number, bc: number, rho: number, zeroFt: number,
-  sightHtFt: number, targetFt: number, dragTable: DragTable, startIdx: number,
-  hintAngle?: number
+  sightHtFt: number, targetFt: number, ct: CompiledDragTable, startIdx: number,
+  gAlong: number, gPerp: number, hintAngle?: number
 ): { dropCm: number; angle: number } | null {
-  const angle     = findZeroAngleFps(mvFps, bc, rho, zeroFt, sightHtFt, dragTable, hintAngle);
+  const kDrag     = CD_TO_RETARD * rho / bc;
+  const angle     = findZeroAngleCompiled(mvFps, kDrag, zeroFt, sightHtFt, ct, startIdx, hintAngle);
   if (Number.isNaN(angle)) return null;
-  const ct        = getCompiledDragTable(dragTable);
   const vArr      = ct.v;
   const fArr      = ct.f;
-  const dvArr     = ct.dv;
-  const dfArr     = ct.df;
+  const slopeArr  = ct.slope;
   const last      = ct.last;
+  const vMin      = vArr[0]!;
   const vMax      = vArr[last]!;
+  const fMin      = fArr[0]!;
   const fMax      = fArr[last]!;
 
-  const kDrag     = CD_TO_RETARD * rho / bc;
   const halfDt    = 0.5 * DT_S;
   const sixthDt   = DT_S / 6;
   let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
@@ -807,54 +823,58 @@ export function evalDropCmAtRange(
     prevY = y;
 
     let drag1: number;
-    if (vel >= vMax) { idx = last; drag1 = fMax; }
+    if (vel <= vMin) { idx = 1; drag1 = fMin; }
+    else if (vel >= vMax) { idx = last; drag1 = fMax; }
     else {
       while (idx > 1 && vel <= vArr[idx - 1]!) idx--;
       while (idx < last && vel > vArr[idx]!) idx++;
-      drag1 = fArr[idx - 1]! + ((vel - vArr[idx - 1]!) / dvArr[idx]!) * dfArr[idx]!;
+      drag1 = fArr[idx - 1]! + (vel - vArr[idx - 1]!) * slopeArr[idx]!;
     }
     const k1  = drag1 * kDrag * vel;
-    const ax1 = -vx * k1;
-    const ay1 = -vy * k1 - G_FPS2;
+    const ax1 = -vx * k1 - gAlong;
+    const ay1 = -vy * k1 - gPerp;
 
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
     const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
     let i2 = idx, drag2: number;
-    if (v2 >= vMax) { i2 = last; drag2 = fMax; }
+    if (v2 <= vMin) { drag2 = fMin; }
+    else if (v2 >= vMax) { drag2 = fMax; }
     else {
       while (i2 > 1 && v2 <= vArr[i2 - 1]!) i2--;
       while (i2 < last && v2 > vArr[i2]!) i2++;
-      drag2 = fArr[i2 - 1]! + ((v2 - vArr[i2 - 1]!) / dvArr[i2]!) * dfArr[i2]!;
+      drag2 = fArr[i2 - 1]! + (v2 - vArr[i2 - 1]!) * slopeArr[i2]!;
     }
     const k2  = drag2 * kDrag * v2;
-    const ax2 = -vx2 * k2;
-    const ay2 = -vy2 * k2 - G_FPS2;
+    const ax2 = -vx2 * k2 - gAlong;
+    const ay2 = -vy2 * k2 - gPerp;
 
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
     const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
     let i3 = idx, drag3: number;
-    if (v3 >= vMax) { i3 = last; drag3 = fMax; }
+    if (v3 <= vMin) { drag3 = fMin; }
+    else if (v3 >= vMax) { drag3 = fMax; }
     else {
       while (i3 > 1 && v3 <= vArr[i3 - 1]!) i3--;
       while (i3 < last && v3 > vArr[i3]!) i3++;
-      drag3 = fArr[i3 - 1]! + ((v3 - vArr[i3 - 1]!) / dvArr[i3]!) * dfArr[i3]!;
+      drag3 = fArr[i3 - 1]! + (v3 - vArr[i3 - 1]!) * slopeArr[i3]!;
     }
     const k3  = drag3 * kDrag * v3;
-    const ax3 = -vx3 * k3;
-    const ay3 = -vy3 * k3 - G_FPS2;
+    const ax3 = -vx3 * k3 - gAlong;
+    const ay3 = -vy3 * k3 - gPerp;
 
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
     const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
     let i4 = idx, drag4: number;
-    if (v4 >= vMax) { i4 = last; drag4 = fMax; }
+    if (v4 <= vMin) { drag4 = fMin; }
+    else if (v4 >= vMax) { drag4 = fMax; }
     else {
       while (i4 > 1 && v4 <= vArr[i4 - 1]!) i4--;
       while (i4 < last && v4 > vArr[i4]!) i4++;
-      drag4 = fArr[i4 - 1]! + ((v4 - vArr[i4 - 1]!) / dvArr[i4]!) * dfArr[i4]!;
+      drag4 = fArr[i4 - 1]! + (v4 - vArr[i4 - 1]!) * slopeArr[i4]!;
     }
     const k4  = drag4 * kDrag * v4;
-    const ax4 = -vx4 * k4;
-    const ay4 = -vy4 * k4 - G_FPS2;
+    const ax4 = -vx4 * k4 - gAlong;
+    const ay4 = -vy4 * k4 - gPerp;
 
     const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
     const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
@@ -870,6 +890,128 @@ export function evalDropCmAtRange(
     dropCm: (yAtTarget - sightHtFt) * 12 * CM_PER_INCH,
     angle,
   };
+}
+
+/**
+ * Zero-allocation `[rangeMeters, energyJoules]` stream for Effective Range (S25-8).
+ * Avoids building full `TrajectoryPoint` objects or computing drop/wind/spin/Coriolis fields.
+ */
+export function simulateEnergyProfile(bullet: Bullet, params: TrajectoryParams): Float64Array<ArrayBuffer> {
+  const { mvFps, wLbs, rho, divisor, ct, losRad, startIdx, angle } = prepareSim(bullet, params);
+
+  const maxRangeYd = params.maxRangeMeters / M_PER_YARD;
+  const stepYd     = params.stepMeters / M_PER_YARD;
+  const estSamples = Math.ceil(maxRangeYd / stepYd) + 4;
+  const buf = new Float64Array(estSamples * 2);
+  let len = 0;
+
+  const vArr     = ct.v, fArr = ct.f, slopeArr = ct.slope, last = ct.last;
+  const vMin     = vArr[0]!, vMax = vArr[last]!, fMin = fArr[0]!, fMax = fArr[last]!;
+  const kDrag    = CD_TO_RETARD * rho / divisor;
+  const halfDt   = 0.5 * DT_S;
+  const sixthDt  = DT_S / 6;
+  const energyFactor = 0.5 * (wLbs / G_FPS2) * J_PER_FTLB;
+  const gAlong   = G_FPS2 * Math.sin(losRad);
+  const gPerp    = G_FPS2 * Math.cos(losRad);
+
+  let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
+  let x = 0, y = 0;
+  let nextYd = 0;
+  let idx = startIdx;
+  const maxStopFt = (maxRangeYd + stepYd) * 3;
+  let done = false;
+
+  while (x <= maxStopFt || !done) {
+    const rangeYd = x / 3;
+    const vel     = Math.sqrt(vx * vx + vy * vy);
+
+    if (!done && rangeYd >= nextYd - 0.01) {
+      buf[len++] = Math.round(rangeYd * M_PER_YARD * 10) / 10;
+      buf[len++] = Math.round(energyFactor * vel * vel * 10) / 10;
+      if (rangeYd >= maxRangeYd - 0.01) done = true;
+      nextYd += stepYd;
+    }
+
+    let drag1: number;
+    if (vel <= vMin) { idx = 1; drag1 = fMin; }
+    else if (vel >= vMax) { idx = last; drag1 = fMax; }
+    else {
+      while (idx > 1 && vel <= vArr[idx - 1]!) idx--;
+      while (idx < last && vel > vArr[idx]!) idx++;
+      drag1 = fArr[idx - 1]! + (vel - vArr[idx - 1]!) * slopeArr[idx]!;
+    }
+    const k1  = drag1 * kDrag * vel;
+    const ax1 = -vx * k1 - gAlong;
+    const ay1 = -vy * k1 - gPerp;
+
+    const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
+    const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
+    let i2 = idx, drag2: number;
+    if (v2 <= vMin) { drag2 = fMin; }
+    else if (v2 >= vMax) { drag2 = fMax; }
+    else {
+      while (i2 > 1 && v2 <= vArr[i2 - 1]!) i2--;
+      while (i2 < last && v2 > vArr[i2]!) i2++;
+      drag2 = fArr[i2 - 1]! + (v2 - vArr[i2 - 1]!) * slopeArr[i2]!;
+    }
+    const k2  = drag2 * kDrag * v2;
+    const ax2 = -vx2 * k2 - gAlong;
+    const ay2 = -vy2 * k2 - gPerp;
+
+    const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
+    const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
+    let i3 = idx, drag3: number;
+    if (v3 <= vMin) { drag3 = fMin; }
+    else if (v3 >= vMax) { drag3 = fMax; }
+    else {
+      while (i3 > 1 && v3 <= vArr[i3 - 1]!) i3--;
+      while (i3 < last && v3 > vArr[i3]!) i3++;
+      drag3 = fArr[i3 - 1]! + (v3 - vArr[i3 - 1]!) * slopeArr[i3]!;
+    }
+    const k3  = drag3 * kDrag * v3;
+    const ax3 = -vx3 * k3 - gAlong;
+    const ay3 = -vy3 * k3 - gPerp;
+
+    const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
+    const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
+    let i4 = idx, drag4: number;
+    if (v4 <= vMin) { drag4 = fMin; }
+    else if (v4 >= vMax) { drag4 = fMax; }
+    else {
+      while (i4 > 1 && v4 <= vArr[i4 - 1]!) i4--;
+      while (i4 < last && v4 > vArr[i4]!) i4++;
+      drag4 = fArr[i4 - 1]! + (v4 - vArr[i4 - 1]!) * slopeArr[i4]!;
+    }
+    const k4  = drag4 * kDrag * v4;
+    const ax4 = -vx4 * k4 - gAlong;
+    const ay4 = -vy4 * k4 - gPerp;
+
+    const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);
+    const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
+    vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
+    vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
+    x  += dx;
+    y  += dy;
+    if (vx < MIN_VEL_FPS) break;
+  }
+
+  return buf.slice(0, len);
+}
+
+/**
+ * Lightweight single-scalar evaluation of the path relative to the line of sight at targetFt,
+ * on level fire, for BC back-calculation (PERF-17).
+ * Avoids allocating TrajectoryPoint objects or computing unused spin/Coriolis/energy fields.
+ * @internal
+ */
+export function evalDropCmAtRange(
+  mvFps: number, bc: number, rho: number, zeroFt: number,
+  sightHtFt: number, targetFt: number, dragTable: DragTable, startIdx: number,
+  hintAngle?: number
+): { dropCm: number; angle: number } | null {
+  return evalDropCmAtRangeCompiled(
+    mvFps, bc, rho, zeroFt, sightHtFt, targetFt, getCompiledDragTable(dragTable), startIdx, 0, G_FPS2, hintAngle,
+  );
 }
 
 /** Zero range assumed by the BC back-calculator (m). */
@@ -915,37 +1057,64 @@ export function solveBC(params: SolveBCParams): number | null {
   const startIdx = findBracket(mvFps, g1Ct, g1Ct.last);
 
   // Feasible lower bound (ADR 011 §3.9 + §4.1 item 6): start from the stability floor, then
-  // double lo until the projectile reaches max(target, zero).
+  // double lo until the projectile reaches targetFt (targetFt > zeroFt is already guaranteed above).
   const bcStable = CD_TO_RETARD * rho * MAX_CD_REF.G1 * mvFps * DT_S / STABILITY_LIMIT;
-  const probeFt = Math.max(targetFt, zeroFt);
   let lo = Math.max(0.001, bcStable), hi = 1.5;
   if (lo >= hi) return null;
-  while (lo < hi && evalDropCmAtRange(mvFps, lo, rho, zeroFt, sightHtFt, probeFt, g1, startIdx) === null) {
-    lo = Math.min(lo * 2, hi);
-  }
-  const resLo = evalDropCmAtRange(mvFps, lo, rho, zeroFt, sightHtFt, targetFt, g1, startIdx);
-  if (resLo === null) return null;
-  let fLo = resLo.dropCm - measuredDropCm;
-  let hintAngle = resLo.angle;
-  if (fLo >= 0) return Math.round(lo * 10000) / 10000;
 
-  const resHi = evalDropCmAtRange(mvFps, hi, rho, zeroFt, sightHtFt, targetFt, g1, startIdx, hintAngle)!;
+  // Evaluate hi = 1.5 first to anchor the upper endpoint & zero-angle hint
+  const resHi = evalDropCmAtRangeCompiled(mvFps, hi, rho, zeroFt, sightHtFt, targetFt, g1Ct, startIdx, 0, G_FPS2);
+  if (resHi === null) return null;
   let fHi = resHi.dropCm - measuredDropCm;
-  hintAngle = resHi.angle;
+  let hintAngle = resHi.angle;
   if (fHi <= 0) return hi;
+
+  // Probe near 0.35 first to skip ~7 low-BC calls for typical BC >= 0.35 while preserving exact lo doubling for low-BC queries
+  let fLo = 0;
+  let xPrev = hi, fPrev = fHi, xCurr = hi, fCurr = fHi;
+  let hasBracketLo = false;
+  const rProbe = evalDropCmAtRangeCompiled(mvFps, 0.35, rho, zeroFt, sightHtFt, targetFt, g1Ct, startIdx, 0, G_FPS2, hintAngle);
+  if (rProbe === null) {
+    lo = 0.35;
+  } else {
+    hintAngle = rProbe.angle;
+    const fProbe = rProbe.dropCm - measuredDropCm;
+    xCurr = 0.35; fCurr = fProbe;
+    if (fProbe < 0) {
+      lo = 0.35;
+      fLo = fProbe;
+      hasBracketLo = true;
+    } else {
+      hi = 0.35;
+      fHi = fProbe;
+    }
+  }
+  if (!hasBracketLo) {
+    let resLo = evalDropCmAtRangeCompiled(mvFps, lo, rho, zeroFt, sightHtFt, targetFt, g1Ct, startIdx, 0, G_FPS2, hintAngle);
+    while (resLo === null) {
+      lo = Math.min(lo * 2, hi);
+      resLo = evalDropCmAtRangeCompiled(mvFps, lo, rho, zeroFt, sightHtFt, targetFt, g1Ct, startIdx, 0, G_FPS2, hintAngle);
+    }
+    hintAngle = resLo.angle;
+    fLo = resLo.dropCm - measuredDropCm;
+    if (fLo >= 0) return Math.round(lo * 10000) / 10000;
+    xPrev = hi; fPrev = fHi; xCurr = lo; fCurr = fLo;
+  }
 
   let mid = (lo + hi) / 2;
   let prevSide = 0;
-  for (let i = 0; i < 40 && hi - lo > 1e-5; i++) {
+  for (let i = 0; i < 40 && hi - lo > 0.0002; i++) {
     const span = hi - lo;
-    const margin = 0.05 * span;
-    const secant = hi - fHi * (span / (fHi - fLo));
+    const margin = 1e-4 * span;
+    const invPrev = 1 / xPrev, invCurr = 1 / xCurr;
+    const secant = 1 / (invCurr - fCurr * ((invCurr - invPrev) / (fCurr - fPrev)));
     mid = (secant > lo + margin && secant < hi - margin)
       ? secant
       : (lo + hi) / 2;
-    const resMid = evalDropCmAtRange(mvFps, mid, rho, zeroFt, sightHtFt, targetFt, g1, startIdx, hintAngle)!;
+    const resMid = evalDropCmAtRangeCompiled(mvFps, mid, rho, zeroFt, sightHtFt, targetFt, g1Ct, startIdx, 0, G_FPS2, hintAngle)!;
     hintAngle = resMid.angle;
     const fMid = resMid.dropCm - measuredDropCm;
+    xPrev = xCurr; fPrev = fCurr; xCurr = mid; fCurr = fMid;
     if (Math.abs(fMid) <= SOLVE_BC_PATH_TOL_CM) break;
     if (fMid < 0) {
       lo = mid;
@@ -962,19 +1131,66 @@ export function solveBC(params: SolveBCParams): number | null {
   return Math.round(mid * 10000) / 10000;
 }
 
-/** Simulated positive below-LoS drop (cm) at `rangeM`, or `Infinity` when unreachable. */
-function evalSimDropCm(bullet: Bullet, simReq: TrajectoryParams, rangeM: number): number {
-  try {
-    const res = simulate(bullet, simReq);
-    const pts = res.points;
-    const last = pts[pts.length - 1]!;
-    if (last.rangeMeters < rangeM - 1e-6) return Infinity;
-    const p0 = pts[pts.length - 2]!;
-    const t = (rangeM - p0.rangeMeters) / (last.rangeMeters - p0.rangeMeters);
-    return -(p0.dropCm + t * (last.dropCm - p0.dropCm));
-  } catch (_) {
-    return Infinity;
+/** Precomputed setup context for fast truing evaluations. */
+interface TruingCtx {
+  readonly rho: number;
+  readonly divisor: number;
+  readonly ct: CompiledDragTable;
+  readonly v4MaxCd: number;
+  readonly zeroFt: number;
+  readonly targetFt: number;
+  readonly sightHtFt: number;
+  readonly gAlong: number;
+  readonly gPerp: number;
+}
+
+function buildTruingCtx(bullet: Bullet, simReq: TrajectoryParams, rangeM: number): TruingCtx {
+  const soundFps = soundSpeedFps(simReq.temperatureC);
+  const rho = stationAirDensityRatio(
+    simReq.altitudeMeters * FT_PER_M,
+    simReq.temperatureC * 9 / 5 + 32,
+    simReq.pressureHpa,
+    simReq.humidityPercent,
+  );
+  const { model: dragModel, divisor } = resolveDrag(bullet, simReq);
+  const dragTable = dragModel === 'custom'
+    ? toDragTable(simReq.customDragTable!, soundFps)
+    : referenceDragTable(dragModel, soundFps);
+  const ct = getCompiledDragTable(dragTable);
+  const v4MaxCd = dragModel === 'custom'
+    ? Math.max(...simReq.customDragTable!.map(r => r.cd))
+    : MAX_CD_REF[dragModel as ReferenceDragModel];
+  const losRad = (simReq.shootingAngleDegrees ?? 0) * Math.PI / 180;
+  return {
+    rho,
+    divisor,
+    ct,
+    v4MaxCd,
+    zeroFt: simReq.zeroRangeMeters * FT_PER_M,
+    targetFt: rangeM * FT_PER_M,
+    sightHtFt: (simReq.sightHeightMm ?? 38.1) / 25.4 / 12,
+    gAlong: G_FPS2 * Math.sin(losRad),
+    gPerp:  G_FPS2 * Math.cos(losRad),
+  };
+}
+
+/** Zero-allocation positive below-LoS drop (cm) at `targetFt`, or `Infinity` when unstable/unreachable. */
+function evalTruingDrop(
+  ctx: TruingCtx,
+  mvMps: number,
+  bc: number,
+  hintAngle?: number,
+): { dropCm: number; angle: number | undefined } {
+  const mvFps = mvMps * FPS_PER_MPS;
+  if (CD_TO_RETARD * ctx.rho * ctx.v4MaxCd * mvFps * DT_S / bc > STABILITY_LIMIT) {
+    return { dropCm: Infinity, angle: hintAngle };
   }
+  const startIdx = findBracket(mvFps, ctx.ct, ctx.ct.last);
+  const res = evalDropCmAtRangeCompiled(
+    mvFps, bc, ctx.rho, ctx.zeroFt, ctx.sightHtFt, ctx.targetFt, ctx.ct, startIdx, ctx.gAlong, ctx.gPerp, hintAngle,
+  );
+  if (res === null) return { dropCm: Infinity, angle: hintAngle };
+  return { dropCm: -res.dropCm, angle: res.angle };
 }
 
 /**
@@ -994,17 +1210,53 @@ export function solveTruedMV(params: TruingMVParams): number | null {
   const simReq: TrajectoryParams = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
   validate(bullet, simReq);
 
+  const ctx = buildTruingCtx(bullet, simReq, rangeM);
   let lo = 50;
   let hi = 9999;
-  const dLow = evalSimDropCm({ ...bullet, muzzleVelocityMps: lo }, simReq, rangeM) - observedDropCm;
-  const dHigh = evalSimDropCm({ ...bullet, muzzleVelocityMps: hi }, simReq, rangeM) - observedDropCm;
-  if (!(dLow >= 0) || !(dHigh <= 0)) return null;
+  const rHigh = evalTruingDrop(ctx, hi, ctx.divisor);
+  let dHigh = rHigh.dropCm - observedDropCm;
+  if (!(dHigh <= 0)) return null;
+  let hintAngle = rHigh.angle;
+  const rLow = evalTruingDrop(ctx, lo, ctx.divisor, hintAngle);
+  let dLow = rLow.dropCm - observedDropCm;
+  if (!(dLow >= 0)) return null;
 
+  let xPrev = hi, dPrev = dHigh, xCurr = hi, dCurr = dHigh, hasTwo = false;
+  let prevSide = 0;
   for (let i = 0; i < 40; i++) {
-    const mid = (lo + hi) / 2;
-    const dMid = evalSimDropCm({ ...bullet, muzzleVelocityMps: mid }, simReq, rangeM) - observedDropCm;
+    const span = hi - lo;
+    const margin = 1e-4 * span;
+    let secant = Number.NaN;
+    if (i === 0) {
+      secant = Math.min(hi - 1, Math.max(lo + 1, bullet.muzzleVelocityMps));
+    } else if (hasTwo && Number.isFinite(dPrev) && dCurr !== dPrev) {
+      const uP = 1 / (xPrev * xPrev), uC = 1 / (xCurr * xCurr);
+      const uNext = uC - dCurr * ((uC - uP) / (dCurr - dPrev));
+      if (uNext > 0) secant = 1 / Math.sqrt(uNext);
+    }
+    const mid = (secant > lo + margin && secant < hi - margin)
+      ? secant
+      : (lo + hi) / 2;
+    const rMid = evalTruingDrop(ctx, mid, ctx.divisor, hintAngle);
+    hintAngle = rMid.angle;
+    const dMid = rMid.dropCm - observedDropCm;
     if (Math.abs(dMid) <= 0.05) return mid;
-    if (dMid > 0) lo = mid; else hi = mid;
+    if (Number.isFinite(dMid)) {
+      xPrev = xCurr; dPrev = dCurr; xCurr = mid; dCurr = dMid; hasTwo = xPrev !== xCurr;
+    } else {
+      hasTwo = false;
+    }
+    if (dMid > 0) {
+      lo = mid;
+      dLow = dMid;
+      if (prevSide === 1) dHigh *= 0.5;
+      prevSide = 1;
+    } else {
+      hi = mid;
+      dHigh = dMid;
+      if (prevSide === -1 && Number.isFinite(dLow)) dLow *= 0.5;
+      prevSide = -1;
+    }
   }
   return (lo + hi) / 2;
 }
@@ -1029,18 +1281,51 @@ export function solveTruedBC(params: TruingBCParams): number | null {
     : req.dragModel === 'G5'
       ? 'ballisticCoefficientG5'
       : 'ballisticCoefficient';
-  validate({ ...bullet, [bcField]: 0.5 }, simReq);
+  const probedBullet = { ...bullet, [bcField]: 0.5 };
+  validate(probedBullet, simReq);
 
-  const dropFor = (bc: number) => evalSimDropCm({ ...bullet, [bcField]: bc }, simReq, rangeM) - observedDropCm;
+  const ctx = buildTruingCtx(probedBullet, simReq, rangeM);
   let lo = 0.05;
   let hi = 1.5;
-  const fLo = dropFor(lo);
-  const fHi = dropFor(hi);
-  if (!(fLo >= 0) || !(fHi <= 0)) return null;
+  const rHi = evalTruingDrop(ctx, bullet.muzzleVelocityMps, hi);
+  let fHi = rHi.dropCm - observedDropCm;
+  if (!(fHi <= 0)) return null;
+  let hintAngle = rHi.angle;
+  const rLo = evalTruingDrop(ctx, bullet.muzzleVelocityMps, lo, hintAngle);
+  let fLo = rLo.dropCm - observedDropCm;
+  if (!(fLo >= 0)) return null;
 
-  while (hi - lo > 0.0001) {
-    const mid = (lo + hi) / 2;
-    if (dropFor(mid) > 0) lo = mid; else hi = mid;
+  let xPrev = hi, fPrev = fHi, xCurr = hi, fCurr = fHi;
+  let prevSide = 0;
+  let mid = (lo + hi) / 2;
+  for (let i = 0; i < 40 && hi - lo > 0.0001; i++) {
+    const span = hi - lo;
+    const margin = 1e-4 * span;
+    let secant = Number.NaN;
+    if (i === 0) {
+      secant = 0.45;
+    } else if (xPrev !== xCurr && fCurr !== fPrev) {
+      const invPrev = 1 / xPrev, invCurr = 1 / xCurr;
+      secant = 1 / (invCurr - fCurr * ((invCurr - invPrev) / (fCurr - fPrev)));
+    }
+    mid = (secant > lo + margin && secant < hi - margin)
+      ? secant
+      : (lo + hi) / 2;
+    const rMid = evalTruingDrop(ctx, bullet.muzzleVelocityMps, mid, hintAngle);
+    hintAngle = rMid.angle;
+    const fMid = rMid.dropCm - observedDropCm;
+    xPrev = xCurr; fPrev = fCurr; xCurr = mid; fCurr = fMid;
+    if (fMid > 0) {
+      lo = mid;
+      fLo = fMid;
+      if (prevSide === 1) fHi *= 0.5;
+      prevSide = 1;
+    } else {
+      hi = mid;
+      fHi = fMid;
+      if (prevSide === -1 && Number.isFinite(fLo)) fLo *= 0.5;
+      prevSide = -1;
+    }
   }
-  return (lo + hi) / 2;
+  return mid;
 }
