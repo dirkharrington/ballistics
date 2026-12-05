@@ -25,6 +25,16 @@ module.exports = {
   launch: {
     headless: true,
     ...(executablePath ? { executablePath } : {}),
-    args: ['--no-sandbox', '--disable-setuid-sandbox'],
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-sync',
+      '--no-first-run',
+      '--disable-default-apps',
+      '--metrics-recording-only',
+      '--mute-audio',
+    ],
   },
 };

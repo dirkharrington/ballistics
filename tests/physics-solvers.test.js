@@ -129,13 +129,14 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
         if (v <= table[0][0]) return table[0][1];
         const last = table.length - 1;
         if (v >= table[last][0]) return table[last][1];
-        for (let j = 1; j <= last; j++) {
-          if (v <= table[j][0]) {
-            const t = (v - table[j - 1][0]) / (table[j][0] - table[j - 1][0]);
-            return table[j - 1][1] + t * (table[j][1] - table[j - 1][1]);
-          }
+        let loB = 1, hiB = last;
+        while (loB < hiB) {
+          const midB = (loB + hiB) >> 1;
+          if (table[midB][0] < v) loB = midB + 1;
+          else hiB = midB;
         }
-        return Number.NaN;
+        const t = (v - table[loB - 1][0]) / (table[loB][0] - table[loB - 1][0]);
+        return table[loB - 1][1] + t * (table[loB][1] - table[loB - 1][1]);
       }
 
       let lo = -0.05, hi = 0.5;
@@ -611,7 +612,7 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
       observedDropCm: 50000,
     })).toBeNull();
 
-    // Reachability cliff + short-stop at range=1500, zero=50 forces loop through all 40 iterations
+    // Reachability cliff + short-stop at range=1500, zero=50 forces loop exhaustion
     const cliff = solveTruedMV({
       bullet: { ...bullet, ballisticCoefficient: 0.2 },
       req: { ...req, zeroRangeMeters: 50 },
@@ -620,11 +621,11 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
     });
     expect(cliff === null || typeof cliff === 'number').toBe(true);
 
-    // zeroRangeMeters = 500 exceeds mvLow = 50 m/s reach so simulate throws and catch returns Infinity
+    // zeroRangeMeters = 250 exceeds mvLow = 50 m/s reach so simulate throws and catch returns Infinity
     const steepSolved = solveTruedMV({
       bullet,
-      req: { ...req, zeroRangeMeters: 500 },
-      rangeM: 500,
+      req: { ...req, zeroRangeMeters: 250 },
+      rangeM: 250,
       observedDropCm: 50000,
     });
     expect(steepSolved).toBeGreaterThan(50);

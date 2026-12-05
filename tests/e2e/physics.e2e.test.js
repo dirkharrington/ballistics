@@ -22,69 +22,61 @@ async function dropAtRange(targetRange) {
 }
 
 describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
-  it('S25-1-1: G1 drop at 500m/100m zero is between 150 cm and 450 cm', async () => {
-    await loadApp(true);
-    await waitForResults(1);
+  describe('G1 baseline & G7 divergence', () => {
+    beforeAll(async () => {
+      await loadApp(true);
+      await waitForResults(1);
 
-    // Navigate to data table (lazy-loaded; also triggers render of current results)
-    await page.click('#tab-data');
-    await page.waitForFunction(
-      () =>
-        document.getElementById('dataPanel')?.classList.contains('active') &&
-        document.querySelectorAll('#tableBody tr').length > 5,
-      { timeout: 10000 },
-    );
+      // Navigate to data table (lazy-loaded; also triggers render of current results)
+      await page.click('#tab-data');
+      await page.waitForFunction(
+        () =>
+          document.getElementById('dataPanel')?.classList.contains('active') &&
+          document.querySelectorAll('#tableBody tr').length > 5,
+        { timeout: 10000 },
+      );
+    });
 
-    const dropVal = await dropAtRange(500);
-    expect(dropVal).not.toBeNull();
-    expect(Number.isFinite(dropVal)).toBe(true);
-    expect(dropVal).toBeGreaterThanOrEqual(150);
-    expect(dropVal).toBeLessThanOrEqual(450);
-  });
+    it('S25-1-1: G1 drop at 500m/100m zero is between 150 cm and 450 cm', async () => {
+      const dropVal = await dropAtRange(500);
+      expect(dropVal).not.toBeNull();
+      expect(Number.isFinite(dropVal)).toBe(true);
+      expect(dropVal).toBeGreaterThanOrEqual(150);
+      expect(dropVal).toBeLessThanOrEqual(450);
+    });
 
-  it('S25-1-2: G7 drop at 1000m differs from G1 drop by at least 2%', async () => {
-    // 1.7% at 500m < 2% threshold; 2.31% at 1000m satisfies AC
-    await loadApp(true);
-    await waitForResults(1);
+    it('S25-1-2: G7 drop at 1000m differs from G1 drop by at least 2%', async () => {
+      // 1.7% at 500m < 2% threshold; 2.31% at 1000m satisfies AC
+      // Use the 1000m row (default maxRange) where G1 vs G7 divergence is reliably ≥ 2%
+      const g1Drop = await dropAtRange(1000);
+      expect(g1Drop).not.toBeNull();
 
-    // Navigate to data tab so the table updates in-place when drag model changes
-    await page.click('#tab-data');
-    await page.waitForFunction(
-      () =>
-        document.getElementById('dataPanel')?.classList.contains('active') &&
-        document.querySelectorAll('#tableBody tr').length > 5,
-      { timeout: 10000 },
-    );
+      // Switch to G7 — data tab is active so the table re-renders when results arrive
+      await page.select('#dragModel', 'G7');
 
-    // Use the 1000m row (default maxRange) where G1 vs G7 divergence is reliably ≥ 2%
-    const g1Drop = await dropAtRange(1000);
-    expect(g1Drop).not.toBeNull();
-
-    // Switch to G7 — data tab is active so the table re-renders when results arrive
-    await page.select('#dragModel', 'G7');
-
-    // Wait for the 1000m row drop value to change (indicates new G7 simulation completed)
-    await page.waitForFunction(
-      (g1) => {
-        const rows = document.querySelectorAll('#tableBody tr');
-        for (const row of rows) {
-          const cells = row.querySelectorAll('td');
-          if (cells.length < 3) continue;
-          if (Math.abs(parseFloat(cells[1].textContent) - 1000) < 1) {
-            return Math.abs(parseFloat(cells[2].textContent)) !== g1;
+      // Wait for the 1000m row drop value to change (indicates new G7 simulation completed)
+      await page.waitForFunction(
+        (g1) => {
+          const rows = document.querySelectorAll('#tableBody tr');
+          for (const row of rows) {
+            const cells = row.querySelectorAll('td');
+            if (cells.length < 3) continue;
+            if (Math.abs(parseFloat(cells[1].textContent) - 1000) < 1) {
+              return Math.abs(parseFloat(cells[2].textContent)) !== g1;
+            }
           }
-        }
-        return false;
-      },
-      { timeout: 20000 },
-      g1Drop,
-    );
+          return false;
+        },
+        { timeout: 20000 },
+        g1Drop,
+      );
 
-    const g7Drop = await dropAtRange(1000);
-    expect(g7Drop).not.toBeNull();
+      const g7Drop = await dropAtRange(1000);
+      expect(g7Drop).not.toBeNull();
 
-    const pctDiff = Math.abs(g7Drop - g1Drop) / g1Drop;
-    expect(pctDiff).toBeGreaterThanOrEqual(0.02);
+      const pctDiff = Math.abs(g7Drop - g1Drop) / g1Drop;
+      expect(pctDiff).toBeGreaterThanOrEqual(0.02);
+    });
   });
 
   it('S25-1-3: BC truing solves a numeric G1 BC and apply saves a (trued-BC) custom bullet', async () => {
