@@ -7,26 +7,21 @@ const {
   compileDragTable,
   findBracket,
   airDensityRatio,
-  stationAirDensityRatio,
   findZeroAngleFps,
   integrateTrajectoryFps,
-  referenceDragTable,
-  soundSpeedFps,
   sectionalDensityLbIn2,
-  resolveDrag,
-  CD_TO_RETARD,
-  STABILITY_LIMIT,
-  ZERO_ANGLE_MIN,
-  ZERO_ANGLE_MAX,
-  evalDropCmAtRange,
 } = require('../app/physics/engine.ts');
-const { losReference, referenceMisses } = require('./physics/los-reference.js');
 const { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE } = require('./__mocks__/physics-tables.js');
-// Build fps-keyed reference tables for use with compileDragTable / findBracket
-const _ss15 = soundSpeedFps(15);
-const G1_TABLE = referenceDragTable('G1', _ss15);
-const G5_TABLE = referenceDragTable('G5', _ss15);
-const G7_TABLE = referenceDragTable('G7', _ss15);
+const {
+  G1_TABLE,
+  G5_TABLE,
+  G7_TABLE,
+  BASE_BULLET,
+  BASE_PARAMS,
+  B308,
+  COND_A,
+  expectValidationError,
+} = require('./helpers/physics-fixture.js');
 
 const golden = require('./fixtures/spa1-golden.json');
 
@@ -59,26 +54,6 @@ describe('TrajectoryInputError', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // simulate() — validation (12 rules, §4.3)
 // ─────────────────────────────────────────────────────────────────────────────
-const BASE_BULLET = {
-  id: '308-win-168gr', name: '.308 Win', caliber: '.308',
-  bulletWeightGrams: 10.89, muzzleVelocityMps: 807, ballisticCoefficient: 0.475,
-  bulletDiameterMm: 7.82, muzzleEnergyJoules: 3552,
-};
-const BASE_PARAMS = {
-  zeroRangeMeters: 100, maxRangeMeters: 500, stepMeters: 100,
-  windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-};
-
-function expectValidationError(bullet, params, field, constraint) {
-  let caught;
-  try { simulate(bullet, params); } catch (e) { caught = e; }
-  expect(caught).toBeInstanceOf(TrajectoryInputError);
-  expect(caught).toBeInstanceOf(RangeError);
-  expect(caught.name).toBe('TrajectoryInputError');
-  expect(caught.field).toBe(field);
-  expect(caught.message).toBe(`${field} must be ${constraint}`);
-}
-
 describe('simulate() validation — rule 1: bulletWeightGrams > 0', () => {
   const c = 'a finite number greater than 0';
   test('rejects 0',        () => expectValidationError({ ...BASE_BULLET, bulletWeightGrams: 0 },        BASE_PARAMS, 'bullet.bulletWeightGrams', c));
@@ -576,16 +551,6 @@ const {
   spinDriftInches,
   integrateTrajectoryFps: _integrateWithExtras,
 } = require('../app/physics/engine.ts');
-
-const B308 = {
-  id: '308-win-168gr', name: '.308 Win', caliber: '.308',
-  bulletWeightGrams: 10.89, muzzleVelocityMps: 807, ballisticCoefficient: 0.475,
-  bulletDiameterMm: 7.82, muzzleEnergyJoules: 3552,
-};
-const COND_A = {
-  zeroRangeMeters: 100, maxRangeMeters: 1000, stepMeters: 25,
-  windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-};
 
 // Test 2: No twist rate — spinDriftCm = 0 on all points
 describe('FEAT-1 test 2: no twist rate → spinDriftCm = 0', () => {
