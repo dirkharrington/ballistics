@@ -165,8 +165,11 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
     await renderSweepCharts(sweepResults, sweepParam);
+    _view3dMod?.setView3DUnitSystem(unitSystem);
   } else if (lastResults.length > 0) {
-    await renderResults(lastResults, _reqForResults(), unitSystem);
+    await renderResults(lastResults, _reqForResults(), unitSystem, { preserveView3dCamera: true });
+  } else {
+    _view3dMod?.setView3DUnitSystem(unitSystem);
   }
   syncUrl();
   return unitSystem;
@@ -225,7 +228,7 @@ function _syncView3dBulletSelect(results) {
   select.value = _view3dFocalId;
 }
 
-async function _flushView3d(results, req, sys) {
+async function _flushView3d(results, req, sys, { preserveCamera = false } = {}) {
   try {
     const view3dMod = await _ensureView3dLoaded();
     _view3dDirty = false;
@@ -233,6 +236,7 @@ async function _flushView3d(results, req, sys) {
       focalBulletId: _view3dFocalId,
       showOthers: Boolean(document.getElementById('view3dShowOthers')?.checked),
       unitSystem: sys,
+      preserveCamera,
     });
   } catch (_) {
     _setSimulationError(VIEW3D_LOAD_ERROR_MSG);
@@ -738,7 +742,7 @@ function closeSidebar() {
 }
 
 // ── Results & tab switching ───────────────────────────────────────────────────
-async function renderResults(rawResults, req, activeUnits = unitSystem) {
+async function renderResults(rawResults, req, activeUnits = unitSystem, { preserveView3dCamera = false } = {}) {
   const sys     = normalizeUnitSystem(activeUnits);
   _toolCardsCleared = false;
   const results = await renderCharts(rawResults, req, { onExportPNG: exportPNG, unitSystem: sys });
@@ -766,7 +770,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
   _view3dPendingReq = req;
   _view3dDirty = true;
   if (document.getElementById('view3dPanel')?.classList.contains('active')) {
-    await _flushView3d(results, req, sys);
+    await _flushView3d(results, req, sys, { preserveCamera: preserveView3dCamera });
   }
 }
 
@@ -922,7 +926,10 @@ async function copyLink() {
 
 function initThemeToggle() {
   return _initThemeToggle(
-    _applyChartTheme,
+    theme => {
+      _applyChartTheme(theme);
+      _view3dMod?.applyView3DTheme(theme);
+    },
     _initListenerController ? { signal: _initListenerController.signal } : {},
   );
 }

@@ -10,6 +10,8 @@ import {
   getCameraPreset,
   extractMilestones,
   computeWindVector3D,
+  windCompassLabel,
+  buildView3dPngFilename,
 } from '../app/view3d-math.js';
 
 function makeResult(points, requestOverrides = {}, extra = {}) {
@@ -272,5 +274,22 @@ describe('S28-2 view3d-math pure 3D geometry & helpers', () => {
     // Non-numeric wind direction falls back to default 90 deg
     const defDir = computeWindVector3D(10, null);
     expect(defDir.fromDeg).toBe(90);
+  });
+
+  test('windCompassLabel maps degrees to 8-point cardinal directions', () => {
+    expect(windCompassLabel(0)).toBe('N');
+    expect(windCompassLabel(45)).toBe('NE');
+    expect(windCompassLabel(90)).toBe('E');
+    expect(windCompassLabel(180)).toBe('S');
+    expect(windCompassLabel(270)).toBe('W');
+    expect(windCompassLabel(359)).toBe('N');
+    expect(windCompassLabel(-45)).toBe('NW');
+  });
+
+  test('buildView3dPngFilename produces clean slug filenames with fallback', () => {
+    expect(buildView3dPngFilename('308 Win 175gr SMK')).toBe('308-win-175gr-smk-3d-trajectory.png');
+    expect(buildView3dPngFilename('  6.5 CM / ELD-M!  ')).toBe('6-5-cm-eld-m-3d-trajectory.png');
+    expect(buildView3dPngFilename('---')).toBe('trajectory-3d-trajectory.png');
+    expect(buildView3dPngFilename(null)).toBe('trajectory-3d-trajectory.png');
   });
 });

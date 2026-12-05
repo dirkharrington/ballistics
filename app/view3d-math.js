@@ -287,3 +287,20 @@ export function computeWindVector3D(windSpeedKph, windDirectionDeg = 90) {
     fromDeg,
   };
 }
+
+const COMPASS_POINTS = Object.freeze(['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']);
+
+/** Map a wind FROM-bearing in degrees to an 8-point cardinal label. */
+export function windCompassLabel(fromDeg) {
+  const norm = ((fromDeg % 360) + 360) % 360;
+  return COMPASS_POINTS[Math.round(norm / 45) % 8];
+}
+
+/** Build a clean slugified PNG export filename for the active focal round. */
+export function buildView3dPngFilename(bulletName) {
+  const slug = String(bulletName || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${slug || 'trajectory'}-3d-trajectory.png`;
+}

@@ -27,6 +27,8 @@ jest.mock('../app/view3d.js', () => ({
   pauseView3D: jest.fn(),
   resumeView3D: jest.fn(),
   destroyView3D: jest.fn(),
+  applyView3DTheme: jest.fn(() => true),
+  setView3DUnitSystem: jest.fn(() => true),
   _getView3DState: jest.fn(() => ({})),
 }));
 const { onSortHeaderClick, _getSortState } = require('../app/table.js');
@@ -1437,6 +1439,46 @@ describe('S28-3: 3D View tab lazy loading, deferred flush & focal selector', () 
     expect(document.getElementById('chartsPanel').classList.contains('active')).toBe(true);
   });
 
+  test('S28-8: theme toggle syncs loaded 3D view without eager import, and unit toggle preserves 3D camera', async () => {
+    mod.init();
+    const themeBtn = document.getElementById('themeToggle');
+
+    // Theme toggle before opening 3D tab must NOT eagerly trigger view3d calls
+    themeBtn.click();
+    await flushMicrotasks();
+    expect(view3dMock.applyView3DTheme).not.toHaveBeenCalled();
+
+    // Load 3D tab with results
+    const bullets = mod.getBuiltInBullets();
+    const req = {
+      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    };
+    const results = [simulate(bullets[0], req)];
+    await mod.switchTab('3d');
+    mod._setLastResults(results);
+    await mod.renderResults(results, req);
+
+    // Switching units with active results preserves 3D camera
+    view3dMock.renderView3D.mockClear();
+    await mod.setUnitSystem('imperial');
+    expect(view3dMock.renderView3D).toHaveBeenCalledWith(
+      results, expect.any(Object), expect.objectContaining({ unitSystem: 'imperial', preserveCamera: true }),
+    );
+
+    // Theme toggle once view3d is loaded forwards active theme
+    themeBtn.click();
+    expect(view3dMock.applyView3DTheme).toHaveBeenCalledWith(
+      document.documentElement.dataset.theme === 'light' ? 'light' : 'dark',
+    );
+
+    // Clearing selection (empty results) forwards unitSystem directly when view3d is loaded
+    mod.clearSelection();
+    view3dMock.setView3DUnitSystem.mockClear();
+    await mod.setUnitSystem('metric');
+    expect(view3dMock.setView3DUnitSystem).toHaveBeenCalledWith('metric');
+  });
+
   test('shows simulation error when lazy-loading app/view3d.js rejects cleanly', async () => {
     jest.resetModules();
     let fail3d = true;
@@ -1449,6 +1491,8 @@ describe('S28-3: 3D View tab lazy loading, deferred flush & focal selector', () 
         pauseView3D: jest.fn(),
         resumeView3D: jest.fn(),
         destroyView3D: jest.fn(),
+        applyView3DTheme: jest.fn(() => true),
+        setView3DUnitSystem: jest.fn(() => true),
       };
     });
     const isoMod = require('../app/ballistics.js');
