@@ -9,7 +9,10 @@ function setupPageErrors() {
 
   beforeAll(async () => {
     await page.setViewport({ width: 1280, height: 900 });
-    await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
+    await page.emulateMediaFeatures([
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+      { name: 'prefers-color-scheme', value: 'dark' },
+    ]);
     page.on('pageerror', err => pageErrors.push(err.message));
     page.on('console', msg => {
       if (msg.type() === 'error') {
