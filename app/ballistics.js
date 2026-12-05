@@ -61,12 +61,12 @@ const APP_STORAGE_PREFIXES        = Object.freeze(['bv_', 'ballistics']);
 // ── Debounce utility with flush/cancel (PERF-23) ──────────────────────────────
 function debounce(fn, delayMs) {
   let timerId = null;
-  function debounced() {
+  function debounced(ms = delayMs) {
     if (timerId !== null) clearTimeout(timerId);
     timerId = setTimeout(() => {
       timerId = null;
       fn();
-    }, delayMs);
+    }, ms);
   }
   debounced.flush = () => {
     if (timerId !== null) {
@@ -422,7 +422,7 @@ function _isAutoComputeEnabled() {
 
 function _syncAutoComputeAfterSelectionChange() {
   if (selectedIds.size > 0) {
-    if (_isAutoComputeEnabled()) _scheduleAutoCompute();
+    if (_isAutoComputeEnabled()) _scheduleAutoCompute(50);
   } else {
     _scheduleAutoCompute.cancel();
     if (_isAutoComputeEnabled() && lastResults.length > 0) {
@@ -1257,7 +1257,7 @@ function init() {
   // Pin button toggles crosshair lock
   document.getElementById('readoutPin')?.addEventListener('click', toggleReadoutPin, { signal });
 
-  if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
+  if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute(0);
 }
 
 // ── Custom bullet form delegations (controller: app/custom-bullet-form.js) ────

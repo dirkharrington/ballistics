@@ -15,6 +15,8 @@ import { isElevationTrusted, isWindTrusted, formatUnverified, formatUnverifiedCl
 
 // ── MOA / MRAD ────────────────────────────────────────────────────────────────
 
+const RAD_TO_MOA = (180 / Math.PI) * 60;
+
 /**
  * Returns MOA and MRAD adjustments for a given drop and range.
  * @param {number} dropCm  - bullet drop in cm (negative = below aim line)
@@ -69,11 +71,11 @@ function convertUnit(value, from, to) {
  * @param {string}   field       - property name to interpolate (e.g. 'dropCm')
  * @returns {number|null}
  */
-function interpolateAt(points, distMeters, field) {
+function _findBracket(points, distMeters) {
   if (!points || points.length === 0) return null;
-  if (distMeters <= points[0].rangeMeters) return points[0][field] ?? null;
+  if (distMeters <= points[0].rangeMeters) return { p0: points[0], p1: points[0], t: 0 };
   const last = points[points.length - 1];
-  if (distMeters >= last.rangeMeters) return last[field] ?? null;
+  if (distMeters >= last.rangeMeters) return { p0: last, p1: last, t: 0 };
   // Lower-bound binary search: find smallest i in [1, n-1] with points[i].rangeMeters >= distMeters.
   let lo = 1, hi = points.length - 1;
   while (lo < hi) {
@@ -83,11 +85,19 @@ function interpolateAt(points, distMeters, field) {
   }
   const p0 = points[lo - 1];
   const p1 = points[lo];
-  const t  = (distMeters - p0.rangeMeters) / (p1.rangeMeters - p0.rangeMeters);
-  const v0 = p0[field];
-  const v1 = p1[field];
+  return { p0, p1, t: (distMeters - p0.rangeMeters) / (p1.rangeMeters - p0.rangeMeters) };
+}
+
+function _interpFromBracket(br, field) {
+  if (!br) return null;
+  const v0 = br.p0[field];
+  const v1 = br.p1[field];
   if (v0 == null || v1 == null) return null;
-  return Math.round((v0 + t * (v1 - v0)) * 10) / 10;
+  return br.t === 0 ? v0 : Math.round((v0 + br.t * (v1 - v0)) * 10) / 10;
+}
+
+function interpolateAt(points, distMeters, field) {
+  return _interpFromBracket(_findBracket(points, distMeters), field);
 }
 
 // ── DOPE Card (MH-3) ──────────────────────────────────────────────────────────
@@ -157,23 +167,24 @@ function _buildDopeTable(results, unitSystem) {
 
   /** The cells of every bullet at one distance. */
   const resultCells = distMeters => results.map(r => {
-    const drop = interpolateAt(r.points, distMeters, 'dropCm');
+    const br   = _findBracket(r.points, distMeters);
+    const drop = _interpFromBracket(br, 'dropCm');
     if (drop == null) return '<td>–</td>'.repeat(colSpan);
     let elevCells = '<td>–</td>'.repeat(3);
     if (isElevationTrusted(r)) {
       const { moa, mrad } = computeAdjustments(drop, distMeters);
       const elevSign   = drop < 0 ? 1 : (drop > 0 ? -1 : 0);
-      const rawElevMoa = elevSign * Math.atan2(Math.abs(drop) / 100, distMeters) * (180 / Math.PI) * 60;
+      const rawElevMoa = elevSign * Math.atan2(Math.abs(drop) / 100, distMeters) * RAD_TO_MOA;
       elevCells = `<td>${moa > 0 ? '+' : ''}${moa}</td><td>${mrad > 0 ? '+' : ''}${mrad}</td><td>${formatElevClicks(toClicks(rawElevMoa, click.moa))}</td>`;
     }
     let windCells = '';
     if (hasWind) {
-      const wind = interpolateAt(r.points, distMeters, 'windDriftCm');
+      const wind = _interpFromBracket(br, 'windDriftCm');
       if (wind == null) {
         windCells = '<td>–</td>'.repeat(windSpan);
       } else {
         const wRad    = Math.atan2(wind / 100, distMeters);
-        const rawWMoa = wRad * (180 / Math.PI) * 60;
+        const rawWMoa = wRad * RAD_TO_MOA;
         const wMoa    = Math.round(rawWMoa * 10) / 10 + 0;
         const wMrad   = Math.round(wRad * 1000 * 10) / 10 + 0;
         // Without a known wind direction, angles are shown as ± size and corrections as L/R?.
@@ -191,7 +202,7 @@ function _buildDopeTable(results, unitSystem) {
     }
     let corCell = '';
     if (hasCoriolis) {
-      const cor = interpolateAt(r.points, distMeters, 'coriolisDeflectionCm');
+      const cor = _interpFromBracket(br, 'coriolisDeflectionCm');
       const corDisp = cor != null ? toDisplay('drift', cor, sys) : null;
       corCell = corDisp != null
         ? `<td>${corDisp >= 0 ? '+' : ''}${corDisp.toFixed(1)}</td>`
@@ -199,7 +210,7 @@ function _buildDopeTable(results, unitSystem) {
     }
     let eotCell = '';
     if (hasEotvos) {
-      const eot = interpolateAt(r.points, distMeters, 'coriolisVerticalCm');
+      const eot = _interpFromBracket(br, 'coriolisVerticalCm');
       const eotDisp = eot != null ? toDisplay('drop', eot, sys) : null;
       eotCell = eotDisp != null
         ? `<td>${eotDisp >= 0 ? '+' : ''}${eotDisp.toFixed(1)}</td>`

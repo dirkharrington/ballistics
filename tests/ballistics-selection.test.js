@@ -848,10 +848,10 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     await flushMicrotasks();
     jest.runAllTimers();
 
-    // toggleBullet schedules auto-compute after 250ms
+    // toggleBullet schedules auto-compute after 50ms
     simulateAsync.mockClear();
     mod.toggleBullet('308-win-168gr');
-    jest.advanceTimersByTime(249);
+    jest.advanceTimersByTime(49);
     expect(simulateAsync).not.toHaveBeenCalled();
     jest.advanceTimersByTime(1);
     expect(simulateAsync).toHaveBeenCalledTimes(2); // 2 selected bullets

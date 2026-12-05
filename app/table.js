@@ -52,9 +52,7 @@ function _signedAngle(value) {
   return `${value > 0 ? '+' : ''}${value}`;
 }
 
-function _formatTableRow({ p, adj, trust, color, escapedName, sos }, showSpinDrift, showCoriolis, showEotvos, unitSystem) {
-  const dUnit  = unitLabel('drop', unitSystem);
-  const drUnit = unitLabel('drift', unitSystem);
+function _formatTableRow({ p, adj, trust, color, escapedName, sos }, showSpinDrift, showCoriolis, showEotvos, unitSystem, dUnit, drUnit) {
   const rangeVal = toDisplay('range', p.rangeMeters, unitSystem);
   const dropVal  = toDisplay('drop', p.dropCm, unitSystem);
   const velVal   = toDisplay('velocity', p.velocityMps, unitSystem);
@@ -141,20 +139,23 @@ export function renderTable(results, unitSystem = _tableUnitSystem) {
     });
   }
 
+  const dUnit  = unitLabel('drop', sys);
+  const drUnit = unitLabel('drift', sys);
+
   if (rows.length <= TABLE_CHUNK_THRESHOLD) {
-    tbody.innerHTML = rows.map(row => _formatTableRow(row, showSpinDrift, showCoriolis, showEotvos, sys)).join('');
+    tbody.innerHTML = rows.map(row => _formatTableRow(row, showSpinDrift, showCoriolis, showEotvos, sys, dUnit, drUnit)).join('');
   } else {
     // PERF-22: render first chunk synchronously and stream remaining rows via rAF
     let offset = TABLE_CHUNK_SIZE;
-    tbody.innerHTML = rows.slice(0, offset).map(row => _formatTableRow(row, showSpinDrift, showCoriolis, showEotvos, sys)).join('');
+    tbody.innerHTML = rows.slice(0, offset).map(row => _formatTableRow(row, showSpinDrift, showCoriolis, showEotvos, sys, dUnit, drUnit)).join('');
     const appendChunk = () => {
       _tableChunkRafId = null;
       const end = Math.min(offset + TABLE_CHUNK_SIZE, rows.length);
-      let chunk = '';
+      const chunk = [];
       for (let i = offset; i < end; i++) {
-        chunk += _formatTableRow(rows[i], showSpinDrift, showCoriolis, showEotvos, sys);
+        chunk.push(_formatTableRow(rows[i], showSpinDrift, showCoriolis, showEotvos, sys, dUnit, drUnit));
       }
-      tbody.insertAdjacentHTML('beforeend', chunk);
+      tbody.insertAdjacentHTML('beforeend', chunk.join(''));
       offset = end;
       if (offset < rows.length) {
         _tableChunkRafId = requestAnimationFrame(appendChunk);
