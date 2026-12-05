@@ -835,6 +835,10 @@ export function evalDropCmAtRange(
 
 /** Zero range assumed by the BC back-calculator (m). */
 const SOLVE_BC_ZERO_M = 100;
+/** Largest rangeM (m) the BC back-calculator accepts: the engine's maxRangeMeters limit. */
+const SOLVE_BC_MAX_RANGE_M = 5000;
+/** Largest altM (m) the BC back-calculator accepts: the app's altitude limit (url-state.js). */
+const SOLVE_BC_MAX_ALT_M = 10000;
 /**
  * Path error (cm) at which the BC back-calculator stops early. The line-of-sight path depends on
  * the zero angle, whose solver leaves about 1.5e-7 cm of noise at 500 m; this is about 1000 times
@@ -854,8 +858,8 @@ export function solveBC(params: SolveBCParams): number | null {
     !isFiniteNumber(weightG) || !(weightG > 0) ||
     !isFiniteNumber(mvMps) || !(mvMps > 0) ||
     !isFiniteNumber(measuredDropCm) ||
-    !isFiniteNumber(rangeM) || !(rangeM > 0) ||
-    !isFiniteNumber(altM) || !(altM >= 0) ||
+    !isFiniteNumber(rangeM) || !(rangeM > 0) || !(rangeM <= SOLVE_BC_MAX_RANGE_M) ||
+    !isFiniteNumber(altM) || !(altM >= 0) || !(altM <= SOLVE_BC_MAX_ALT_M) ||
     !isFiniteNumber(tempC) || tempC < -50 || tempC > 60
   ) {
     return null;

@@ -82,8 +82,8 @@ export interface SolveBCParams {
   readonly weightG: number;
   readonly mvMps: number;
   readonly measuredDropCm: number;    // path relative to the line of sight at rangeM, negative = below; 100 m zero, 38.1 mm sight; rangeM must exceed 100
-  readonly rangeM: number;
-  readonly altM: number;
+  readonly rangeM: number;              // (100, 5000]
+  readonly altM: number;                // [0, 10000]
   readonly tempC: number;
 }
 

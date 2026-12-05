@@ -2761,3 +2761,55 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
     })).toBeNull();
   });
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ENG-ACC: Engine accuracy bundle (contracts/engine-accuracy.md)
+// ─────────────────────────────────────────────────────────────────────────────
+describe('ENG-ACC engine accuracy', () => {
+  const {
+    solveBC,
+  } = require('../app/physics/engine.ts');
+
+  const BULLET_61 = {
+    id: 'acc-61', name: '§6.1 10.89g G1',
+    bulletWeightGrams: 10.89, muzzleVelocityMps: 807,
+    ballisticCoefficient: 0.475, bulletDiameterMm: 7.82,
+    muzzleEnergyJoules: 3546,
+  };
+  const PARAMS_61_BASE = {
+    zeroRangeMeters: 100, maxRangeMeters: 1000, stepMeters: 25,
+    windSpeedKph: 16, windDirectionDeg: 90,
+    altitudeMeters: 0, temperatureC: 15,
+    sightHeightMm: 38.1, shootingAngleDegrees: 0, dragModel: 'G1',
+  };
+
+  function interpDrop(points, rangeM) {
+    const i = points.findIndex(p => p.rangeMeters >= rangeM);
+    expect(i).toBeGreaterThan(0);
+    const a = points[i - 1], b = points[i];
+    if (b.rangeMeters === rangeM) return b.dropCm;
+    return a.dropCm + ((rangeM - a.rangeMeters) / (b.rangeMeters - a.rangeMeters)) * (b.dropCm - a.dropCm);
+  }
+
+  test('A1: solveBC rejects rangeM > 5000 and altM > 10000 and round-trips at (5000 m, 10000 m)', () => {
+    expect(solveBC({ weightG: 10.89, mvMps: 807, measuredDropCm: -100, rangeM: 5000.01, altM: 0, tempC: 15 })).toBeNull();
+    expect(solveBC({ weightG: 10.89, mvMps: 807, measuredDropCm: -100, rangeM: 500, altM: 10000.01, tempC: 15 })).toBeNull();
+
+    const limitBullet = { ...BULLET_61, muzzleVelocityMps: 900, ballisticCoefficient: 0.8 };
+    const sim = simulate(limitBullet, {
+      ...PARAMS_61_BASE, windSpeedKph: 0, altitudeMeters: 10000, maxRangeMeters: 5000, stepMeters: 100,
+    });
+    const drop5000 = interpDrop(sim.points, 5000);
+    const solved = solveBC({
+      weightG: 10.89, mvMps: 900, measuredDropCm: drop5000, rangeM: 5000, altM: 10000, tempC: 15,
+    });
+    expect(solved).not.toBeNull();
+    expect(Math.abs(solved - 0.8)).toBeLessThanOrEqual(0.005);
+  });
+
+  test('A2: solveBC rejects huge rangeM/altM immediately (DoS guard)', () => {
+    expect(solveBC({
+      weightG: 10.89, mvMps: 807, measuredDropCm: -100, rangeM: 1e6, altM: 3e4, tempC: 15,
+    })).toBeNull();
+  }, 1000);
+});
