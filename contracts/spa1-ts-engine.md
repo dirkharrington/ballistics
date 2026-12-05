@@ -1,6 +1,6 @@
 # Contract: TypeScript Physics Engine (SPA-1)
 
-Version: 1.2.0 — 2026-11-30 (1.2.0: §4.2 and §4.5 wind sign corrected to match the wind-direction fix, PR #247; `dropCm`, `maxOrdinateCm` and the shooting-angle rows marked superseded by `elevation-line-of-sight.md` (ELEV-1) when it merges. 1.1.0 was 2026-11-23: §11.3 item 1 baseline superseded by ADR 011. 1.0.0 was 2026-11-15)
+Version: 1.2.1 — 2026-12-05 (1.2.1: §4 sampling rule amended by `engine-accuracy.md` 1.0.0 (`ENG-TRAIL-ROW`: sampling stops after the first row at or past `maxRange`). 1.2.0 was 2026-11-30: §4.2 and §4.5 wind sign corrected to match the wind-direction fix, PR #247; `dropCm`, `maxOrdinateCm` and the shooting-angle rows marked superseded by `elevation-line-of-sight.md` (ELEV-1) when it merges. 1.1.0 was 2026-11-23: §11.3 item 1 baseline superseded by ADR 011. 1.0.0 was 2026-11-15)
 Status: **Proposed** (pending user review)
 ADR: [`../docs/adr/008-typescript-sole-physics-engine.md`](../docs/adr/008-typescript-sole-physics-engine.md)
 Supersedes on merge: `wasm-integration.md` (removed) §3–§8 and §10 (engine client, fallback chain, async facade, overlay, WASM Jest strategy). Retires its mitigations M2, M3, M4, M6 (WASM part), M7, and M8 (§12.3).

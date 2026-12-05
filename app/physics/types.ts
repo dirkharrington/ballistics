@@ -44,7 +44,7 @@ export interface TrajectoryParams {
   readonly dragModel?: DragModel | null;           // default 'G1'
   readonly twistRateInchesPerTurn?: number | null; // [1, 100]; absent = spin drift disabled (FEAT-1)
   readonly latitudeDeg?: number | null;  // [-90, 90], north positive. Coriolis needs BOTH latitudeDeg and azimuthDeg (FEAT-2)
-  readonly azimuthDeg?: number | null;   // [0, 360], clockwise from north. (FEAT-2 / ENH-2)
+  readonly azimuthDeg?: number | null;   // [0, 360], clockwise from north. Enters the Coriolis terms through sin az and cos az. (FEAT-2 / ENH-2 / ENG-CORIOLIS)
   readonly pressureHpa?: number | null;     // [500, 1100], station barometric pressure in hPa (ENH-2)
   readonly humidityPercent?: number | null; // [0, 100], relative humidity % (ENH-2)
   readonly includeEotvos?: boolean | null;  // opt-in vertical Coriolis (Eötvös) effect (ENH-2)
@@ -61,15 +61,15 @@ export interface TrajectoryPoint {
   windDriftCm: number;          // cm, positive = right. Wind from the right (0 < windDirectionDeg < 180) gives negative values.
   timeOfFlightSec: number;
   spinDriftCm: number;          // FEAT-1. Gyroscopic spin drift, cm, >= 0, positive = right (right-hand twist). 0 when twist rate is absent.
-  coriolisDeflectionCm?: number; // FEAT-2. cm, positive = right. Key is ABSENT unless both latitudeDeg and azimuthDeg are set.
-  coriolisVerticalCm?: number;   // ENH-2. Opt-in Eötvös vertical deflection in cm; key ABSENT unless includeEotvos === true and both latitudeDeg and azimuthDeg are set.
+  coriolisDeflectionCm?: number; // cm, positive = right. First-order Coriolis (horizontal-rotation and vertical-velocity terms), with drag acting on the sideways motion. Key ABSENT unless both latitudeDeg and azimuthDeg are set.
+  coriolisVerticalCm?: number;   // cm, positive = high, perpendicular to the line of sight. Opt-in Eötvös term, drag-coupled. Key ABSENT unless includeEotvos === true and both latitudeDeg and azimuthDeg are set.
 }
 
 /** Return value of simulate(). */
 export interface TrajectoryResult {
   readonly bullet: Bullet;            // the SAME object reference passed in
   readonly request: TrajectoryParams; // the SAME object reference passed in
-  readonly points: TrajectoryPoint[];
+  readonly points: TrajectoryPoint[]; // rows at 0, step, 2·step, … (the first integration step at or past each; rangeMeters rounded to 0.1 m), up to and including the first row at or past maxRangeMeters; one row per integration step when stepMeters is shorter than a step; fewer if the trajectory ends early (ENG-TRAIL-ROW)
   readonly maxOrdinateCm: number;     // highest path above the line of sight within maxRange, cm (ELEV-1)
   readonly maxOrdinateRangeMeters: number;
   readonly supersonicLimitMeters: number;
@@ -82,8 +82,8 @@ export interface SolveBCParams {
   readonly weightG: number;
   readonly mvMps: number;
   readonly measuredDropCm: number;    // path relative to the line of sight at rangeM, negative = below; 100 m zero, 38.1 mm sight; rangeM must exceed 100
-  readonly rangeM: number;
-  readonly altM: number;
+  readonly rangeM: number;              // (100, 5000]
+  readonly altM: number;                // [0, 10000]
   readonly tempC: number;
 }
 

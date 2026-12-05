@@ -3289,9 +3289,9 @@ The engine reported bore-line drop as line-of-sight drop, so elevation correctio
 
 ---
 
-### ENG-TRAIL-ROW · Phase-dependent extra row past maximum range · Physics · Size XS [Could Have, low priority]
+### ~~ENG-TRAIL-ROW · Phase-dependent extra row past maximum range · Physics · Size XS [Could Have, low priority]~~ ✅ Done
 
-`integrateTrajectoryFps` sometimes emits one extra row at `maxRange + step`: only when an integration step lands within 0.01 yd of the loop's exit. The row reaches the table, chart and exports. Suggested fix (contract `elevation-line-of-sight.md` Q7): emit sample rows only while `nextYd ≤ maxRangeYd + 0.01`, keeping the loop bound so max-ordinate and supersonic tracking do not change. Check every consumer of the last point; the golden fixture needs a structural re-baseline.
+`integrateTrajectoryFps` sometimes emits one extra row at `maxRange + step`: only when an integration step lands within 0.01 yd of the loop's exit. The row reaches the table, chart and exports. Resolved in Sprint 29 (`contracts/engine-accuracy.md` §2.2, `ENG-TRAIL-ROW`): sampling stops via `done` once a row at or past `maxRangeYd − 0.01` is emitted, keeping the non-dividing bracketing row while eliminating the phase-dependent trailing row (`223-rem-55gr condB G7`: 42 → 41 rows; 200-run phase sweep: 12/200 → 0/200).
 
 ---
 
@@ -3345,27 +3345,27 @@ The range card print (`contracts/s25-12-range-card.md` §5.1a) was checked only 
 
 ---
 
-### ENG-CORIOLIS · Coriolis and Eötvös deflections overstated at long range · Physics · Size S [Should Have]
+### ~~ENG-CORIOLIS · Coriolis and Eötvös deflections overstated at long range · Physics · Size S [Should Have]~~ ✅ Done
 
-The engine uses `Ω·v₀·t²` terms, which overstate the effect as the bullet slows: about 1.08× at 200 m, 1.3× at 600 m and 1.6× at 1000 m for the .308 test load (review estimate against the Litz form). Directions are correct. First-order fix in `contracts/elevation-line-of-sight.md` Q1: integrate `∫x dt` in the RK4 loop. Needs a golden re-baseline; consider bundling with ENG-ZERO-INTERP and ENG-INCLINE-WIND.
-
----
-
-### ENG-INCLINE-WIND · Wind drift slightly off on inclined shots · Physics · Size S [Could Have]
-
-The drift formula treats the slowing caused by gravity along the path as drag: about 7 cm (1.4 %) off a full 3-D wind run at ±30° and 1200 m, about 10 cm at ±45°. The committed reference integrator copies the same formula, so L18 cannot detect it.
+Resolved in Sprint 29 (`contracts/engine-accuracy.md` §2.4, ADR 013): `coriolisDeflectionCm` (including the vertical-velocity sideways term `−2Ω·cos λ·cos az·w`) and opt-in `coriolisVerticalCm` are integrated as drag-coupled first-order linear perturbations inside the RK4 loop using existing stage velocities and drag factors `k1…k4`. Verified against the full 3D `−2Ω × v` reference.
 
 ---
 
-### ENG-ZERO-INTERP · Zero placed up to one integration step past the requested range · Physics · Size XS [Could Have]
+### ~~ENG-INCLINE-WIND · Wind drift slightly off on inclined shots · Physics · Size S [Could Have]~~ ✅ Done
 
-At most about 0.005 mrad (`contracts/elevation-line-of-sight.md` Q6). Interpolate the zero crossing; needs a golden re-baseline.
+Resolved in Sprint 29 (`contracts/engine-accuracy.md` §2.3, ADR 013): `integrateTrajectoryFps` computes vacuum TOF using earth-horizontal distance `X_h = x·cos φ − y·sin φ` and initial horizontal speed `u_h0 = vx₀·cos φ − vy₀·sin φ`, matching full 3D crosswind ODE integration on inclines while leaving level fire bit-identical.
 
 ---
 
-### ENG-SOLVEBC-BOUNDS · BC back-calculator has no upper limit on range or altitude · Physics · Size XS [Could Have]
+### ~~ENG-ZERO-INTERP · Zero placed up to one integration step past the requested range · Physics · Size XS [Could Have]~~ ✅ Done
 
-`solveBC` accepts any positive `rangeM` and non-negative `altM`; for example `rangeM` 1e6 with `altM` 3e4 blocks the worker for about 3.4 s, growing with range. Add upper bounds matching the engine's limits.
+Resolved in Sprint 29 (`contracts/engine-accuracy.md` §2.5, ADR 013): `evalHeightAtZero` linearly interpolates height between the two RK4 steps bracketing `zeroFt` (worst level-fire zero path error measured at `1.57e-5` cm against a `1e-4` cm gate).
+
+---
+
+### ~~ENG-SOLVEBC-BOUNDS · BC back-calculator has no upper limit on range or altitude · Physics · Size XS [Could Have]~~ ✅ Done
+
+Resolved in Sprint 29 (`contracts/engine-accuracy.md` §2.1, ADR 013): `solveBC` rejects `rangeM > 5000` and `altM > 10000` by returning `null`.
 
 ---
 
@@ -3929,7 +3929,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-## Sprint 28 — 3D Trajectory Visualization (Three.js)
+## ~~Sprint 28 — 3D Trajectory Visualization (Three.js)~~ ✅ Done (PR #260)
 
 **Sprint Goal:** Add an interactive, lazy-loaded Three.js 3D trajectory view (`3D View` tab) that renders a selected bullet's full 3D flight path — downrange distance, elevation/drop (with sight height, max ordinate, zero crossing, and Eötvös), and lateral deflection (wind drift, gyroscopic spin drift, and Coriolis) — with Mach-regime coloring, configurable scale exaggeration, camera presets, real-time/slow-motion flight playback, target impact visualization, full light/dark and Metric/Imperial reactivity, zero impact on initial bundle load or strict CSP, and 100/100/100/100 Jest coverage.
 
@@ -3947,7 +3947,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-1 — Three.js dependency, lazy `three` chunk split, SW precache exclusion & Jest mock scaffold · Build / Architecture · Size S [Must Have] ⚠️ Needs architect pass
+### ~~S28-1 — Three.js dependency, lazy `three` chunk split, SW precache exclusion & Jest mock scaffold · Build / Architecture · Size S [Must Have] ⚠️ Needs architect pass~~ ✅ Done (PR #260)
 
 **As a** maintainer protecting startup performance, offline reliability, and strict CSP, **I want** Three.js installed and wired behind a tree-shaken lazy loader with its own Vite chunk, Service Worker precache exclusion, and Jest mock mapping, **so that** users who stay on 2D Charts / Data Table / Tools pay zero download or parse cost and all CI gates stay green.
 
@@ -3976,7 +3976,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-2 — Pure 3D trajectory geometry, scale-exaggeration, Mach coloring & camera framing math (`app/view3d-math.js`) · FE / Math · Size S [Must Have]
+### ~~S28-2 — Pure 3D trajectory geometry, scale-exaggeration, Mach coloring & camera framing math (`app/view3d-math.js`) · FE / Math · Size S [Must Have]~~ ✅ Done (PR #260)
 
 **As a** developer building the 3D scene and unit tests, **I want** all trajectory-to-3D coordinate projection, vertical/lateral exaggeration, Mach-regime color classification, time-of-flight interpolation, and camera preset math isolated in a pure WebGL-free ES module, **so that** every geometric calculation is deterministic and 100% unit-tested in Jest.
 
@@ -4004,7 +4004,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-3 — Add lazy-loaded `3D View` workspace tab (`#tab-3d`), `#view3dPanel` shell & focal bullet selector · FE · Size S [Must Have]
+### ~~S28-3 — Add lazy-loaded `3D View` workspace tab (`#tab-3d`), `#view3dPanel` shell & focal bullet selector · FE · Size S [Must Have]~~ ✅ Done (PR #260)
 
 **As a** user exploring computed trajectories, **I want** a `3D View` tab alongside `Trajectory Charts`, `Data Table`, and `Tools` where I can pick which selected round is the focal 3D trajectory (and optionally overlay other selected rounds), **so that** 3D inspection integrates naturally into the existing workspace without slowing initial load.
 
@@ -4034,7 +4034,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-4 — Three.js trajectory scene renderer, Mach coloring, ground grid, LoS ray, shadow projection & GPU disposal (`app/view3d.js`) · FE / Graphics · Size M [Must Have]
+### ~~S28-4 — Three.js trajectory scene renderer, Mach coloring, ground grid, LoS ray, shadow projection & GPU disposal (`app/view3d.js`) · FE / Graphics · Size M [Must Have]~~ ✅ Done (PR #260)
 
 **As a** shooter inspecting a trajectory in 3D, **I want** a crisp, readable WebGL scene showing the bullet's 3D flight curve colored by Mach regime, optical line of sight, ground range grid with distance markers, ground-plane drop-shadow curve, and Zero / Peak / Transonic / Subsonic callouts, **so that** vertical drop and lateral drift are immediately intuitive in three dimensions.
 
@@ -4067,7 +4067,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-5 — OrbitControls, one-click camera presets & scale-exaggeration controls · FE · Size S [Must Have]
+### ~~S28-5 — OrbitControls, one-click camera presets & scale-exaggeration controls · FE · Size S [Must Have]~~ ✅ Done (PR #260)
 
 **As a** user exploring drop vs. wind drift from different angles, **I want** smooth mouse/touch orbit-pan-zoom controls, one-click camera presets (`Isometric`, `Shooter POV`, `Side Profile`, `Top-Down`, `Target View`), and a vertical/lateral scale-exaggeration toggle with a clear HUD badge, **so that** I can inspect either true-scale geometry or magnified drop/drift curves effortlessly.
 
@@ -4093,7 +4093,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-6 — Interactive range/time scrubber, animated projectile flight playback & live telemetry HUD · FE · Size M [Should Have]
+### ~~S28-6 — Interactive range/time scrubber, animated projectile flight playback & live telemetry HUD · FE · Size M [Should Have]~~ ✅ Done (PR #260)
 
 **As a** shooter visualizing bullet flight over time, **I want** a Play/Pause tracer animation and range scrubber synced to a live HUD readout, **so that** I can watch the bullet cross zero, peak at max ordinate, transition through Mach 1.2, and impact downrange while reading exact drop, lateral drift, velocity, energy, and scope holdovers at any range.
 
@@ -4118,7 +4118,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-7 — Downrange target plate, impact offset reticle & 3D wind-vector indicator · FE · Size S [Should Have]
+### ~~S28-7 — Downrange target plate, impact offset reticle & 3D wind-vector indicator · FE · Size S [Should Have]~~ ✅ Done (PR #260)
 
 **As a** precision shooter assessing real-world impact offset, **I want** a scaled target plate at the end of the range showing the bullet's exact point of impact relative to line of sight, plus a 3D wind-direction arrow at the firing line, **so that** crosswind direction and terminal drop/drift offset are unmistakable at a glance.
 
@@ -4141,7 +4141,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-8 — Light/dark theme sync, Metric/Imperial reactivity & 3D PNG snapshot export · FE · Size XS [Should Have]
+### ~~S28-8 — Light/dark theme sync, Metric/Imperial reactivity & 3D PNG snapshot export · FE · Size XS [Should Have]~~ ✅ Done (PR #260)
 
 **As a** user switching between Light/Dark mode, Metric/Imperial units, or saving visuals for range notes, **I want** the 3D scene and HUD to react immediately to theme and unit toggles and export crisp PNG snapshots, **so that** the 3D view matches the rest of the application seamlessly.
 
@@ -4167,7 +4167,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S28-9 — Puppeteer E2E smoke tests, lazy-load budget check & architecture docs (`contracts/view3d-trajectory.md`, `README.md`) · QA / DX · Size S [Must Have]
+### ~~S28-9 — Puppeteer E2E smoke tests, lazy-load budget check & architecture docs (`contracts/view3d-trajectory.md`, `README.md`) · QA / DX · Size S [Must Have]~~ ✅ Done (PR #260)
 
 **As a** maintainer shipping Three.js to production GitHub Pages, **I want** automated Puppeteer E2E verification against `dist/` proving Three.js stays lazy-loaded until `#tab-3d` is opened and renders error-free under strict CSP, plus concise architecture documentation, **so that** regressions in bundling, CSP, or 3D interactivity are caught in CI.
 
@@ -4190,3 +4190,23 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 - `npm test`, `npm run knip`, `npm run build`, and `npm run test:e2e` all pass cleanly.
 
 **Dependencies:** `S28-1` through `S28-8`.
+
+---
+
+## Findings from Sprint 29 Engine Accuracy Review (`contracts/engine-accuracy.md` §6)
+
+### BUG-DOPE-EXTRAPOLATE · `interpolateAt` clamps past max range on DOPE card · FE / Safety · Size XS [Must Have]
+
+`interpolateAt` (`app/tools.js`) returns the last point's drop and wind values for any DOPE distance beyond `maxRangeMeters` (e.g., max 600 m with default DOPE distances up to 1000 m displays the 600 m drop with elevation angle divided by 1000 m, producing understated come-ups with no warning). Fix: return `null` beyond the last simulated point so out-of-range DOPE cells display `–`, with unit tests.
+
+---
+
+### UX-RANGE-CARD-END-NOTE · False early-end note when step does not divide max range · FE · Size XS [Could Have]
+
+In `app/range-card.js`, when `stepMeters` does not divide `maxRangeMeters` (e.g., 1000 m / 30 m), the cap filter hides rows past `maxRange + 0.5`, leaving the last displayed row at 990 m and falsely triggering `Trajectory ends at 990 m` even though the simulation reached 1020 m. Fix: check early termination against the unclipped `result.points[result.points.length - 1]` before applying the cap filter, with unit tests.
+
+---
+
+### ENG-TRUING-REACH-TOL · Truing reachability check rejects ~1% of rounded non-grid ranges · Physics / FE · Size XS [Could Have]
+
+In `app/tools.js` and `evalSimDropCm` (`app/physics/engine.ts`), `last.rangeMeters < rangeM - 1e-6` can falsely treat a reachable truing range as unreachable if `rangeMeters` rounded down by up to 0.05 m (~1% of inputs not on a 0.1 m grid, no longer masked by an accidental trailing row after `ENG-TRAIL-ROW`). Fix: widen reachability check to `last.rangeMeters < rangeM - 0.06` (0.05 m rounding + 0.0091 m sampling margin), with unit tests.

@@ -33,7 +33,7 @@ A physics-accurate external ballistics calculator and trajectory visualizer. Com
 | **Data table** | Sortable full tabular output — range, drop, velocity, energy, wind drift, time of flight, MOA, MRAD, spin drift, Coriolis |
 | **CSV / JSON / Markdown / PNG export** | Download trajectory tables as CSV, JSON, or Markdown, re-import exported JSON, or save any chart as a PNG |
 | **Spin drift** | Litz simplified formula; displayed in wind drift chart and data table when twist rate is set |
-| **Coriolis & Eötvös** | First-order horizontal Coriolis deflection and Eötvös vertical correction; displayed when latitude and azimuth are set |
+| **Coriolis & Eötvös** | First-order Coriolis (both horizontal terms) and opt-in Eötvös, with drag acting on the deflection; displayed when latitude and azimuth are set |
 | **Custom drag table** | Upload a `Mach,CD` CSV on any custom bullet in `#customBulletForm`; overrides G1/G7 drag |
 | **Configurable atmosphere & units** | Zero range, max range, step interval, wind speed/direction, altitude, temperature, station pressure & humidity, plus Metric / Imperial toggle |
 | **DOPE, MPBR & ballistics tools** | Interactive & printable DOPE come-ups card, Maximum Point Blank Range (MPBR) calculator, worker-backed BC back-calculator, MOA/MRAD & unit converters |
@@ -77,21 +77,21 @@ tempRatio     = (459.67 + T_std_at_alt) / (459.67 + T_actual)
 
 ### Zero-angle solver
 
-A safeguarded bracketed secant solver converges the launch angle until the bullet crosses the line-of-sight at the zero range on level ground, accounting for sight height (default 38.1 mm / 1.5 in). The height is read at the first integration step at or past the zero range (within about 0.4 m).
+A safeguarded bracketed secant solver converges the launch angle until the bullet crosses the line-of-sight at the zero range on level ground, accounting for sight height (default 38.1 mm / 1.5 in). The crossing height is linearly interpolated between the two integration steps bracketing the zero range.
 
 ### Wind drift, spin drift & Coriolis / Eötvös
 
-Wind drift uses the Pejsa time-of-flight method. Lateral drift is proportional to the difference between actual TOF and vacuum TOF at the same range, eliminating the constant-velocity approximation:
+Wind drift uses the Pejsa time-of-flight method. Lateral drift is proportional to the difference between actual TOF and vacuum TOF at the same earth-horizontal range using initial horizontal speed (reducing on level fire to `rangeYd × 3 / (mv × cos θ)`), eliminating the constant-velocity approximation:
 
 ```
-drift = windSpeed_fps × (TOF_actual − rangeYd × 3 / (mv × cos θ)) × 12
+drift = windSpeed_fps × (TOF_actual − horizFt / muzzleHoriz_fps) × 12
 ```
 
 `windSpeed_fps` is the crosswind component, positive toward the right: `−windSpeed × sin(windDirection)`. Wind direction is where the wind comes **from**, relative to the line of fire (N / 0° = headwind, E / 90° = from the right).
 
 All lateral values (wind drift, spin drift, Coriolis) use **positive = bullet moves right**. Wind from the right therefore gives negative wind drift, and the DOPE card wind clicks say to dial `R`. DOPE wind clicks correct for wind drift only, not spin drift or Coriolis.
 
-When barrel twist rate is supplied, gyroscopic spin drift (right-hand twist) is computed via the Litz simplified formula using the Miller stability factor. When latitude and shooting azimuth are supplied, first-order Coriolis lateral deflection is computed; Eötvös vertical deflection is opt-in. Spin drift, Coriolis and Eötvös are reported separately and are not added into the drop or wind drift values.
+When barrel twist rate is supplied, gyroscopic spin drift (right-hand twist) is computed via the Litz simplified formula using the Miller stability factor. When latitude and shooting azimuth are supplied, first-order Coriolis (both horizontal terms) and opt-in Eötvös, with drag acting on the deflection, are computed. Spin drift, Coriolis and Eötvös are reported separately and are not added into the drop or wind drift values.
 
 ---
 

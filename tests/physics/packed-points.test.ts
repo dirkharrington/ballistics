@@ -193,7 +193,7 @@ describe('PERF-29: packed-points (Float64Array Transferable packing)', () => {
     for (const { bullet, params, expected } of golden.cases as any[]) {
       const result = simulate(bullet, params);
       const { buffer, hasCoriolis, hasEotvos } = packPoints(result.points);
-      expect(hasEotvos).toBe(false);
+      expect(hasEotvos).toBe(Boolean(params.includeEotvos));
       const unpacked = unpackPoints(buffer, hasCoriolis, hasEotvos);
 
       expect(unpacked).toEqual(result.points);

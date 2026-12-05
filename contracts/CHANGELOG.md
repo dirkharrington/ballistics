@@ -3,6 +3,18 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-05: Sprint 29 Engine Accuracy Bundle (`engine-accuracy.md`, ADR 013)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `engine-accuracy.md` | 1.0.0 | Accepted (Q1–Q5 resolved). Specifies drag-coupled first-order Coriolis (including vertical-velocity term `−2Ω·cos λ·cos az·w`) and opt-in Eötvös (`ENG-CORIOLIS`), earth-horizontal inclined wind lag (`ENG-INCLINE-WIND`), linear zero-crossing interpolation (`ENG-ZERO-INTERP`), stopping sampling after the first row at or past `maxRange` (`ENG-TRAIL-ROW`), and `solveBC` bounds `rangeM ≤ 5000`, `altM ≤ 10000` (`ENG-SOLVEBC-BOUNDS`). Added `app/view3d-math.js` to §6 Consumers. | Internal: **no** signature change (`PointExtras` is `@internal`). Output: numerical refinement + `solveBC` bounds; `exportVersion` stays `2`. Wire: **none** |
+| `docs/adr/013-engine-accuracy.md` | ADR 013 (Accepted) | Records decisions D1–D9 and Q1–Q5 resolutions for the Engine Accuracy Bundle. | n/a |
+| `elevation-line-of-sight.md` | 1.3.2 | Added amendment banner for `engine-accuracy.md` 1.0.0 (resolves Q1, Q6, Q7; moves §3.3a reference zero `'own'` and `windModel: 'ode'`, L15w, L18, Z1, Z2). | No |
+| `feat2-coriolis-ts.md` | 1.0.1 | Added amendment banner for `engine-accuracy.md` 1.0.0 (§2 physics model and §6 tests 3–8). | No |
+| `spa1-ts-engine.md` | 1.2.1 | Added amendment banner for `engine-accuracy.md` 1.0.0 (§4 sampling stops after first row at or past `maxRange`). | No |
+
+---
+
 ## 2026-12-05: Sprint 28 Wave 3–4 contract completion (`view3d-trajectory.md`)
 
 | Contract | Version | Change | Breaking |

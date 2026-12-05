@@ -315,9 +315,11 @@ export function spinDriftInches(sg: number, tofSec: number): number {
 interface PointExtras {
   /** Gyroscopic stability factor. null/undefined = spin drift disabled (spinDriftCm = 0). */
   readonly stabilityFactor?: number | null;
-  /** OMEGA × sin(lat) × muzzleVelocityMps (m/s²). null/undefined = Coriolis disabled (key omitted). */
+  /** 2·Ω·sin(lat), 1/s. null/undefined = Coriolis disabled (key omitted). */
   readonly coriolisK?: number | null;
-  /** OMEGA × cos(lat) × sin(az) × muzzleVelocityMps (m/s²). null/undefined = Eötvös disabled (key omitted). */
+  /** 2·Ω·cos(lat)·cos(az), 1/s: the sideways term from vertical velocity. Used only when coriolisK is set; null/undefined = 0. */
+  readonly coriolisWK?: number | null;
+  /** 2·Ω·cos(lat)·sin(az), 1/s. null/undefined = Eötvös disabled (key omitted). */
   readonly eotvosK?: number | null;
 }
 
@@ -361,12 +363,15 @@ function evalHeightAtZero(
   const sixthDt = DT_S / 6;
   let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
   let x = 0, y = 0;
+  let prevX = 0, prevY = 0;
   let idx = startIdx;
 
   while (x < zeroFt) {
     const v1 = Math.sqrt(vx * vx + vy * vy);
     // horizontal-speed stop: guarantees termination under terminal-velocity fall (ADR 011)
     if (vx < 50) break;
+    prevX = x;
+    prevY = y;
     let drag1: number;
     if (v1 <= vMin) { idx = 1; drag1 = fMin; }
     else if (v1 >= vMax) { idx = last; drag1 = fMax; }
@@ -428,7 +433,8 @@ function evalHeightAtZero(
     x  += dx;
     y  += dy;
   }
-  return x >= zeroFt ? y : Number.NEGATIVE_INFINITY;
+  if (!(x >= zeroFt)) return Number.NEGATIVE_INFINITY;
+  return prevY + (zeroFt - prevX) / (x - prevX) * (y - prevY);
 }
 
 /** @internal */
@@ -521,28 +527,40 @@ export function integrateTrajectoryFps(
   const sixthDt       = DT_S / 6;
   const halfMassOverG = 0.5 * (wLbs / G_FPS2);
   // gravity resolved along and across the line of sight; level fire gives exactly (0, G_FPS2)
-  const gAlong        = G_FPS2 * Math.sin(losAngleRad);
-  const gPerp         = G_FPS2 * Math.cos(losAngleRad);
+  const cosLos        = Math.cos(losAngleRad);
+  const sinLos        = Math.sin(losAngleRad);
+  const gAlong        = G_FPS2 * sinLos;
+  const gPerp         = G_FPS2 * cosLos;
   const sg = extras.stabilityFactor ?? null;
-  const ck = extras.coriolisK ?? null;
-  const ek = extras.eotvosK ?? null;
+  const ck  = extras.coriolisK ?? null;
+  const cwk = extras.coriolisWK ?? 0;
+  const ek  = extras.eotvosK ?? null;
+  const corOn = ck != null;
+  const eotOn = ek != null;
+  // sideways forcing f = cA·vx + cB·vy (LOS-frame velocities), from 2Ω(sin λ·u_h − cos λ cos az·w)
+  const cA = corOn ? ck * cosLos - cwk * sinLos : 0;
+  const cB = corOn ? -ck * sinLos - cwk * cosLos : 0;
   let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
   let x = 0, y = 0, t = 0;
+  let cv = 0, cz = 0;   // sideways Coriolis velocity (ft/s) and position (ft), positive = right
+  let ev = 0, ez = 0;   // Eötvös velocity and position perpendicular to the LOS (ft/s, ft), positive = high
   const points: TrajectoryPoint[] = [];
   let nextYd = 0;
   let maxPathFt = -sightHtFt, maxPathX = 0, supersonicLimYd = maxRangeYd;
   let supersonicLogged = false;
-  const mvHorizFps = vx;
+  const muzzleHorizFps = vx * cosLos - vy * sinLos;
   const windFps    = windMph * MPH_TO_FPS;
   let idx = findBracket(mvFps, ct, last);
+  let done = false;   // ENG-TRAIL-ROW: true once a row at or past maxRange has been emitted
 
-  while ((x / 3) <= maxRangeYd + stepYd) {
+  while ((x / 3) <= maxRangeYd + stepYd || !done) {
     const rangeYd = x / 3;
     const vel     = Math.sqrt(vx * vx + vy * vy);
 
-    if (rangeYd >= nextYd - 0.01) {
-      const energy   = halfMassOverG * vel * vel;
-      const vacuumTof = x / mvHorizFps;
+    if (!done && rangeYd >= nextYd - 0.01) {
+      const energy    = halfMassOverG * vel * vel;
+      const horizFt   = x * cosLos - y * sinLos;
+      const vacuumTof = horizFt / muzzleHorizFps;
       const windDrift = windFps * (t - vacuumTof) * 12;
       const point: TrajectoryPoint = {
         rangeMeters:     Math.round(rangeYd * M_PER_YARD * 10) / 10,
@@ -553,14 +571,10 @@ export function integrateTrajectoryFps(
         timeOfFlightSec: Math.round(t * 10000) / 10000,
         spinDriftCm:     sg == null ? 0 : Math.round(spinDriftInches(sg, t) * CM_PER_INCH * 10) / 10
       };
-      if (ck != null) {
-        const deflM = ck * t * t;
-        point.coriolisDeflectionCm = Math.round(deflM * 100 * 10) / 10 + 0;   // + 0 normalises -0
-      }
-      if (ek != null) {
-        point.coriolisVerticalCm = Math.round(ek * t * t * 100 * 10) / 10 + 0;
-      }
+      if (ck != null) point.coriolisDeflectionCm = Math.round(cz * 12 * CM_PER_INCH * 10) / 10 + 0;
+      if (ek != null) point.coriolisVerticalCm   = Math.round(ez * 12 * CM_PER_INCH * 10) / 10 + 0;
       points.push(point);
+      if (rangeYd >= maxRangeYd - 0.01) done = true;
       nextYd += stepYd;
     }
 
@@ -570,7 +584,7 @@ export function integrateTrajectoryFps(
       maxPathX  = x;
     }
 
-    if (!supersonicLogged && vel < soundFps) {
+    if (!supersonicLogged && rangeYd <= maxRangeYd + stepYd && vel < soundFps) {
       supersonicLimYd = rangeYd;
       supersonicLogged = true;
     }
@@ -629,6 +643,29 @@ export function integrateTrajectoryFps(
     const ax4 = -vx4 * k4 - gAlong;
     const ay4 = -vy4 * k4 - gPerp;
 
+    if (corOn) {
+      const q1 = cA * vx  + cB * vy  - k1 * cv;
+      const c2 = cv + halfDt * q1;
+      const q2 = cA * vx2 + cB * vy2 - k2 * c2;
+      const c3 = cv + halfDt * q2;
+      const q3 = cA * vx3 + cB * vy3 - k3 * c3;
+      const c4 = cv + DT_S * q3;
+      const q4 = cA * vx4 + cB * vy4 - k4 * c4;
+      cz += sixthDt * (cv + 2 * c2 + 2 * c3 + c4);
+      cv += sixthDt * (q1 + 2 * q2 + 2 * q3 + q4);
+    }
+    if (eotOn) {
+      const r1 = ek * vx  - k1 * ev;
+      const e2 = ev + halfDt * r1;
+      const r2 = ek * vx2 - k2 * e2;
+      const e3 = ev + halfDt * r2;
+      const r3 = ek * vx3 - k3 * e3;
+      const e4 = ev + DT_S * r3;
+      const r4 = ek * vx4 - k4 * e4;
+      ez += sixthDt * (ev + 2 * e2 + 2 * e3 + e4);
+      ev += sixthDt * (r1 + 2 * r2 + 2 * r3 + r4);
+    }
+
     const dx = sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);   // uses the PRE-update vx, vy
     const dy = sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
     vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
@@ -679,15 +716,17 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
   const twist  = params.twistRateInchesPerTurn;
   const lat = params.latitudeDeg;
   const az  = params.azimuthDeg;
+  const latRad = lat == null ? 0 : lat * Math.PI / 180;
+  const azRad  = az  == null ? 0 : az  * Math.PI / 180;
+  const coriolisOn = lat != null && az != null;
   const extras: PointExtras = {
     stabilityFactor: twist == null
       ? null
       : stabilityFactor(bullet.bulletDiameterMm, bullet.bulletWeightGrams, twist),
-    coriolisK: lat == null || az == null
-      ? null
-      : EARTH_OMEGA_RADS * Math.sin(lat * Math.PI / 180) * bullet.muzzleVelocityMps,
-    eotvosK: params.includeEotvos === true && lat != null && az != null
-      ? EARTH_OMEGA_RADS * Math.cos(lat * Math.PI / 180) * Math.sin(az * Math.PI / 180) * bullet.muzzleVelocityMps
+    coriolisK:  coriolisOn ? 2 * EARTH_OMEGA_RADS * Math.sin(latRad) : null,
+    coriolisWK: coriolisOn ? 2 * EARTH_OMEGA_RADS * Math.cos(latRad) * Math.cos(azRad) : null,
+    eotvosK:    params.includeEotvos === true && coriolisOn
+      ? 2 * EARTH_OMEGA_RADS * Math.cos(latRad) * Math.sin(azRad)
       : null,
   };
 
@@ -835,6 +874,10 @@ export function evalDropCmAtRange(
 
 /** Zero range assumed by the BC back-calculator (m). */
 const SOLVE_BC_ZERO_M = 100;
+/** Largest rangeM (m) the BC back-calculator accepts: the engine's maxRangeMeters limit. */
+const SOLVE_BC_MAX_RANGE_M = 5000;
+/** Largest altM (m) the BC back-calculator accepts: the app's altitude limit (url-state.js). */
+const SOLVE_BC_MAX_ALT_M = 10000;
 /**
  * Path error (cm) at which the BC back-calculator stops early. The line-of-sight path depends on
  * the zero angle, whose solver leaves about 1.5e-7 cm of noise at 500 m; this is about 1000 times
@@ -854,8 +897,8 @@ export function solveBC(params: SolveBCParams): number | null {
     !isFiniteNumber(weightG) || !(weightG > 0) ||
     !isFiniteNumber(mvMps) || !(mvMps > 0) ||
     !isFiniteNumber(measuredDropCm) ||
-    !isFiniteNumber(rangeM) || !(rangeM > 0) ||
-    !isFiniteNumber(altM) || !(altM >= 0) ||
+    !isFiniteNumber(rangeM) || !(rangeM > 0) || !(rangeM <= SOLVE_BC_MAX_RANGE_M) ||
+    !isFiniteNumber(altM) || !(altM >= 0) || !(altM <= SOLVE_BC_MAX_ALT_M) ||
     !isFiniteNumber(tempC) || tempC < -50 || tempC > 60
   ) {
     return null;
@@ -926,17 +969,9 @@ function evalSimDropCm(bullet: Bullet, simReq: TrajectoryParams, rangeM: number)
     const pts = res.points;
     const last = pts[pts.length - 1]!;
     if (last.rangeMeters < rangeM - 1e-6) return Infinity;
-    let lo = 1;
-    let hi = pts.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (pts[mid]!.rangeMeters < rangeM) lo = mid + 1;
-      else hi = mid;
-    }
-    const p0 = pts[lo - 1]!;
-    const p1 = pts[lo]!;
-    const t = (rangeM - p0.rangeMeters) / (p1.rangeMeters - p0.rangeMeters);
-    return -(p0.dropCm + t * (p1.dropCm - p0.dropCm));
+    const p0 = pts[pts.length - 2]!;
+    const t = (rangeM - p0.rangeMeters) / (last.rangeMeters - p0.rangeMeters);
+    return -(p0.dropCm + t * (last.dropCm - p0.dropCm));
   } catch (_) {
     return Infinity;
   }
