@@ -1,6 +1,9 @@
 # Contract: Line-of-sight elevation and versioned result files (ELEV-1, ELEV-2)
 
-**Version:** 1.3.1 · **Date:** 2026-12-01 · **Status:** Proposed. Q1–Q4, Q6 and Q7 (§12) need the user; Q5 is answered (see 1.3.0 R11). The defaults in §12 are what this contract specifies.
+**Version:** 1.3.2 · **Date:** 2026-12-01 (amended 2026-12-05) · **Status:** Amended on merge by [`engine-accuracy.md`](engine-accuracy.md) 1.0.0 (`ENG-CORIOLIS`, `ENG-INCLINE-WIND`, `ENG-ZERO-INTERP`, `ENG-TRAIL-ROW`: takes up Q1, Q6, and Q7; updates §3.3a reference zero and wind, L15, L18, L19b, and L20).
+
+**1.3.2 (2026-12-05, Sprint 29 amendment):**
+- Q1, Q6, and Q7 are resolved and superseded by [`engine-accuracy.md`](engine-accuracy.md) 1.0.0 (ADR 013). §3.3a (`los-reference.js` zero `'own'` and `windModel: 'ode'`), L15w, L18, Z1 (replaces L19b), and Z2 (replaces L20) move there.
 
 **1.3.1 (stage-2 rulings, builder commit 6bfab30; the builder stopped correctly on GG1′):**
 - **R13 GG1′ point count.** Two golden cases (`223-rem-55gr condB G7`: 41 → 41 → 42; `308-win-168gr condB G7`: 41 → 42 → 41; max 1000 m, step 25 m) differ only by a trailing row at 1025 m. Verified in `integrateTrajectoryFps` (6bfab30, lines 534–559): the loop runs while `x/3 ≤ maxRangeYd + stepYd` and samples when `rangeYd ≥ nextYd − 0.01`. A row at `maxRange + step` therefore appears only if some step lands in the last 0.01 yd (≈ 9 mm) before loop exit. Steps are 0.15–0.45 m long, so the row's presence depends on step phase, not on correctness. `simulate` does not trim it. The quirk predates ELEV-1. **Ruling: option (a), narrowed** (§3.4 GG1′). The count is compared over in-range rows only, and the trailing row is bounded. (b) is rejected because a per-case exception list doesn't carry over to the next re-baseline. (c) is rejected because it changes engine output outside this contract's scope. The follow-up is Q7.

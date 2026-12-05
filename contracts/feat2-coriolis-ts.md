@@ -1,8 +1,8 @@
 # FEAT-2: Coriolis deflection in the TS physics engine
 
-**Version:** 1.0.0
-**Status:** Contract written, builder pending (after FEAT-1)
-**Date:** 2026-11-17
+**Version:** 1.0.1
+**Status:** Amended by [`engine-accuracy.md`](engine-accuracy.md) 1.0.0 (`ENG-CORIOLIS`: §2 physics model replaced by drag-coupled first-order RK4 perturbation including vertical-velocity term; §6 tests 3–8 updated in §5.3).
+**Date:** 2026-11-17 (amended 2026-12-05)
 **Author:** Architect
 **Story:** FEAT-2
 **Branch:** `claude/feat2-coriolis`
