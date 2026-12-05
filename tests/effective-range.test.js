@@ -17,7 +17,7 @@ const {
   floorDisplayRange,
   floorDisplayEnergy,
 } = require('../app/effective-range.js');
-const { simulate } = require('../app/physics/engine.ts');
+const { simulate, simulateEnergyProfile } = require('../app/physics/engine.ts');
 const { packEnergySamples } = require('../app/physics/packed-points.ts');
 
 /** Joules for a threshold in ft-lbf. */
@@ -308,11 +308,9 @@ describe('accuracy against the physics engine', () => {
   const THRESHOLDS = [100, ...Object.values(GAME_PRESETS)];
   const UNITS = ['metric', 'imperial'];
 
-  /** What the card does: simulate at the user's step, then sample that result finely, as the worker does. */
-  const cardTrajectory = (bullet, stepMeters, maxRangeMeters = MAX_M) => {
-    const coarse = simulate(bullet, { ...request, stepMeters, maxRangeMeters });
-    return packEnergySamples(simulate(coarse.bullet, fineRequest(coarse.request)).points);
-  };
+  /** Sample fine energy profile once via zero-allocation simulateEnergyProfile. */
+  const cardTrajectory = (bullet, maxRangeMeters = MAX_M) =>
+    simulateEnergyProfile(bullet, fineRequest({ ...request, maxRangeMeters }));
 
   /** Independent reference: 0.5 m steps. */
   const referenceTrajectory = bullet =>
@@ -339,16 +337,25 @@ describe('accuracy against the physics engine', () => {
   const runs = catalog.map(bullet => ({
     bullet,
     reference: referenceTrajectory(bullet),
-    fineByStep: STEPS.map(step => cardTrajectory(bullet, step)),
+    fine: cardTrajectory(bullet),
   }));
 
   test('covers the whole catalog', () => {
     expect(runs).toHaveLength(37);
   });
 
+  test('coarse step invariance: fineRequest overwrites any coarse step to 0.25 m and matches packEnergySamples(simulate(...).points)', () => {
+    const expectedFineReq = fineRequest(request);
+    for (const stepMeters of STEPS) {
+      const coarse = simulate(catalog[0], { ...request, stepMeters });
+      expect(fineRequest(coarse.request)).toEqual(expectedFineReq);
+    }
+    expect(runs[0].fine).toEqual(packEnergySamples(simulate(catalog[0], expectedFineReq).points));
+  });
+
   test('fine samples are always less than one yard apart, even at 5000 fps', () => {
     const fastest = { ...catalog[0], muzzleVelocityMps: 5000 * 0.3048 };
-    const trajectories = [...runs.map(r => r.fineByStep[0]), cardTrajectory(fastest, 100)];
+    const trajectories = [...runs.map(r => r.fine), cardTrajectory(fastest)];
     for (const samples of trajectories) {
       const ranges = Array.from(samples).filter((_, i) => i % 2 === 0);
       const widest = Math.max(...ranges.slice(1).map((r, i) => r - ranges[i]));
@@ -359,29 +366,27 @@ describe('accuracy against the physics engine', () => {
   test('range is never above the 0.5 m-step reference and within one display unit of it', () => {
     const failures = [];
     let crossings = 0;
-    for (const { bullet, reference, fineByStep } of runs) {
+    for (const { bullet, reference, fine } of runs) {
       for (const ftLb of THRESHOLDS) {
         const trueM = referenceCrossing(reference, ftLb);
-        STEPS.forEach((step, i) => {
-          const res = findEffectiveRange(fineByStep[i], ftLb, { maxRangeM: MAX_M, rounding: ENGINE_ROUNDING });
-          const label = `${bullet.id} ${ftLb} ft-lbf step ${step}: ${res.status} ${res.rangeM} vs ${trueM}`;
-          if (trueM === 0) {
-            if (res.status !== 'muzzle') failures.push(label);
-          } else if (trueM > MAX_M + 1) {
-            if (res.status !== 'beyond' || res.rangeM !== MAX_M) failures.push(label);
-          } else if (trueM < MAX_M - 1) {
-            crossings += 1;
-            if (res.status !== 'crossed' || res.energyJ < J(ftLb)) failures.push(label);
-            for (const unit of UNITS) {
-              const short = floorDisplayRange(trueM, unit) - floorDisplayRange(res.rangeM, unit);
-              if (short < 0 || short > 1) failures.push(`${label} (${unit} off by ${short})`);
-            }
+        const res = findEffectiveRange(fine, ftLb, { maxRangeM: MAX_M, rounding: ENGINE_ROUNDING });
+        const label = `${bullet.id} ${ftLb} ft-lbf: ${res.status} ${res.rangeM} vs ${trueM}`;
+        if (trueM === 0) {
+          if (res.status !== 'muzzle') failures.push(label);
+        } else if (trueM > MAX_M + 1) {
+          if (res.status !== 'beyond' || res.rangeM !== MAX_M) failures.push(label);
+        } else if (trueM < MAX_M - 1) {
+          crossings += 1;
+          if (res.status !== 'crossed' || res.energyJ < J(ftLb)) failures.push(label);
+          for (const unit of UNITS) {
+            const short = floorDisplayRange(trueM, unit) - floorDisplayRange(res.rangeM, unit);
+            if (short < 0 || short > 1) failures.push(`${label} (${unit} off by ${short})`);
           }
-        });
+        }
       }
     }
     expect(failures).toEqual([]);
-    expect(crossings).toBeGreaterThan(200);
+    expect(crossings).toBeGreaterThan(70);
   });
 
   test('the "> max range" decision and its energy hold either side of the true crossing', () => {
@@ -390,31 +395,29 @@ describe('accuracy against the physics engine', () => {
     for (const { bullet, reference } of runs) {
       const trueM = referenceCrossing(reference, 1500);
       if (!(trueM > 150 && trueM < MAX_M - 10)) continue;
-      for (const step of STEPS) {
-        for (const maxRange of [Math.floor(trueM) - 2, Math.ceil(trueM) + 2]) {
-          const res = findEffectiveRange(cardTrajectory(bullet, step, maxRange), 1500, {
-            maxRangeM: maxRange, rounding: ENGINE_ROUNDING,
-          });
-          const expected = maxRange < trueM ? 'beyond' : 'crossed';
-          const label = `${bullet.id} step ${step} max ${maxRange} true ${trueM}: ${res.status}`;
-          decisions += 1;
-          if (res.status !== expected || res.rangeM > trueM) failures.push(label);
-          if (res.status === 'beyond') {
-            // Energy shown is never above the energy at max range, and within a metre's loss of it.
-            const excess = res.energyJ - energyAt(reference, maxRange);
-            if (excess > 0.1 || excess < -8) failures.push(`${label} energy off by ${excess}`);
-          }
+      for (const maxRange of [Math.floor(trueM) - 2, Math.ceil(trueM) + 2]) {
+        const res = findEffectiveRange(cardTrajectory(bullet, maxRange), 1500, {
+          maxRangeM: maxRange, rounding: ENGINE_ROUNDING,
+        });
+        const expected = maxRange < trueM ? 'beyond' : 'crossed';
+        const label = `${bullet.id} max ${maxRange} true ${trueM}: ${res.status}`;
+        decisions += 1;
+        if (res.status !== expected || res.rangeM > trueM) failures.push(label);
+        if (res.status === 'beyond') {
+          // Energy shown is never above the energy at max range, and within a metre's loss of it.
+          const excess = res.energyJ - energyAt(reference, maxRange);
+          if (excess > 0.1 || excess < -8) failures.push(`${label} energy off by ${excess}`);
         }
       }
     }
     expect(failures).toEqual([]);
-    expect(decisions).toBeGreaterThan(100);
+    expect(decisions).toBeGreaterThan(35);
   });
 
   test('a yard-based max range reads back as the same number of yards', () => {
     for (const yards of [100, 300, 600, 700]) {
       const maxRangeMeters = Math.round(yards * 0.9144 * 100) / 100;
-      const points = cardTrajectory(catalog[0], 22.86, maxRangeMeters);
+      const points = cardTrajectory(catalog[0], maxRangeMeters);
       const res = findEffectiveRange(points, 100, { maxRangeM: maxRangeMeters, rounding: ENGINE_ROUNDING });
       expect(res.status).toBe('beyond');
       expect(floorDisplayRange(res.rangeM, 'imperial', true)).toBe(yards);

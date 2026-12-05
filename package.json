@@ -10,7 +10,7 @@
     "knip": "knip"
   },
   "jest": {
-    "maxWorkers": "55%",
+    "maxWorkers": "70%",
     "testEnvironment": "jsdom",
     "roots": [
       "tests"

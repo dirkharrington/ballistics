@@ -2,17 +2,17 @@
 
 const { readFileSync } = require('fs');
 const { resolve } = require('path');
+const rc = require('../app/range-card.js');
 const {
-  RANGE_CARD_PRINT_CLASS, rangeCardHeaders, buildRangeCardRows, formatRangeCardConditions,
+  RANGE_CARD_PRINT_CLASS, rangeCardHeaders, buildRangeCardRows, formatRangeCardConditions, renderRangeCard,
 } = require('../app/range-card.js');
 
 const appDir = resolve(__dirname, '../app');
 const indexHtml = readFileSync(resolve(appDir, 'index.html'), 'utf-8');
+const indexDoc = new DOMParser().parseFromString(indexHtml, 'text/html');
 
 // The shipped markup, so the tests fail if the ids or initial states drift.
-const RANGE_CARD_HTML = new DOMParser()
-  .parseFromString(indexHtml, 'text/html')
-  .getElementById('rangeCard').outerHTML;
+const RANGE_CARD_HTML = indexDoc.getElementById('rangeCard').outerHTML;
 
 // Synthetic contract fixtures (contract §8.1), not engine output.
 const P0   = { rangeMeters:   0, dropCm:   -3.8, velocityMps: 800, energyJoules: 3500, windDriftCm:   0   };
@@ -35,14 +35,11 @@ const at = rangeMeters => ({ ...P100, rangeMeters });
 const imported = (name = 'A', extra = {}) => ({ bullet: { name }, dragModel: 'G7', points: [P0, P100, P500], ...extra });
 const result = (name = 'A', extra = {}) => imported(name, { request: REQ, ...extra });
 
-let rc;
-let addSpy;
-
 const $ = id => document.getElementById(id);
 const all = selector => [...document.querySelectorAll(selector)];
 const texts = selector => all(selector).map(el => el.textContent);
-const hasPrintClass = () => document.documentElement.classList.contains(PRINT_CLASS);
-const fire = type => window.dispatchEvent(new Event(type));
+const farCells = () => all('.range-card-section')
+  .map(s => [...s.querySelector('tr:last-child').children].map(c => c.textContent));
 
 beforeEach(() => {
   document.documentElement.className = '';
@@ -51,19 +48,10 @@ beforeEach(() => {
       <div class="tool-card" id="dopeCard"><button id="dopePrintBtn" type="button">PRINT DOPE</button></div>
       ${RANGE_CARD_HTML}
     </div>`;
-  jest.resetModules(); // fresh module state (print request flag) per test
-  rc = require('../app/range-card.js');
-  addSpy = jest.spyOn(window, 'addEventListener');
-  window.print = jest.fn();
-});
-
-afterEach(() => {
-  for (const [type, listener] of addSpy.mock.calls) window.removeEventListener(type, listener);
-  addSpy.mockRestore();
 });
 
 describe('S25-12: index.html markup', () => {
-  const doc = new DOMParser().parseFromString(indexHtml, 'text/html');
+  const doc = indexDoc;
 
   test('#rangeCard is the last card in .tools-grid', () => {
     expect(doc.querySelector('.tools-grid').lastElementChild.id).toBe('rangeCard');
@@ -242,39 +230,6 @@ describe('S25-12: provenance of imported results', () => {
     expect(rows(provenance)[1]).toMatchObject({ ...noElevation, ...noWindSign });
   });
 
-  const farCells = () => all('.range-card-section')
-    .map(s => [...s.querySelector('tr:last-child').children].map(c => c.textContent));
-
-  test('RC25 renderRangeCard applies each result\'s own provenance', () => {
-    rc.renderRangeCard([
-      result('A', { provenance: { elevation: 'unverified', wind: 'unverified' } }),
-      result('B'),
-      result('C', { provenance: null }),
-    ], REQ, 'metric');
-    expect(farCells()).toEqual([
-      ['500', '–', '–', '±30.0', '±2.1', '600', '2000'],
-      ['500', '-150.0', '+10.3', '-30.0', '-2.1', '600', '2000'],
-      ['500', '–', '–', '±30.0', '±2.1', '600', '2000'],
-    ]);
-  });
-
-  describe('RC25 the card delegates the trust decision to provenance.js', () => {
-    afterEach(() => jest.dontMock('../app/provenance.js'));
-
-    test('both axes are withheld when provenance.js distrusts everything', () => {
-      const isElevationTrusted = jest.fn(() => false);
-      const isWindTrusted = jest.fn(() => false);
-      jest.resetModules();
-      jest.doMock('../app/provenance.js', () => ({ isElevationTrusted, isWindTrusted }));
-      const distrusting = require('../app/range-card.js');
-      const provenance = { elevation: 'verified', wind: 'verified' };
-
-      distrusting.renderRangeCard([result('A', { provenance })], REQ, 'metric');
-      expect(farCells()).toEqual([['500', '–', '–', '±30.0', '±2.1', '600', '2000']]);
-      expect(isElevationTrusted).toHaveBeenCalledWith({ provenance });
-      expect(isWindTrusted).toHaveBeenCalledWith({ provenance });
-    });
-  });
 });
 
 describe('S25-12: formatRangeCardConditions', () => {
@@ -426,6 +381,16 @@ describe('S25-12: renderRangeCard', () => {
     expect(noteRows()).toEqual([]);
     rc.renderRangeCard([result('A', { points: [P0, at(499.4)] })], REQ, 'metric');
     expect(noteRows()).toEqual(['Trajectory ends at 499 m.']);
+  });
+
+  test('UX-RANGE-CARD-END-NOTE: no false early-end note when trailing point beyond non-divisible maxRange is capped out', () => {
+    const req1000 = { ...REQ, maxRangeMeters: 1000 };
+    rc.renderRangeCard([result('A', { request: req1000, points: [P0, at(990), at(1020)] })], req1000, 'metric');
+    expect(ranges()).toEqual(['0', '990']);
+    expect(noteRows()).toEqual([]);
+
+    rc.renderRangeCard([result('A', { request: req1000, points: [P0, at(800)] })], req1000, 'metric');
+    expect(noteRows()).toEqual(['Trajectory ends at 800 m.']);
   });
 
   test.each([Infinity, '500', -5])('RC16 no early-end note when the max is %p', maxRangeMeters => {
@@ -713,69 +678,6 @@ describe('S25-12: renderRangeCard', () => {
     });
 });
 
-describe('S25-12: print isolation', () => {
-  function initAndRender() {
-    rc.initRangeCard();
-    rc.renderRangeCard([result()], REQ, 'metric');
-  }
-
-  test('exports the print class name', () => {
-    expect(RANGE_CARD_PRINT_CLASS).toBe(PRINT_CLASS);
-  });
-
-  test('RC19 the button sets the class before printing and afterprint removes it', () => {
-    initAndRender();
-    const seen = [];
-    window.print = jest.fn(() => seen.push(hasPrintClass()));
-    $('rangeCardPrintBtn').click();
-    expect(seen).toEqual([true]);
-    fire('beforeprint');
-    expect(hasPrintClass()).toBe(true);
-    fire('afterprint');
-    expect(hasPrintClass()).toBe(false);
-  });
-
-  test('the print request is consumed: a later print without afterprint reverts to DOPE', () => {
-    initAndRender();
-    $('rangeCardPrintBtn').click();
-    fire('beforeprint');
-    expect(hasPrintClass()).toBe(true);
-    fire('beforeprint');
-    expect(hasPrintClass()).toBe(false);
-  });
-
-  test('RC20 beforeprint with no button click removes a stale class', () => {
-    initAndRender();
-    document.documentElement.classList.add(PRINT_CLASS);
-    fire('beforeprint');
-    expect(hasPrintClass()).toBe(false);
-  });
-
-  test('RC21 Print DOPE is unaffected', () => {
-    initAndRender();
-    const seen = [];
-    window.print = jest.fn(() => { fire('beforeprint'); seen.push(hasPrintClass()); });
-    $('dopePrintBtn').addEventListener('click', () => window.print()); // as initDopeCard wires it
-    $('rangeCardPrintBtn').click();
-    $('dopePrintBtn').click(); // no afterprint in between
-    expect(seen).toEqual([true, false]);
-  });
-
-  test('RC22 the button does nothing before results exist', () => {
-    rc.initRangeCard();
-    expect($('rangeCardPrintBtn').disabled).toBe(true);
-    $('rangeCardPrintBtn').click();
-    expect(window.print).not.toHaveBeenCalled();
-    expect(hasPrintClass()).toBe(false);
-  });
-
-  test('RC24 init without the button does not throw or add window listeners', () => {
-    $('rangeCardPrintBtn').remove();
-    expect(() => rc.initRangeCard()).not.toThrow();
-    expect(addSpy).not.toHaveBeenCalled();
-  });
-});
-
 // The printed card must agree with the screen: real engine output and a real
 // imported file, compared cell by cell with the Data table.
 describe('S25-12: the card agrees with the Data table', () => {
@@ -804,7 +706,7 @@ describe('S25-12: the card agrees with the Data table', () => {
 
   function renderBoth(results, req, sys) {
     require('../app/table.js').renderTable(results, sys);
-    rc.renderRangeCard(results, req, sys);
+    renderRangeCard(results, req, sys);
     return {
       card: cellsOf('#rangeCardTable tbody tr:not([class])'),
       table: cellsOf('#tableBody tr'),
@@ -865,6 +767,119 @@ describe('S25-12: the card agrees with the Data table', () => {
 
     expectSameValues(renderBoth(results, stale, 'imperial')); // the toggle itself
     expect($('rangeCardConditions').hidden).toBe(true);
+  });
+});
+
+describe('RC25 provenance delegation & per-result axis checks', () => {
+  test('RC25 renderRangeCard applies each result\'s own provenance', () => {
+    rc.renderRangeCard([
+      result('A', { provenance: { elevation: 'unverified', wind: 'unverified' } }),
+      result('B'),
+      result('C', { provenance: null }),
+    ], REQ, 'metric');
+    expect(farCells()).toEqual([
+      ['500', '–', '–', '±30.0', '±2.1', '600', '2000'],
+      ['500', '-150.0', '+10.3', '-30.0', '-2.1', '600', '2000'],
+      ['500', '–', '–', '±30.0', '±2.1', '600', '2000'],
+    ]);
+  });
+
+  describe('RC25 the card delegates the trust decision to provenance.js', () => {
+    afterEach(() => jest.dontMock('../app/provenance.js'));
+
+    test('both axes are withheld when provenance.js distrusts everything', () => {
+      const isElevationTrusted = jest.fn(() => false);
+      const isWindTrusted = jest.fn(() => false);
+      jest.resetModules();
+      jest.doMock('../app/provenance.js', () => ({ isElevationTrusted, isWindTrusted }));
+      const distrusting = require('../app/range-card.js');
+      const provenance = { elevation: 'verified', wind: 'verified' };
+
+      distrusting.renderRangeCard([result('A', { provenance })], REQ, 'metric');
+      expect(farCells()).toEqual([['500', '–', '–', '±30.0', '±2.1', '600', '2000']]);
+      expect(isElevationTrusted).toHaveBeenCalledWith({ provenance });
+      expect(isWindTrusted).toHaveBeenCalledWith({ provenance });
+    });
+  });
+});
+
+describe('S25-12: print isolation', () => {
+  let isoRc;
+  let addSpy;
+  const hasPrintClass = () => document.documentElement.classList.contains(PRINT_CLASS);
+  const fire = type => window.dispatchEvent(new Event(type));
+
+  beforeEach(() => {
+    jest.resetModules(); // fresh module state (print request flag) per test
+    isoRc = require('../app/range-card.js');
+    addSpy = jest.spyOn(window, 'addEventListener');
+    window.print = jest.fn();
+  });
+
+  afterEach(() => {
+    for (const [type, listener] of addSpy.mock.calls) window.removeEventListener(type, listener);
+    addSpy.mockRestore();
+  });
+
+  function initAndRender() {
+    isoRc.initRangeCard();
+    isoRc.renderRangeCard([result()], REQ, 'metric');
+  }
+
+  test('exports the print class name', () => {
+    expect(RANGE_CARD_PRINT_CLASS).toBe(PRINT_CLASS);
+  });
+
+  test('RC19 the button sets the class before printing and afterprint removes it', () => {
+    initAndRender();
+    const seen = [];
+    window.print = jest.fn(() => seen.push(hasPrintClass()));
+    $('rangeCardPrintBtn').click();
+    expect(seen).toEqual([true]);
+    fire('beforeprint');
+    expect(hasPrintClass()).toBe(true);
+    fire('afterprint');
+    expect(hasPrintClass()).toBe(false);
+  });
+
+  test('the print request is consumed: a later print without afterprint reverts to DOPE', () => {
+    initAndRender();
+    $('rangeCardPrintBtn').click();
+    fire('beforeprint');
+    expect(hasPrintClass()).toBe(true);
+    fire('beforeprint');
+    expect(hasPrintClass()).toBe(false);
+  });
+
+  test('RC20 beforeprint with no button click removes a stale class', () => {
+    initAndRender();
+    document.documentElement.classList.add(PRINT_CLASS);
+    fire('beforeprint');
+    expect(hasPrintClass()).toBe(false);
+  });
+
+  test('RC21 Print DOPE is unaffected', () => {
+    initAndRender();
+    const seen = [];
+    window.print = jest.fn(() => { fire('beforeprint'); seen.push(hasPrintClass()); });
+    $('dopePrintBtn').addEventListener('click', () => window.print()); // as initDopeCard wires it
+    $('rangeCardPrintBtn').click();
+    $('dopePrintBtn').click(); // no afterprint in between
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('RC22 the button does nothing before results exist', () => {
+    isoRc.initRangeCard();
+    expect($('rangeCardPrintBtn').disabled).toBe(true);
+    $('rangeCardPrintBtn').click();
+    expect(window.print).not.toHaveBeenCalled();
+    expect(hasPrintClass()).toBe(false);
+  });
+
+  test('RC24 init without the button does not throw or add window listeners', () => {
+    $('rangeCardPrintBtn').remove();
+    expect(() => isoRc.initRangeCard()).not.toThrow();
+    expect(addSpy).not.toHaveBeenCalled();
   });
 });
 

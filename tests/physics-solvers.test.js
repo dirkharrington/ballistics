@@ -10,58 +10,26 @@ const {
   stationAirDensityRatio,
   findZeroAngleFps,
   integrateTrajectoryFps,
-  referenceDragTable,
   soundSpeedFps,
-  sectionalDensityLbIn2,
-  resolveDrag,
   CD_TO_RETARD,
-  STABILITY_LIMIT,
-  ZERO_ANGLE_MIN,
-  ZERO_ANGLE_MAX,
   evalDropCmAtRange,
 } = require('../app/physics/engine.ts');
-const { losReference, referenceMisses } = require('./physics/los-reference.js');
-const { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE } = require('./__mocks__/physics-tables.js');
-// Build fps-keyed reference tables for use with compileDragTable / findBracket
-const _ss15 = soundSpeedFps(15);
-const G1_TABLE = referenceDragTable('G1', _ss15);
-const G5_TABLE = referenceDragTable('G5', _ss15);
-const G7_TABLE = referenceDragTable('G7', _ss15);
+const {
+  G1_TABLE,
+  G7_TABLE,
+  BASE_BULLET,
+  BASE_PARAMS,
+  B308,
+  COND_A,
+  expectValidationError,
+  interpolateAtRange,
+  expectInteriorRoot,
+  expectLowerClamp,
+  expectUpperClamp,
+  bcQuery,
+} = require('./helpers/physics-fixture.js');
 
-const golden = require('./fixtures/spa1-golden.json');
-
-const BASE_BULLET = {
-  id: '308-win-168gr', name: '.308 Win', caliber: '.308',
-  bulletWeightGrams: 10.89, muzzleVelocityMps: 807, ballisticCoefficient: 0.475,
-  bulletDiameterMm: 7.82, muzzleEnergyJoules: 3552,
-};
-const BASE_PARAMS = {
-  zeroRangeMeters: 100, maxRangeMeters: 500, stepMeters: 100,
-  windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-};
 const _integrateWithExtras = integrateTrajectoryFps;
-const B308 = { ...BASE_BULLET };
-const COND_A = {
-  zeroRangeMeters: 100, maxRangeMeters: 1000, stepMeters: 25,
-  windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-};
-function expectValidationError(bullet, params, field, constraint) {
-  let caught;
-  try { simulate(bullet, params); } catch (e) { caught = e; }
-  expect(caught).toBeInstanceOf(TrajectoryInputError);
-  expect(caught).toBeInstanceOf(RangeError);
-  expect(caught.name).toBe('TrajectoryInputError');
-  expect(caught.field).toBe(field);
-  expect(caught.message).toBe(`${field} must be ${constraint}`);
-}
-function interpolateAtRange(points, rangeM, key) {
-  const i = points.findIndex(p => p.rangeMeters >= rangeM);
-  expect(i).toBeGreaterThan(0);
-  const a = points[i - 1];
-  const b = points[i];
-  const frac = (rangeM - a.rangeMeters) / (b.rangeMeters - a.rangeMeters);
-  return a[key] + frac * (b[key] - a[key]);
-}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PERF-15: Compiled Float64Array drag lookup & zero-alloc RK4 hot loop
@@ -161,13 +129,14 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
         if (v <= table[0][0]) return table[0][1];
         const last = table.length - 1;
         if (v >= table[last][0]) return table[last][1];
-        for (let j = 1; j <= last; j++) {
-          if (v <= table[j][0]) {
-            const t = (v - table[j - 1][0]) / (table[j][0] - table[j - 1][0]);
-            return table[j - 1][1] + t * (table[j][1] - table[j - 1][1]);
-          }
+        let loB = 1, hiB = last;
+        while (loB < hiB) {
+          const midB = (loB + hiB) >> 1;
+          if (table[midB][0] < v) loB = midB + 1;
+          else hiB = midB;
         }
-        return Number.NaN;
+        const t = (v - table[loB - 1][0]) / (table[loB][0] - table[loB - 1][0]);
+        return table[loB - 1][1] + t * (table[loB][1] - table[loB - 1][1]);
       }
 
       let lo = -0.05, hi = 0.5;
@@ -240,44 +209,6 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
     expect(angle).toBeLessThanOrEqual(0.05);
   });
 });
-
-// ─────────────────────────────────────────────────────────────────────────────
-// L16: frame check for pinned solveBC results (contracts/elevation-line-of-sight.md §9.1)
-// ─────────────────────────────────────────────────────────────────────────────
-
-/** Line-of-sight path (cm) at query.rangeM for `bc`, under solveBC's 100 m zero and 38.1 mm sight. */
-function solveBcPathCm({ weightG, mvMps, rangeM, altM, tempC }, bc) {
-  const { points } = simulate(
-    { ...BASE_BULLET, bulletWeightGrams: weightG, muzzleVelocityMps: mvMps, ballisticCoefficient: bc },
-    { zeroRangeMeters: 100, maxRangeMeters: rangeM, stepMeters: 1, windSpeedKph: 0,
-      altitudeMeters: altM, temperatureC: tempC, sightHeightMm: 38.1, dragModel: 'G1' });
-  return interpolateAtRange(points, rangeM, 'dropCm');
-}
-
-/** Interior root: the measurement lies between the paths of the neighbouring 4-dp BC values. */
-function expectInteriorRoot(query, bc) {
-  const below = solveBcPathCm(query, bc - 0.0001);
-  const above = solveBcPathCm(query, bc + 0.0001);
-  expect(query.measuredDropCm).toBeGreaterThanOrEqual(Math.min(below, above) - 0.1);
-  expect(query.measuredDropCm).toBeLessThanOrEqual(Math.max(below, above) + 0.1);
-}
-
-/** Lower clamp: the first feasible BC (0.001·2ⁿ), and even there the path is above the measurement. */
-function expectLowerClamp(query, bc) {
-  const doublings = Math.log2(bc / 0.001);
-  expect(doublings).toBeCloseTo(Math.round(doublings), 9);
-  expect(solveBcPathCm(query, bc)).toBeGreaterThanOrEqual(query.measuredDropCm);
-}
-
-/** Upper clamp: even at BC 1.5 the path is below the measurement. */
-function expectUpperClamp(query, bc) {
-  expect(bc).toBe(1.5);
-  expect(solveBcPathCm(query, 1.5)).toBeLessThanOrEqual(query.measuredDropCm);
-}
-
-/** Sea level, 15 °C solveBC input. */
-const bcQuery = (weightG, mvMps, measuredDropCm, rangeM) =>
-  ({ weightG, mvMps, measuredDropCm, rangeM, altM: 0, tempC: 15 });
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PERF-17: Worker-side G1 BC back-calculator (solveBC)
@@ -681,7 +612,7 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
       observedDropCm: 50000,
     })).toBeNull();
 
-    // Reachability cliff + short-stop at range=1500, zero=50 forces loop through all 40 iterations
+    // Reachability cliff + short-stop at range=1500, zero=50 forces loop exhaustion
     const cliff = solveTruedMV({
       bullet: { ...bullet, ballisticCoefficient: 0.2 },
       req: { ...req, zeroRangeMeters: 50 },
@@ -690,11 +621,11 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
     });
     expect(cliff === null || typeof cliff === 'number').toBe(true);
 
-    // zeroRangeMeters = 500 exceeds mvLow = 50 m/s reach so simulate throws and catch returns Infinity
+    // zeroRangeMeters = 250 exceeds mvLow = 50 m/s reach so simulate throws and catch returns Infinity
     const steepSolved = solveTruedMV({
       bullet,
-      req: { ...req, zeroRangeMeters: 500 },
-      rangeM: 500,
+      req: { ...req, zeroRangeMeters: 250 },
+      rangeM: 250,
       observedDropCm: 50000,
     });
     expect(steepSolved).toBeGreaterThan(50);

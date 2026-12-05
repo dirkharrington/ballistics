@@ -9,6 +9,10 @@ function setupPageErrors() {
 
   beforeAll(async () => {
     await page.setViewport({ width: 1280, height: 900 });
+    await page.emulateMediaFeatures([
+      { name: 'prefers-reduced-motion', value: 'reduce' },
+      { name: 'prefers-color-scheme', value: 'dark' },
+    ]);
     page.on('pageerror', err => pageErrors.push(err.message));
     page.on('console', msg => {
       if (msg.type() === 'error') {
@@ -29,10 +33,7 @@ function setupPageErrors() {
 
 /** Navigate to the app on a clean first-visit state and wait for bullet cards. */
 async function loadApp(clean = true) {
-  if (clean) {
-    if (!page.url().startsWith(BASE_URL)) {
-      await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
-    }
+  if (clean && page.url().startsWith(BASE_URL)) {
     await page.evaluate(() => {
       localStorage.clear();
       sessionStorage.clear();

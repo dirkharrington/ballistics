@@ -107,7 +107,7 @@ async function submitCustomBullet({ name, shortName = 'S23', weight = '175', bcG
     '#cbBcG1': bcG1, '#cbBcG7': bcG7, '#cbBulletDiameterInches': diameter, '#cbMuzzleVelocityFps': mv,
   };
   for (const [sel, val] of Object.entries(fields)) {
-    if (val) await page.type(sel, val);
+    if (val) await setField(sel, val);
   }
   await page.$eval('#customBulletSaveBtn', el => el.scrollIntoView({ block: 'center' }));
   await page.click('#customBulletSaveBtn');

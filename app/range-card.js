@@ -158,7 +158,8 @@ function _buildSection(result, index, sys) {
   const name = result.bullet.name + (DRAG_SUFFIXES.get(result.dragModel) ?? '');
   tbody.appendChild(_fullWidthRow('range-card-bullet-row', 'th', name, 'rowgroup'));
 
-  const rows = buildRangeCardRows(result.points ?? [], maxM, sys, result.provenance);
+  const rawPoints = result.points ?? [];
+  const rows = buildRangeCardRows(rawPoints, maxM, sys, result.provenance);
   rows.forEach((row, i) => {
     // A lone last row is never cut off: it still fits on the page before it.
     if (i > 0 && i % ROWS_PER_PRINT_PAGE === 0 && i < rows.length - 1) {
@@ -175,7 +176,7 @@ function _buildSection(result, index, sys) {
   const last = rows[rows.length - 1];
   if (!last) {
     tbody.appendChild(_fullWidthRow('range-card-note-row', 'td', 'No trajectory data.'));
-  } else if (_hasCap(maxM) && last.rangeM < maxM - 0.5) {
+  } else if (_hasCap(maxM) && rawPoints[rawPoints.length - 1].rangeMeters < maxM - 0.5) {
     const note = `Trajectory ends at ${last.range} ${unitLabel('range', sys)}.`;
     tbody.appendChild(_fullWidthRow('range-card-note-row', 'td', note));
   }

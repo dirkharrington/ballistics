@@ -244,9 +244,9 @@ describe('interpolateAt', () => {
     expect(interpolateAt(pts, -10, 'dropCm')).toBe(0);
   });
 
-  test('returns last value when dist >= last range', () => {
+  test('returns last value at exact last range and null past last range (BUG-DOPE-EXTRAPOLATE)', () => {
     expect(interpolateAt(pts, 300, 'dropCm')).toBe(-50);
-    expect(interpolateAt(pts, 400, 'dropCm')).toBe(-50);
+    expect(interpolateAt(pts, 400, 'dropCm')).toBeNull();
   });
 
   test('linearly interpolates between two points', () => {
@@ -285,7 +285,9 @@ describe('interpolateAt', () => {
     }));
     function linearRef(points, d, field) {
       if (d <= points[0].rangeMeters) return points[0][field];
-      if (d >= points[points.length - 1].rangeMeters) return points[points.length - 1][field];
+      const last = points[points.length - 1];
+      if (d > last.rangeMeters) return null;
+      if (d === last.rangeMeters) return last[field];
       for (let i = 1; i < points.length; i++) {
         if (d <= points[i].rangeMeters) {
           const t = (d - points[i - 1].rangeMeters) / (points[i].rangeMeters - points[i - 1].rangeMeters);
@@ -294,7 +296,7 @@ describe('interpolateAt', () => {
       }
       return null;
     }
-    for (const d of [0, 5, 10, 15, 500, 999.9, 1000, 1000.1, 1995, 2000]) {
+    for (const d of [0, 5, 10, 15, 500, 999.9, 1000, 1000.1, 1995, 2000, 2100]) {
       expect(interpolateAt(dense, d, 'dropCm')).toBe(linearRef(dense, d, 'dropCm'));
     }
   });
@@ -510,20 +512,27 @@ describe('renderDopeCard', () => {
     expect(html).toContain('MRAD');
   });
 
-  test('shows – when drop interpolation returns null', () => {
-    // Only one point; requesting at distance >0 and beyond it returns null-like
-    history.replaceState(null, '', '/?dopeDistances=[9999]');
+  test('shows – when drop interpolation returns null beyond max range (BUG-DOPE-EXTRAPOLATE)', () => {
+    history.replaceState(null, '', '/?dopeDistances=[500,1000]');
     initDopeCard();
     const results = [
       {
         bullet: { id: 'a', name: 'Test A' },
-        points: [{ rangeMeters: 0, dropCm: 0 }],
+        request: { zeroRangeMeters: 100, maxRangeMeters: 600, windSpeedKph: 16, windDirectionDeg: 90 },
+        points: [
+          { rangeMeters: 0, dropCm: -3.8, windDriftCm: 0 },
+          { rangeMeters: 600, dropCm: -324.5, windDriftCm: 65.0 },
+        ],
       },
     ];
-    renderDopeCard(results, {});
-    const html = document.getElementById('dopeTable').innerHTML;
-    // Should render some content including the distance
-    expect(html).not.toBe('');
+    renderDopeCard(results, 'metric');
+    const rows = document.querySelectorAll('#dopeTable tbody tr');
+    expect(rows).toHaveLength(2);
+    // 500 m (inside [0, 600]) has valid cells; 1000 m (> 600) renders only – cells (no extrapolated come-up)
+    expect(rows[0].textContent).toContain('+');
+    const outOfRangeCells = [...rows[1].querySelectorAll('td')].slice(1).map(td => td.textContent);
+    expect(outOfRangeCells.length).toBeGreaterThanOrEqual(3);
+    expect(outOfRangeCells.every(txt => txt === '–')).toBe(true);
   });
 
   test('renders positive MOA as +value', () => {

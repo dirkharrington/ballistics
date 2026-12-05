@@ -70,11 +70,6 @@ describe('S25-8: Effective Range wiring', () => {
   const select = () => mod._setSelectedIds(new Set(['308-win-168gr']));
 
   beforeEach(() => {
-    const shell = new DOMParser().parseFromString(
-      require('fs').readFileSync(require('path').resolve(__dirname, '../app/index.html'), 'utf-8'),
-      'text/html',
-    );
-    document.body.append(document.importNode(shell.getElementById('effRangeCard'), true));
     // Capped so a card that re-simulates in a loop stalls and fails instead of hanging the run.
     energyProfileAsync.mockReset();
     energyProfileAsync.mockImplementation(bullet => (energyProfileAsync.mock.calls.length > 20

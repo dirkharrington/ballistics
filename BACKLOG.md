@@ -4195,18 +4195,18 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ## Findings from Sprint 29 Engine Accuracy Review (`contracts/engine-accuracy.md` §6)
 
-### BUG-DOPE-EXTRAPOLATE · `interpolateAt` clamps past max range on DOPE card · FE / Safety · Size XS [Must Have]
+### ~~BUG-DOPE-EXTRAPOLATE · `interpolateAt` clamps past max range on DOPE card · FE / Safety · Size XS [Must Have]~~ ✅ Done
 
-`interpolateAt` (`app/tools.js`) returns the last point's drop and wind values for any DOPE distance beyond `maxRangeMeters` (e.g., max 600 m with default DOPE distances up to 1000 m displays the 600 m drop with elevation angle divided by 1000 m, producing understated come-ups with no warning). Fix: return `null` beyond the last simulated point so out-of-range DOPE cells display `–`, with unit tests.
-
----
-
-### UX-RANGE-CARD-END-NOTE · False early-end note when step does not divide max range · FE · Size XS [Could Have]
-
-In `app/range-card.js`, when `stepMeters` does not divide `maxRangeMeters` (e.g., 1000 m / 30 m), the cap filter hides rows past `maxRange + 0.5`, leaving the last displayed row at 990 m and falsely triggering `Trajectory ends at 990 m` even though the simulation reached 1020 m. Fix: check early termination against the unclipped `result.points[result.points.length - 1]` before applying the cap filter, with unit tests.
+`interpolateAt` (`app/tools.js`) previously returned the last point's drop and wind values for any DOPE distance beyond `maxRangeMeters`. Fixed in `_findBracket` (`app/tools.js`) to return `null` when `distMeters > last.rangeMeters`, so out-of-range DOPE cells display `–` (`tests/tools.test.js`).
 
 ---
 
-### ENG-TRUING-REACH-TOL · Truing reachability check rejects ~1% of rounded non-grid ranges · Physics / FE · Size XS [Could Have]
+### ~~UX-RANGE-CARD-END-NOTE · False early-end note when step does not divide max range · FE · Size XS [Could Have]~~ ✅ Done
 
-In `app/tools.js` and `evalSimDropCm` (`app/physics/engine.ts`), `last.rangeMeters < rangeM - 1e-6` can falsely treat a reachable truing range as unreachable if `rangeMeters` rounded down by up to 0.05 m (~1% of inputs not on a 0.1 m grid, no longer masked by an accidental trailing row after `ENG-TRAIL-ROW`). Fix: widen reachability check to `last.rangeMeters < rangeM - 0.06` (0.05 m rounding + 0.0091 m sampling margin), with unit tests.
+In `app/range-card.js` (`_buildSection`), early termination now checks `rawPoints[rawPoints.length - 1].rangeMeters < maxM - 0.5` before applying the display cap filter, preventing false `Trajectory ends at …` notes when a non-dividing step produces a trailing point past `maxRangeMeters` (`tests/range-card.test.js`).
+
+---
+
+### ~~ENG-TRUING-REACH-TOL · Truing reachability check rejects ~1% of rounded non-grid ranges · Physics / FE · Size XS [Could Have]~~ ✅ Done (superseded)
+
+`solveTruedMV` and `solveTruedBC` (`app/physics/engine.ts`) evaluate continuous drops directly against `targetFt` via `evalDropCmAtRangeCompiled`, eliminating `evalSimDropCm` and grid-rounding false rejections.

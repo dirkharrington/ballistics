@@ -1,5 +1,5 @@
 'use strict';
-const { BASE_URL, setupPageErrors, loadApp, waitForResults } = require('./helpers.js');
+const { BASE_URL, setupPageErrors, loadApp, waitForResults, setField } = require('./helpers.js');
 setupPageErrors();
 
 describe('boot, catalog & initial simulation', () => {
@@ -181,12 +181,12 @@ describe('custom bullet catalog', () => {
     expect(nameErr).toMatch(/required/i);
 
     // Fill valid custom bullet inputs and save
-    await page.type('#cbName', 'E2E 175gr SMK');
-    await page.type('#cbShortName', 'E2E175');
-    await page.type('#cbBulletWeightGrains', '175');
-    await page.type('#cbBcG1', '0.505');
-    await page.type('#cbBulletDiameterInches', '0.308');
-    await page.type('#cbMuzzleVelocityFps', '2650');
+    await setField('#cbName', 'E2E 175gr SMK');
+    await setField('#cbShortName', 'E2E175');
+    await setField('#cbBulletWeightGrains', '175');
+    await setField('#cbBcG1', '0.505');
+    await setField('#cbBulletDiameterInches', '0.308');
+    await setField('#cbMuzzleVelocityFps', '2650');
 
     await page.$eval('#customBulletSaveBtn', el => el.scrollIntoView({ block: 'center' }));
     await page.click('#customBulletSaveBtn');
@@ -417,9 +417,8 @@ describe('profile save / load / delete', () => {
       el.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
-    // Type profile name and save
-    await page.click('#profileNameInput', { clickCount: 3 });
-    await page.type('#profileNameInput', 'E2E Profile');
+    // Set profile name and save
+    await setField('#profileNameInput', 'E2E Profile');
     await page.click('#saveProfileBtn');
 
     // Verify profile appears in the select
