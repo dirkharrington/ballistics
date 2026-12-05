@@ -12,8 +12,36 @@ const { projectPhysicsTables } = physicsTablesProjection
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
+function _compactTagWhitespace(rawTag) {
+  let clean = '';
+  let last = 0;
+  let inQuote = '';
+  const n = rawTag.length;
+  for (let k = 0; k < n; k++) {
+    const ch = rawTag[k];
+    if (inQuote) {
+      if (ch === inQuote) inQuote = '';
+    } else if (ch === '"' || ch === "'") {
+      inQuote = ch;
+    } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
+      let end = k + 1;
+      while (end < n) {
+        const c = rawTag[end];
+        if (c !== ' ' && c !== '\t' && c !== '\n' && c !== '\r') break;
+        end++;
+      }
+      clean += rawTag.slice(last, k);
+      if (rawTag[end] !== '>') clean += ' ';
+      last = end;
+      k = end - 1;
+    }
+  }
+  return last === 0 ? rawTag : clean + rawTag.slice(last);
+}
+
 function htmlMinifyPlugin() {
   const RAW_TAGS = new Set(['script', 'style', 'pre', 'textarea'])
+  const WS_COLLAPSE = /\s+/g
   return {
     name: 'html-minify',
     transformIndexHtml: {
@@ -44,39 +72,13 @@ function htmlMinifyPlugin() {
               j++
             }
             const tagEnd = j < len ? j + 1 : len
-            const rawTag = html.slice(i, tagEnd)
-            let cleanTag = ''
-            let inQuote = ''
-            let prevSpace = false
-            for (let k = 0; k < rawTag.length; k++) {
-              const ch = rawTag[k]
-              if (inQuote) {
-                cleanTag += ch
-                if (ch === inQuote) inQuote = ''
-              } else if (ch === '"' || ch === "'") {
-                inQuote = ch
-                prevSpace = false
-                cleanTag += ch
-              } else if (ch === ' ' || ch === '\t' || ch === '\n' || ch === '\r') {
-                if (!prevSpace) {
-                  cleanTag += ' '
-                  prevSpace = true
-                }
-              } else {
-                if (ch === '>' && prevSpace && cleanTag.endsWith(' ')) {
-                  cleanTag = cleanTag.slice(0, -1)
-                }
-                prevSpace = false
-                cleanTag += ch
-              }
-            }
+            const cleanTag = _compactTagWhitespace(html.slice(i, tagEnd))
             out.push(cleanTag)
             i = tagEnd
 
             // Preserve raw-text element contents verbatim
-            let nameEnd = 1
-            while (nameEnd < cleanTag.length && /[a-zA-Z0-9]/.test(cleanTag[nameEnd])) nameEnd++
-            const tagName = cleanTag.slice(1, nameEnd).toLowerCase()
+            const spaceIdx = cleanTag.search(/[\s/>]/)
+            const tagName = (spaceIdx === -1 ? cleanTag.slice(1) : cleanTag.slice(1, spaceIdx)).toLowerCase()
             if (RAW_TAGS.has(tagName) && !cleanTag.endsWith('/>')) {
               const closeNeedle = `</${tagName}`
               const closeStart = lower.indexOf(closeNeedle, i)
@@ -93,7 +95,7 @@ function htmlMinifyPlugin() {
           const textEnd = nextLt === -1 ? len : nextLt
           const text = html.slice(i, textEnd)
           if (text.trim().length > 0) {
-            out.push(text.replace(/\s+/g, ' '))
+            out.push(text.replace(WS_COLLAPSE, ' '))
           }
           i = textEnd
         }
@@ -142,6 +144,7 @@ function serviceWorkerPlugin() {
   };
 }
 
+let _cachedBulletCatalogModule
 function bulletCatalogPlugin() {
   const virtualId = 'virtual:bullet-catalog'
   const resolvedId = '\0' + virtualId
@@ -152,10 +155,12 @@ function bulletCatalogPlugin() {
     },
     load(id) {
       if (id === resolvedId) {
-        const raw = readFileSync(
-          resolve(__dirname, 'app/data/bullets.yaml'), 'utf-8')
-        const data = yaml.load(raw)
-        return `export default ${JSON.stringify(projectBulletCatalog(data.app.bullets))};`
+        if (!_cachedBulletCatalogModule) {
+          const raw = readFileSync(resolve(__dirname, 'app/data/bullets.yaml'), 'utf-8')
+          const data = yaml.load(raw)
+          _cachedBulletCatalogModule = `export default ${JSON.stringify(projectBulletCatalog(data.app.bullets))};`
+        }
+        return _cachedBulletCatalogModule
       }
     }
   }
@@ -164,6 +169,7 @@ function bulletCatalogPlugin() {
 // Exposes /app/data/physics-tables.yaml as a virtual ES module so
 // the JS client has a single source of truth for the
 // G1/G5/G7 reference C_d tables and atmosphere model constants.
+let _cachedPhysicsTablesModule
 function physicsTablesPlugin() {
   const virtualId = 'virtual:physics-tables'
   const resolvedId = '\0' + virtualId
@@ -174,14 +180,16 @@ function physicsTablesPlugin() {
     },
     load(id) {
       if (id === resolvedId) {
-        const raw = readFileSync(
-          resolve(__dirname, 'app/data/physics-tables.yaml'), 'utf-8')
-        const { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE, ATMOSPHERE } = projectPhysicsTables(yaml.load(raw))
-        return `export const G1_CD_TABLE = ${JSON.stringify(G1_CD_TABLE)};\n`
-             + `export const G5_CD_TABLE = ${JSON.stringify(G5_CD_TABLE)};\n`
-             + `export const G7_CD_TABLE = ${JSON.stringify(G7_CD_TABLE)};\n`
-             + `export const ATMOSPHERE = ${JSON.stringify(ATMOSPHERE)};\n`
-             + `export default { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE, ATMOSPHERE };\n`
+        if (!_cachedPhysicsTablesModule) {
+          const raw = readFileSync(resolve(__dirname, 'app/data/physics-tables.yaml'), 'utf-8')
+          const { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE, ATMOSPHERE } = projectPhysicsTables(yaml.load(raw))
+          _cachedPhysicsTablesModule = `export const G1_CD_TABLE = ${JSON.stringify(G1_CD_TABLE)};\n`
+               + `export const G5_CD_TABLE = ${JSON.stringify(G5_CD_TABLE)};\n`
+               + `export const G7_CD_TABLE = ${JSON.stringify(G7_CD_TABLE)};\n`
+               + `export const ATMOSPHERE = ${JSON.stringify(ATMOSPHERE)};\n`
+               + `export default { G1_CD_TABLE, G5_CD_TABLE, G7_CD_TABLE, ATMOSPHERE };\n`
+        }
+        return _cachedPhysicsTablesModule
       }
     }
   }

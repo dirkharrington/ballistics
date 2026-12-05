@@ -6,8 +6,32 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..');
 const APP_DIR = path.join(ROOT, 'app');
-const TSC_BIN = path.join(ROOT, 'node_modules', '.bin', 'tsc');
 const UNUSED_DIAG_RE = /error TS6(133|192|196|198|199|205):/;
+const UNUSED_ARGS = [
+  '--ignoreConfig',
+  '--noEmit',
+  '--skipLibCheck',
+  '--allowJs',
+  '--checkJs',
+  '--strict', 'false',
+  '--noUnusedLocals',
+  '--noUnusedParameters',
+  '--target', 'ES2022',
+  '--module', 'ESNext',
+  '--moduleResolution', 'Bundler',
+];
+
+function resolveTscBin() {
+  try {
+    const pkgPath = require.resolve(`@typescript/typescript-${process.platform}-${process.arch}/package.json`, { paths: [ROOT] });
+    const binName = process.platform === 'win32' ? 'tsc.exe' : 'tsc';
+    const exe = path.join(path.dirname(pkgPath), 'lib', binName);
+    if (fs.existsSync(exe)) return exe;
+  } catch {
+    // Fall back to node_modules/.bin/tsc
+  }
+  return path.join(ROOT, 'node_modules', '.bin', 'tsc');
+}
 
 function defaultFiles() {
   return fs.readdirSync(APP_DIR)
@@ -17,20 +41,7 @@ function defaultFiles() {
 }
 
 function checkUnusedLocals(files = defaultFiles()) {
-  const res = spawnSync(TSC_BIN, [
-    '--ignoreConfig',
-    '--noEmit',
-    '--skipLibCheck',
-    '--allowJs',
-    '--checkJs',
-    '--strict', 'false',
-    '--noUnusedLocals',
-    '--noUnusedParameters',
-    '--target', 'ES2022',
-    '--module', 'ESNext',
-    '--moduleResolution', 'Bundler',
-    ...files,
-  ], {
+  const res = spawnSync(resolveTscBin(), [...UNUSED_ARGS, ...files], {
     cwd: ROOT,
     encoding: 'utf8',
   });
@@ -54,4 +65,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { checkUnusedLocals };
+module.exports = { checkUnusedLocals, defaultFiles, resolveTscBin, UNUSED_DIAG_RE, UNUSED_ARGS };

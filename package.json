@@ -2,9 +2,9 @@
   "name": "ballistics-frontend",
   "version": "3.0.0",
   "scripts": {
-    "build": "vite build",
+    "build": "vite build --configLoader native",
     "dev": "vite",
-    "typecheck": "tsc -p tsconfig.json && tsc -p tsconfig.node.json && node scripts/check-unused-locals.cjs",
+    "typecheck": "node scripts/typecheck.cjs",
     "test": "npm run typecheck && jest --coverage",
     "test:e2e": "jest --config jest.e2e.config.cjs",
     "knip": "knip"
