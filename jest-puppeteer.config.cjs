@@ -15,11 +15,11 @@ const executablePath = (envExecutable && fs.existsSync(envExecutable))
 
 module.exports = {
   server: {
-    command: './node_modules/.bin/vite preview --port 4173 --strictPort --host 127.0.0.1',
+    command: 'node scripts/e2e-server.cjs',
     port: 4173,
     host: '127.0.0.1',
     usedPortAction: 'kill',
-    launchTimeout: 30000,
+    launchTimeout: 10000,
     debug: false,
   },
   launch: {

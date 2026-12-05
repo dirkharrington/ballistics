@@ -1,3 +1,4 @@
+/** @jest-environment node */
 // S25-13: read-only reference Cd curves (contract s25-13-drag-preview.md §8.1)
 import { G1_CD_TABLE } from 'virtual:physics-tables';
 import { REFERENCE_DRAG_MODELS, referenceCdCurve } from '../app/drag-tables.js';

@@ -683,6 +683,17 @@ describe('PERF-29: engine.worker.ts zero-copy Transferable protocol', () => {
     }));
     expect(postSpy).toHaveBeenCalledWith({ id: 9, bc: expect.any(Number) });
 
+    // Ignores non-worker origins and non-numeric request IDs
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'solveBC', id: 99, bcParams: { weightG: 10.89, mvMps: 807, measuredDropCm: -188.6, rangeM: 500, altM: 0, tempC: 15 } },
+      origin: 'https://untrusted.example',
+    }));
+    window.dispatchEvent(new MessageEvent('message', {
+      data: { type: 'solveBC', id: 'bad' },
+      origin: '',
+    }));
+    expect(postSpy).toHaveBeenCalledTimes(1);
+
     window.dispatchEvent(new MessageEvent('message', {
       data: { id: 10, bullet, params: { ...params, maxRangeMeters: 99999 } },
       origin: '',
@@ -775,7 +786,11 @@ describe('PERF-29: engine.worker.ts zero-copy Transferable protocol', () => {
         data: { type: 'solveTruedBC', id: 26, truingParams: { bullet, req: badReq, rangeM: 400, observedDropCm: 80 } },
         origin: '',
       }));
-      expect(errSpy).toHaveBeenCalledTimes(2);
+      window.dispatchEvent(new MessageEvent('message', {
+        data: { id: 27, bullet, params: badReq },
+        origin: '',
+      }));
+      expect(errSpy).toHaveBeenCalledTimes(3);
     } finally {
       window.removeEventListener('error', errSpy);
     }

@@ -16,6 +16,7 @@ export function createBulletSelectorController(ctx) {
   let _bulletFilter = 'all';
   let _bulletListDelegatedEl = null;
   let _bulletListDelegationController = null;
+  let _searchTextCache = new WeakMap();
 
   function teardownDelegation() {
     if (_bulletListDelegationController) {
@@ -46,12 +47,16 @@ export function createBulletSelectorController(ctx) {
   }
 
   function _cardSearchText(card) {
+    let cached = _searchTextCache.get(card);
+    if (cached !== undefined) return cached;
     const id = card.dataset.builtinBulletId || card.id.replace(/^card-/, '');
     const b = ctx.getBulletById(id);
     const name = card.querySelector('.bullet-name')?.textContent ?? '';
     const specs = card.querySelector('.bullet-specs')?.textContent ?? '';
     const badge = card.querySelector('.bullet-badge')?.textContent ?? '';
-    return [b?.name, b?.shortName, name, badge, specs].filter(Boolean).join(' ').toLowerCase();
+    cached = [b?.name, b?.shortName, name, badge, specs].filter(Boolean).join(' ').toLowerCase();
+    _searchTextCache.set(card, cached);
+    return cached;
   }
 
   function syncBulletFilterChips() {
@@ -194,17 +199,18 @@ export function createBulletSelectorController(ctx) {
   }
 
   function renderBulletList() {
+    _searchTextCache = new WeakMap();
     const list = document.getElementById('bulletList');
     const allBullets = ctx.getBullets();
     const selectedIds = ctx.getSelectedIds();
     const unitSystem = ctx.getUnitSystem();
     const builtIns = allBullets.filter(b => !isCustomBulletId(b.id));
     const customs  = allBullets.filter(b =>  isCustomBulletId(b.id));
+    const mvUnit = unitLabel('velocity', unitSystem);
 
     list.innerHTML = builtIns.map((b, i) => {
       const isActive = selectedIds.has(b.id);
       const mvDisp = toDisplay('velocity', b.muzzleVelocityMps, unitSystem);
-      const mvUnit = unitLabel('velocity', unitSystem);
       return `
     <div class="bullet-card${isActive ? ' active' : ''}" id="card-${escapeHtml(b.id)}"
          data-builtin-bullet-id="${escapeHtml(b.id)}"

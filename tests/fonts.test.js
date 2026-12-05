@@ -1,3 +1,4 @@
+/** @jest-environment node */
 const { createHash } = require('crypto');
 const { readFileSync, readdirSync, existsSync } = require('fs');
 const { resolve } = require('path');

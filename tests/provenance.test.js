@@ -1,3 +1,4 @@
+/** @jest-environment node */
 // ELEV-2 F3: the shared display rules for imported results (contract §6.6, §6.7).
 const {
   isElevationTrusted, isWindTrusted, formatUnverified, formatUnverifiedClicks, importNoticeLines,

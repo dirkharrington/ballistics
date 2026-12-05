@@ -1,3 +1,4 @@
+/** @jest-environment node */
 import { parseDragCsv } from '../app/drag-csv.js';
 
 // Minimal valid CSV: 3 points spanning subsonic (≤0.5) through supersonic (≥2.0)

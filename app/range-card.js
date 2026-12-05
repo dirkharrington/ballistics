@@ -10,6 +10,7 @@ import { isElevationTrusted, isWindTrusted } from './provenance.js';
 export const RANGE_CARD_PRINT_CLASS = 'print-range-card';
 
 const NO_VALUE = '–';
+const RAD_TO_MOA = (180 / Math.PI) * 60;
 const CARD_TITLE = 'RANGE CARD';
 const CELL_KEYS = ['drop', 'elevMoa', 'wind', 'windMoa', 'velocity', 'energy'];
 const COLUMN_COUNT = CELL_KEYS.length + 1;
@@ -79,10 +80,13 @@ export function buildRangeCardRows(points, maxRangeMeters, unitSystem = 'metric'
   const disp = (kind, v) => toDisplay(kind, v, unitSystem);
   const hideElevation = !isElevationTrusted({ provenance });
   const fmtWind = isWindTrusted({ provenance }) ? _fmt1 : _fmtAbs;
-  return points
-    .filter(p => Number.isFinite(p.rangeMeters))
-    .filter(p => !_hasCap(maxRangeMeters) || p.rangeMeters <= maxRangeMeters + 0.5)
-    .map(p => ({
+  const hasCap = _hasCap(maxRangeMeters);
+  const rows = [];
+  for (let i = 0; i < points.length; i++) {
+    const p = points[i];
+    if (!Number.isFinite(p.rangeMeters)) continue;
+    if (hasCap && p.rangeMeters > maxRangeMeters + 0.5) continue;
+    rows.push({
       rangeM:   p.rangeMeters,
       range:    _fmtInt(disp('range', p.rangeMeters)),
       drop:     hideElevation ? NO_VALUE : _fmt1(disp('drop', p.dropCm)),
@@ -90,10 +94,12 @@ export function buildRangeCardRows(points, maxRangeMeters, unitSystem = 'metric'
         ? _fmt1(computeAdjustments(p.dropCm, p.rangeMeters).moa) : NO_VALUE,
       wind:     fmtWind(disp('drift', p.windDriftCm)),
       windMoa:  p.rangeMeters > 0 && Number.isFinite(p.windDriftCm)
-        ? fmtWind(Math.atan2(p.windDriftCm / 100, p.rangeMeters) * (180 / Math.PI) * 60) : NO_VALUE,
+        ? fmtWind(Math.atan2(p.windDriftCm / 100, p.rangeMeters) * RAD_TO_MOA) : NO_VALUE,
       velocity: _fmtInt(disp('velocity', p.velocityMps)),
       energy:   _fmtInt(disp('energy', p.energyJoules)),
-    }));
+    });
+  }
+  return rows;
 }
 
 /** @returns {string} the conditions line, or '' when the request lacks required fields. */
