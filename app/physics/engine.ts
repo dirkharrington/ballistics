@@ -535,12 +535,13 @@ export function integrateTrajectoryFps(
   const mvHorizFps = vx;
   const windFps    = windMph * MPH_TO_FPS;
   let idx = findBracket(mvFps, ct, last);
+  let done = false;   // ENG-TRAIL-ROW: true once a row at or past maxRange has been emitted
 
-  while ((x / 3) <= maxRangeYd + stepYd) {
+  while ((x / 3) <= maxRangeYd + stepYd || !done) {
     const rangeYd = x / 3;
     const vel     = Math.sqrt(vx * vx + vy * vy);
 
-    if (rangeYd >= nextYd - 0.01) {
+    if (!done && rangeYd >= nextYd - 0.01) {
       const energy   = halfMassOverG * vel * vel;
       const vacuumTof = x / mvHorizFps;
       const windDrift = windFps * (t - vacuumTof) * 12;
@@ -561,6 +562,7 @@ export function integrateTrajectoryFps(
         point.coriolisVerticalCm = Math.round(ek * t * t * 100 * 10) / 10 + 0;
       }
       points.push(point);
+      if (rangeYd >= maxRangeYd - 0.01) done = true;
       nextYd += stepYd;
     }
 
@@ -570,7 +572,7 @@ export function integrateTrajectoryFps(
       maxPathX  = x;
     }
 
-    if (!supersonicLogged && vel < soundFps) {
+    if (!supersonicLogged && rangeYd <= maxRangeYd + stepYd && vel < soundFps) {
       supersonicLimYd = rangeYd;
       supersonicLogged = true;
     }

@@ -2812,4 +2812,43 @@ describe('ENG-ACC engine accuracy', () => {
       weightG: 10.89, mvMps: 807, measuredDropCm: -100, rangeM: 1e6, altM: 3e4, tempC: 15,
     })).toBeNull();
   }, 1000);
+
+  test('T1a: golden 223-rem-55gr condB G7 has 41 rows ending near 1000 m', () => {
+    const c = golden.cases.find(x => x.name === '223-rem-55gr condB G7');
+    const res = simulate(c.bullet, c.params);
+    expect(res.points).toHaveLength(41);
+    expect(Math.abs(res.points[40].rangeMeters - 1000)).toBeLessThanOrEqual(0.5);
+  });
+
+  test('T1b: phase sweep across 200 velocities never emits a trailing 42nd row', () => {
+    for (let i = 0; i < 200; i++) {
+      const mv = Number((800 + i * 0.2).toFixed(1));
+      const res = simulate({ ...BULLET_61, muzzleVelocityMps: mv }, PARAMS_61_BASE);
+      expect(res.points).toHaveLength(41);
+      expect(Math.abs(res.points[40].rangeMeters - 1000)).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  test('T1c: non-dividing step (X1: max 1000, step 30) emits 35 rows ending near 1020 m', () => {
+    const res = simulate(BULLET_61, { ...PARAMS_61_BASE, maxRangeMeters: 1000, stepMeters: 30 });
+    expect(res.points).toHaveLength(35);
+    expect(Math.abs(res.points[33].rangeMeters - 990)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(res.points[34].rangeMeters - 1020)).toBeLessThanOrEqual(0.5);
+  });
+
+  test('T1d: maxRange below step (X2: max 0.1, step 100) emits 2 rows ending near 100 m', () => {
+    const res = simulate(BULLET_61, { ...PARAMS_61_BASE, maxRangeMeters: 0.1, stepMeters: 100 });
+    expect(res.points).toHaveLength(2);
+    expect(Math.abs(res.points[1].rangeMeters - 100)).toBeLessThanOrEqual(0.5);
+  });
+
+  test('T1e: effective-range fine run (X3: max 1002, step 0.25) has strictly increasing ranges ending in [1001.94, 1002.5]', () => {
+    const res = simulate(BULLET_61, { ...PARAMS_61_BASE, maxRangeMeters: 1002, stepMeters: 0.25 });
+    for (let i = 1; i < res.points.length; i++) {
+      expect(res.points[i].rangeMeters).toBeGreaterThan(res.points[i - 1].rangeMeters);
+    }
+    const lastR = res.points[res.points.length - 1].rangeMeters;
+    expect(lastR).toBeGreaterThanOrEqual(1001.94);
+    expect(lastR).toBeLessThanOrEqual(1002.5);
+  });
 });

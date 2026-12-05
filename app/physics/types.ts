@@ -69,7 +69,7 @@ export interface TrajectoryPoint {
 export interface TrajectoryResult {
   readonly bullet: Bullet;            // the SAME object reference passed in
   readonly request: TrajectoryParams; // the SAME object reference passed in
-  readonly points: TrajectoryPoint[];
+  readonly points: TrajectoryPoint[]; // rows at 0, step, 2·step, … (the first integration step at or past each; rangeMeters rounded to 0.1 m), up to and including the first row at or past maxRangeMeters; one row per integration step when stepMeters is shorter than a step; fewer if the trajectory ends early (ENG-TRAIL-ROW)
   readonly maxOrdinateCm: number;     // highest path above the line of sight within maxRange, cm (ELEV-1)
   readonly maxOrdinateRangeMeters: number;
   readonly supersonicLimitMeters: number;
