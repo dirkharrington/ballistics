@@ -1,3 +1,4 @@
+/** @jest-environment node */
 import { ATMOSPHERIC_PRESETS } from '../app/presets.js';
 
 describe('ATMOSPHERIC_PRESETS', () => {

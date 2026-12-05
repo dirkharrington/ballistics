@@ -5,11 +5,12 @@
     "build": "vite build --configLoader native",
     "dev": "vite",
     "typecheck": "node scripts/typecheck.cjs",
-    "test": "npm run typecheck && jest --coverage",
+    "test": "node scripts/typecheck.cjs && jest --coverage",
     "test:e2e": "jest --config jest.e2e.config.cjs",
     "knip": "knip"
   },
   "jest": {
+    "maxWorkers": "55%",
     "testEnvironment": "jsdom",
     "roots": [
       "tests"

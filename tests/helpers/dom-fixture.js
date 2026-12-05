@@ -5,13 +5,14 @@ const path = require('path');
 const { CUSTOM_BULLETS_KEY } = require('../../app/custom-bullets.js');
 
 let _cachedBodyHtml = null;
+let _cachedBodyNode = null;
 
 /**
  * Return the `<body>` inner markup of `app/index.html` with module scripts stripped,
  * cached once per Jest worker process so all UI test suites mount the real HTML shell.
  */
-function getAppBodyHtml() {
-  if (_cachedBodyHtml === null) {
+function _ensureAppBody() {
+  if (_cachedBodyNode === null) {
     const htmlPath = path.resolve(__dirname, '../../app/index.html');
     const html = fs.readFileSync(htmlPath, 'utf8');
     const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -21,14 +22,20 @@ function getAppBodyHtml() {
     for (const script of doc.body.querySelectorAll('script')) {
       script.remove();
     }
+    _cachedBodyNode = doc.body;
     _cachedBodyHtml = doc.body.innerHTML;
   }
+}
+
+function getAppBodyHtml() {
+  _ensureAppBody();
   return _cachedBodyHtml;
 }
 
 /** Populate `document.body` with the real `app/index.html` application markup. */
 function mountAppDOM() {
-  document.body.innerHTML = getAppBodyHtml();
+  _ensureAppBody();
+  document.body.replaceWith(_cachedBodyNode.cloneNode(true));
 }
 
 /** Apply standard jsdom globals needed by ballistics test suites and return async flush helper. */
