@@ -3401,7 +3401,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-1 — Fix Tools tab scrolling, `≤ 500px` mobile header controls & sticky custom-bullet form overflow · FE · Size S [Must Have]
+### ~~S26-1 — Fix Tools tab scrolling, `≤ 500px` mobile header controls & sticky custom-bullet form overflow · FE · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** shooter on a phone or laptop screen, **I want** every card in the Tools tab, the Metric/Imperial and Light/Dark toggles in the mobile header, and the full Custom Bullet form to remain reachable without clipping, **so that** core app controls never disappear off-screen.
 
@@ -3423,7 +3423,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-2 — Mobile parameter drawer ergonomics: close button, `Escape` key, ARIA state & focus management · FE · Size S [Must Have]
+### ~~S26-2 — Mobile parameter drawer ergonomics: close button, `Escape` key, ARIA state & focus management · FE · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** mobile shooter adjusting parameters in the slide-up drawer (`≤ 900px`), **I want** an explicit Done/Close button inside the drawer, `Escape` key dismissal, and proper screen-reader/focus state, **so that** I do not have to hunt for the small backdrop strip above the `80vh` sheet to return to my charts.
 
@@ -3449,7 +3449,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-3 — Full light/dark theme fidelity for Chart.js canvases, crosshair & `prefers-color-scheme` · FE · Size S [Must Have]
+### ~~S26-3 — Full light/dark theme fidelity for Chart.js canvases, crosshair & `prefers-color-scheme` · FE · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** shooter using Light Mode outdoors in bright sunlight, **I want** chart legends, axis titles, tick labels, gridlines, and the hover crosshair to render with high-contrast light-theme colors — and for first-time visits to honor my OS color-scheme preference — **so that** charts are legible without manually toggling or squinting at pale `#c8dde8` labels on a white background.
 
@@ -3474,7 +3474,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-4 — Interactive Range Readout upgrade: MOA/MRAD holdovers, dynamic header parity & mobile tap-to-inspect · FE · Size S [Must Have]
+### ~~S26-4 — Interactive Range Readout upgrade: MOA/MRAD holdovers, dynamic header parity & mobile tap-to-inspect · FE · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** shooter scrubbing or tapping a trajectory chart, **I want** the Range Readout bar to show elevation MOA/MRAD adjustments alongside drop, keep table headers aligned when Spin Drift or Coriolis are active, and respond to single taps on touchscreens, **so that** I can read exact scope come-ups at any range on desktop or mobile.
 
@@ -3498,7 +3498,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-5 — Accessible WAI-ARIA tabs, active-tab URL state, Export menu keyboard UX & unified CSV export · FE · Size S [Must Have]
+### ~~S26-5 — Accessible WAI-ARIA tabs, active-tab URL state, Export menu keyboard UX & unified CSV export · FE · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** keyboard or power user switching between Charts, Data Table, and Tools or exporting data, **I want** standard ARIA tab navigation, view persistence across reloads, keyboard-operable Export controls, and one consistent CSV format, **so that** every workspace view and export action works predictably with keyboard and mouse.
 
@@ -3527,7 +3527,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-6 — Perceived responsiveness: non-blocking compute/chunk loading indicator & race-free toast timer · FE · Size XS [Must Have]
+### ~~S26-6 — Perceived responsiveness: non-blocking compute/chunk loading indicator & race-free toast timer · FE · Size XS [Must Have]~~ ✅ Done (PR #258)
 
 **As a** user changing parameters or loading the app on a slow connection, **I want** a subtle non-blocking busy indicator while workers or lazy chunks run and reliable toast notifications that never cut off early, **so that** the UI always feels responsive and trustworthy.
 
@@ -3553,7 +3553,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-7 — Sidebar parameter organization: collapsible advanced groups, Reset Defaults, inline validation & accessible `ℹ` tips · FE · Size M [Should Have]
+### ~~S26-7 — Sidebar parameter organization: collapsible advanced groups, Reset Defaults, inline validation & accessible `ℹ` tips · FE · Size M [Should Have]~~ ✅ Done (PR #258)
 
 **As a** shooter configuring a load in the sidebar, **I want** everyday range/wind inputs separated from advanced atmospheric and Coriolis controls, a one-click Reset to Defaults button, inline error highlights on invalid fields, and tap/keyboard-readable `ℹ` help tips, **so that** the sidebar is fast to scan on desktop and mobile.
 
@@ -3581,7 +3581,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-8 — Custom Bullet form ergonomics: Metric/Imperial unit toggle & "Copy from round…" starter · FE · Size M [Should Have]
+### ~~S26-8 — Custom Bullet form ergonomics: Metric/Imperial unit toggle & "Copy from round…" starter · FE · Size M [Should Have]~~ ✅ Done (PR #258)
 
 **As a** handloader creating a custom bullet, **I want** to pre-fill specs from an existing catalog round and enter weight, diameter, and muzzle velocity in either Imperial (`gr` / `in` / `fps`) or Metric (`g` / `mm` / `m/s`), **so that** I can build custom loads in seconds without manual unit conversion.
 
@@ -3607,7 +3607,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-9 — Ballistics Tools workflow polish: DOPE chip editing & copy toast, BC prefill & drop-sign consistency, and live calculators · FE · Size S [Should Have]
+### ~~S26-9 — Ballistics Tools workflow polish: DOPE chip editing & copy toast, BC prefill & drop-sign consistency, and live calculators · FE · Size S [Should Have]~~ ✅ Done (PR #258)
 
 **As a** shooter using the Tools tab, **I want** full add/delete/reset control over DOPE distances with clipboard feedback, consistent drop-sign conventions and one-click active-round prefill on BC/Truing cards, and live-updating MOA/MRAD and Unit converters, **so that** every tool card feels cohesive and effortless.
 
@@ -3635,7 +3635,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S26-10 — Bullet selector quick-filter chips & Puppeteer E2E app-experience regression suite · FE / QA · Size S [Could Have]
+### ~~S26-10 — Bullet selector quick-filter chips & Puppeteer E2E app-experience regression suite · FE / QA · Size S [Could Have]~~ ✅ Done (PR #258)
 
 **As a** user comparing cartridges across the 37+ round catalog — and as a maintainer guarding UX quality in CI — **I want** one-click filter chips (`All`, `Selected`, `Custom`, caliber families) above the bullet list and automated E2E coverage for mobile drawer, scrolling, keyboard tabs, light-theme charts, and readout pinning, **so that** multi-round comparison stays effortless and UX regressions are caught before merge.
 
@@ -3680,7 +3680,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-1 — Remove dead JS locals, enforce unused-locals checks across `app/*.js` & include `knip.config.ts` in CI · DX / CI · Size S [Must Have]
+### ~~S27-1 — Remove dead JS locals, enforce unused-locals checks across `app/*.js` & include `knip.config.ts` in CI · DX / CI · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** maintainer relying on automated CI gates, **I want** module-local dead variables in `app/*.js` and config changes in `knip.config.ts` caught automatically, **so that** unused constants and config edits cannot bypass static analysis or CI filters.
 
@@ -3704,7 +3704,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-2 — Deduplicate physical conversion constants, string sanitizers, MOA/MRAD math & custom drag-table bounds · FE / Physics · Size S [Must Have]
+### ~~S27-2 — Deduplicate physical conversion constants, string sanitizers, MOA/MRAD math & custom drag-table bounds · FE / Physics · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** developer maintaining unit conversions and input validators, **I want** physical constants, control-character regexes, angular adjustment math, and custom drag-table limits defined in single canonical modules, **so that** bug fixes and boundary updates never drift across copies.
 
@@ -3727,7 +3727,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-3 — Unify parameter validation rules across `url-state.js`, `profiles.js` & `ballistics.js` · FE · Size S [Must Have]
+### ~~S27-3 — Unify parameter validation rules across `url-state.js`, `profiles.js` & `ballistics.js` · FE · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** developer adding or adjusting simulation parameters, **I want** parameter range bounds, allowed enums, and optionality rules defined in a single declarative schema module, **so that** URL decoding, profile sanitization, and sidebar validation never disagree on valid inputs.
 
@@ -3751,7 +3751,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-4 — Share typed Web Worker wire protocol & deduplicate build/test YAML projection helpers · Physics / Build · Size S [Must Have]
+### ~~S27-4 — Share typed Web Worker wire protocol & deduplicate build/test YAML projection helpers · Physics / Build · Size S [Must Have]~~ ✅ Done (PR #258)
 
 **As a** developer working on the physics worker and build plugins, **I want** worker message types shared between `engine-async.ts` and `engine.worker.ts` and `physics-tables.yaml` projection shared between Vite and Jest mocks, **so that** protocol or YAML schema changes are enforced at compile and test time.
 
@@ -3777,7 +3777,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-5 — Move MV Truing & BC Truing solvers into the physics Web Worker & retire `_setBcLoadSimulate` seam · Physics / FE · Size M [Must Have]
+### ~~S27-5 — Move MV Truing & BC Truing solvers into the physics Web Worker & retire `_setBcLoadSimulate` seam · Physics / FE · Size M [Must Have]~~ ✅ Done (PR #258)
 
 **As a** user running MV Truing or BC Truing on long-range trajectories, **I want** truing bisection to execute inside the physics Web Worker instead of importing `engine.ts` onto the main thread and running ~100 synchronous simulations per click, **so that** the UI never stutters, the main thread never downloads a duplicate copy of `engine.ts`, and pre-ADR-011 test workarounds are retired.
 
@@ -3801,7 +3801,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-6 — Decompose `app/ballistics.js` (1,789 lines) into focused UI controllers (`unit-dom.js`, `profile-bar.js`, `custom-bullet-form.js`) · FE / Architecture · Size M [Should Have]
+### ~~S27-6 — Decompose `app/ballistics.js` (1,789 lines) into focused UI controllers (`unit-dom.js`, `profile-bar.js`, `custom-bullet-form.js`) · FE / Architecture · Size M [Should Have]~~ ✅ Done (PR #258)
 
 **As a** contributor navigating the frontend codebase, **I want** unit-system DOM syncing, rifle profile bar controls, and the custom-bullet form controller extracted out of `app/ballistics.js` into focused single-responsibility ES modules, **so that** `app/ballistics.js` returns to a lean top-level coordinator with zero circular imports.
 
@@ -3824,7 +3824,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-7 — Derive Jest DOM fixtures from `app/index.html` & split `tests/ballistics.test.js` (5,419 lines) into domain suites · QA / DX · Size M [Should Have]
+### ~~S27-7 — Derive Jest DOM fixtures from `app/index.html` & split `tests/ballistics.test.js` (5,419 lines) into domain suites · QA / DX · Size M [Should Have]~~ ✅ Done (PR #258)
 
 **As a** developer running and maintaining unit tests, **I want** Jest tests to mount the real `app/index.html` body markup rather than a drifted hand-copied HTML string, and `tests/ballistics.test.js` split into focused suites, **so that** HTML/JS mismatches are caught immediately in unit tests and Jest parallelizes runs across CPU cores.
 
@@ -3852,7 +3852,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-8 — Audit `/* istanbul ignore */` directives (92 sites), replace `innerHTML = ''` clears & automate `sec2-innerHTML-audit.md` parity · FE / Security · Size S [Should Have]
+### ~~S27-8 — Audit `/* istanbul ignore */` directives (92 sites), replace `innerHTML = ''` clears & automate `sec2-innerHTML-audit.md` parity · FE / Security · Size S [Should Have]~~ ✅ Done (PR #258)
 
 **As a** security-conscious maintainer enforcing 100% coverage, **I want** unnecessary `istanbul ignore` suppressions pruned, container clears migrated off `innerHTML = ''`, and `docs/sec2-innerHTML-audit.md` verified automatically by a test, **so that** coverage gates and XSS sink inventories never silently rot.
 
@@ -3878,7 +3878,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-9 — Reuse built `dist/` artifact in CI `e2e-smoke` & reconcile stale contracts, ADR paths, and `CHANGELOG.md` · DevSecOps / Docs · Size S [Should Have]
+### ~~S27-9 — Reuse built `dist/` artifact in CI `e2e-smoke` & reconcile stale contracts, ADR paths, and `CHANGELOG.md` · DevSecOps / Docs · Size S [Should Have]~~ ✅ Done (PR #258)
 
 **As a** contributor reviewing CI runs, contracts, and release history, **I want** `e2e-smoke` to test the exact `dist/` artifact produced by `frontend-build` without rebuilding, and all contract docs, ADR references, and `CHANGELOG.md` entries brought up to date with automated link/path checking, **so that** CI is faster and project documentation is 100% trustworthy.
 
@@ -3906,7 +3906,7 @@ The badge sits between name and specs with no `aria-label`, the round filter mat
 
 ---
 
-### S27-10 — Git branch, remote-tracking ref, `.DS_Store` & `.claude/worktrees` maintenance sweep · DevOps / DX · Size XS [Could Have]
+### ~~S27-10 — Git branch, remote-tracking ref, `.DS_Store` & `.claude/worktrees` maintenance sweep · DevOps / DX · Size XS [Could Have]~~ ✅ Done
 
 **As a** developer working in the local repository and GitHub branch list, **I want** obsolete merged branches, stale pre-SPA remote refs, detached merged worktrees, and stray `.DS_Store` files cleaned up, **so that** `git branch -a` and `git worktree list` reflect only active work.
 
