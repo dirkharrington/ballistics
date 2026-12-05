@@ -3,6 +3,14 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-04: Sprint 28 Three.js 3D trajectory contract (`view3d-trajectory.md`)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `view3d-trajectory.md` | 1.0.0 | Defined Sprint 28 3D trajectory visualization contract: `three` `0.187.0` pin, right-handed Y-up coordinates (`+X` right, `+Y` up, `-Z` downrange), scale exaggeration (`SCALE_STEPS`), meteorological wind vector convention, lazy Vite `three` chunk + SW precache exclusion, and WebGL disposal/fallback guarantees. | No |
+
+---
+
 ## 2026-12-04: S27-9 contract reconciliation (`url-state.md`, `custom-round-library.md`)
 
 | Contract | Version | Change | Breaking |

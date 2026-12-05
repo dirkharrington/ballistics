@@ -115,11 +115,11 @@ function serviceWorkerPlugin() {
     writeBundle(_options, bundle) {
       if (!resolvedOutDir) return;
 
-      // Collect hashed assets emitted by Vite, excluding the lazy Chart.js vendor chunk
-      // so first-visit SW install never competes with critical-path assets (PERF-24).
+      // Collect hashed assets emitted by Vite, excluding lazy vendor/three chunks
+      // so first-visit SW install never competes with critical-path assets (PERF-24, S28-1).
       const hashedAssets = Object.keys(bundle)
         .filter(key => /\.(js|css|woff2?|ttf|eot|png|jpe?g|gif|svg|ico|webp)$/.test(key))
-        .filter(key => !/^assets\/vendor-.*\.js$/.test(key))
+        .filter(key => !/^assets\/(vendor|three)-.*\.js$/.test(key))
         .sort()
         .map(key => `/ballistics/${key}`);
 
@@ -212,8 +212,9 @@ export default defineConfig({
       output: {
         codeSplitting: {
           groups: [
-            // Narrow test: only chart.js and @kurkle — avoids pulling Vite helpers into vendor,
-            // which would make Chart.js load eagerly and undo the PERF-3 lazy-import.
+            // Narrow tests: keep chart.js and three in dedicated lazy chunks — avoids pulling Vite helpers
+            // into lazy vendor chunks and preserves lazy loading until Charts or 3D View opens.
+            { name: 'three',   test: /[\\/]node_modules[\\/]three[\\/]/, priority: 25 },
             { name: 'vendor',  test: /[\\/]node_modules[\\/](chart\.js|@kurkle)[\\/]/, priority: 20 },
             { name: 'physics', test: /[\\/]app[\\/]physics[\\/]/, priority: 10 },
           ],
