@@ -498,3 +498,32 @@ describe('registerListeners', () => {
     expect(event.waitUntil).toHaveBeenCalledWith(expect.any(Promise));
   });
 });
+
+// ── S28-1: Three.js lazy chunk precache exclusion ─────────────────────────────
+describe('S28-1 lazy Three.js chunk precache exclusion', () => {
+  test('vite.config.mjs splits three into its own chunk and excludes assets/three-*.js from SW precache', () => {
+    const fs = require('fs');
+    const path = require('path');
+    const viteCfg = fs.readFileSync(path.resolve(__dirname, '../vite.config.mjs'), 'utf8');
+    expect(viteCfg).toMatch(/name:\s*'three'/);
+    expect(viteCfg).toMatch(/node_modules\[\\\\\/\]three/);
+    expect(viteCfg).toMatch(/\!\s*\/\^assets\\\/\(vendor\|three\)-\.\*\\\.js\$\/\.test\(key\)/);
+  });
+
+  test('cacheFirstNetworkFallback caches lazy three chunk on first fetch and serves cached thereafter', async () => {
+    const assetUrl = 'http://localhost/ballistics/assets/three-abc123.js';
+    const clonedResp = new Response('/* three chunk */', { status: 200 });
+    const networkResp = new Response('/* three chunk */', { status: 200 });
+    networkResp.clone = jest.fn().mockReturnValue(clonedResp);
+    global.fetch.mockResolvedValueOnce(networkResp);
+
+    const req = makeRequest('GET', assetUrl);
+    const first = await sw.cacheFirstNetworkFallback(req);
+    expect(first).toBe(networkResp);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+
+    const second = await sw.cacheFirstNetworkFallback(req);
+    expect(second).toBe(clonedResp);
+    expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+});

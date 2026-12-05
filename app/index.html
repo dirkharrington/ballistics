@@ -400,6 +400,7 @@
       <button type="button" class="tab active" id="tab-charts" role="tab" aria-selected="true" aria-controls="chartsPanel" tabindex="0">Trajectory Charts</button>
       <button type="button" class="tab" id="tab-data" role="tab" aria-selected="false" aria-controls="dataPanel" tabindex="-1">Data Table</button>
       <button type="button" class="tab" id="tab-tools" role="tab" aria-selected="false" aria-controls="toolsPanel" tabindex="-1">Tools</button>
+      <button type="button" class="tab" id="tab-3d" role="tab" aria-selected="false" aria-controls="view3dPanel" tabindex="-1">3D View</button>
     </div>
 
     <!-- One-time physics correction notice (ELEV-2) -->
@@ -744,6 +745,53 @@
           <button type="button" class="tool-calc-btn" id="rangeCardPrintBtn" disabled>PRINT RANGE CARD</button>
         </section>
 
+      </div>
+    </div>
+
+    <!-- 3D VIEW PANEL (S28-3) -->
+    <div id="view3dPanel" class="view3d-panel" role="tabpanel" aria-labelledby="tab-3d">
+      <div class="view3d-toolbar">
+        <div class="view3d-control">
+          <label for="view3dBulletSelect">Round</label>
+          <select id="view3dBulletSelect" aria-label="Focal round for 3D view"></select>
+        </div>
+        <label class="view3d-toggle" for="view3dShowOthers">
+          <input type="checkbox" id="view3dShowOthers"> Show other selected rounds
+        </label>
+        <div id="view3dCameraBar" class="view3d-camera-bar" role="group" aria-label="3D camera presets">
+          <button type="button" class="view3d-btn" data-camera-preset="isometric">Isometric</button>
+          <button type="button" class="view3d-btn" data-camera-preset="shooter">Shooter POV</button>
+          <button type="button" class="view3d-btn" data-camera-preset="side">Side Profile</button>
+          <button type="button" class="view3d-btn" data-camera-preset="top">Top-Down</button>
+          <button type="button" class="view3d-btn" data-camera-preset="target">Target View</button>
+        </div>
+        <div class="view3d-control">
+          <label for="view3dScaleSelect">Scale</label>
+          <select id="view3dScaleSelect" aria-label="3D vertical and lateral scale exaggeration">
+            <option value="auto" selected>Auto</option>
+            <option value="1">1× True</option>
+            <option value="10">10×</option>
+            <option value="25">25×</option>
+          </select>
+        </div>
+        <span id="view3dScaleBadge" class="view3d-scale-badge" aria-live="polite">Scale: Auto</span>
+        <button type="button" id="view3dResetCamBtn" class="view3d-btn">Reset</button>
+        <button type="button" id="view3dExportPngBtn" class="view3d-btn">PNG</button>
+      </div>
+      <div id="view3dViewport" class="view3d-viewport" tabindex="0">
+        <div id="view3dEmpty" class="view3d-empty">Select rounds to view 3D trajectory</div>
+        <div id="view3dFallback" class="view3d-fallback" role="status" hidden>WebGL is unavailable in this browser. Switch to Trajectory Charts or Data Table to inspect results.</div>
+        <div id="view3dHud" class="view3d-hud" aria-live="polite" hidden></div>
+      </div>
+      <div id="view3dPlaybackBar" class="view3d-playback-bar">
+        <button type="button" id="view3dPlayBtn" class="view3d-btn" aria-pressed="false">▶ Play</button>
+        <select id="view3dSpeedSelect" aria-label="Playback speed">
+          <option value="1">1×</option>
+          <option value="0.25" selected>0.25×</option>
+          <option value="0.1">0.1×</option>
+        </select>
+        <input type="range" id="view3dScrubber" min="0" max="1000" value="0" aria-label="Scrub range along trajectory">
+        <span id="view3dScrubLabel" class="view3d-scrub-label">0 m</span>
       </div>
     </div>
 

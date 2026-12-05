@@ -17,7 +17,7 @@ describe('param-schema constants', () => {
     expect(DRAG_MODELS).toEqual(['G1', 'G5', 'G7']);
     expect(VALID_WIND_DIRS).toEqual([0, 45, 90, 135, 180, 225, 270, 315]);
     expect(UNIT_SYSTEM_VALUES).toEqual(['metric', 'imperial']);
-    expect(VALID_TABS).toEqual(['charts', 'data', 'tools']);
+    expect(VALID_TABS).toEqual(['charts', 'data', 'tools', '3d']);
     expect(Object.isFrozen(REQUIRED_NUMERIC_PARAMS)).toBe(true);
     expect(Object.isFrozen(OPTIONAL_NUMERIC_PARAMS)).toBe(true);
   });
@@ -49,7 +49,8 @@ describe('isParamValid', () => {
     expect(isParamValid('units', 'imperial')).toBe(true);
     expect(isParamValid('units', 'kelvin')).toBe(false);
     expect(isParamValid('tab', 'tools')).toBe(true);
-    expect(isParamValid('tab', '3d')).toBe(false);
+    expect(isParamValid('tab', '3d')).toBe(true);
+    expect(isParamValid('tab', 'bogus')).toBe(false);
 
     expect(isParamValid('windDir', 90, { strictWindDir: true })).toBe(true);
     expect(isParamValid('windDir', 42, { strictWindDir: true })).toBe(false);

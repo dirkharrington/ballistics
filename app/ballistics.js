@@ -55,6 +55,7 @@ const TOOLS_LOAD_ERROR_MSG        = "Couldn't load the tools module. Check your 
 const DRAG_CSV_LOAD_ERROR_MSG     = "Couldn't load CSV parser. Check your connection and try again.";
 const SWEEP_LOAD_ERROR_MSG        = "Couldn't load parameter sweep tools. Check your connection and try again.";
 const DRAG_PREVIEW_LOAD_ERROR_MSG = "Couldn't load the drag curve preview. Check your connection and try again.";
+const VIEW3D_LOAD_ERROR_MSG       = "Couldn't load the 3D trajectory view. Check your connection and try again.";
 const APP_STORAGE_PREFIXES        = Object.freeze(['bv_', 'ballistics']);
 
 // ── Debounce utility with flush/cancel (PERF-23) ──────────────────────────────
@@ -118,6 +119,10 @@ let lastResults = [];
 let _dopeDirty = false;
 let _pendingDopeReq = null;
 let _toolCardsCleared = false;
+let _view3dMod = null;
+let _view3dDirty = false;
+let _view3dFocalId = null;
+let _view3dPendingReq = null;
 let activeTab = 'charts';
 let _busyToken = 0;
 
@@ -160,8 +165,11 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   if (sweepMode && sweepResults) {
     const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
     await renderSweepCharts(sweepResults, sweepParam);
+    _view3dMod?.setView3DUnitSystem(unitSystem);
   } else if (lastResults.length > 0) {
-    await renderResults(lastResults, _reqForResults(), unitSystem);
+    await renderResults(lastResults, _reqForResults(), unitSystem, { preserveView3dCamera: true });
+  } else {
+    _view3dMod?.setView3DUnitSystem(unitSystem);
   }
   syncUrl();
   return unitSystem;
@@ -174,7 +182,7 @@ function toggleUnitSystem() {
 
 // Memoised lazy chunk loaders (PERF-28 + ENH-7).
 // Each evicts its cached promise on rejection so subsequent actions can retry.
-const _lazyModPromises = { io: null, tools: null, dragCsv: null, sweep: null, dragPreview: null };
+const _lazyModPromises = { io: null, tools: null, dragCsv: null, sweep: null, dragPreview: null, view3d: null };
 let _toolsInitialized = false;
 
 function _lazyLoad(key, loadFn) {
@@ -192,6 +200,58 @@ function _loadTools()       { return _lazyLoad('tools',       () => import('./to
 function _loadDragCsv()     { return _lazyLoad('dragCsv',     () => import('./drag-csv.js')); }
 function _loadSweep()       { return _lazyLoad('sweep',       () => import('./sweep.js')); }
 function _loadDragPreview() { return _lazyLoad('dragPreview', () => import('./drag-preview.js')); }
+function _loadView3d()      { return _lazyLoad('view3d',      () => import('./view3d.js')); }
+
+async function _ensureView3dLoaded() {
+  const view3dMod = await _loadView3d();
+  _view3dMod = view3dMod;
+  return view3dMod;
+}
+
+function _syncView3dBulletSelect(results) {
+  const select = document.getElementById('view3dBulletSelect');
+  if (!select) return;
+  select.replaceChildren();
+  if (!Array.isArray(results) || results.length === 0) {
+    _view3dFocalId = null;
+    return;
+  }
+  for (const r of results) {
+    const opt = document.createElement('option');
+    opt.value = r.bullet.id;
+    opt.textContent = r.bullet.name;
+    select.appendChild(opt);
+  }
+  if (!_view3dFocalId || !results.some(r => r.bullet.id === _view3dFocalId)) {
+    _view3dFocalId = results[0].bullet.id;
+  }
+  select.value = _view3dFocalId;
+}
+
+async function _flushView3d(results, req, sys, { preserveCamera = false } = {}) {
+  try {
+    const view3dMod = await _ensureView3dLoaded();
+    _view3dDirty = false;
+    view3dMod.renderView3D(results, req, {
+      focalBulletId: _view3dFocalId,
+      showOthers: Boolean(document.getElementById('view3dShowOthers')?.checked),
+      unitSystem: sys,
+      preserveCamera,
+    });
+  } catch (_) {
+    _setSimulationError(VIEW3D_LOAD_ERROR_MSG);
+  }
+}
+
+function _clearView3d() {
+  _syncView3dBulletSelect([]);
+  _view3dPendingReq = null;
+  _view3dDirty = true;
+  if (_view3dMod && document.getElementById('view3dPanel')?.classList.contains('active')) {
+    _view3dDirty = false;
+    _view3dMod.renderView3D([], {}, { unitSystem });
+  }
+}
 
 /** The request lastResults were computed from; `{}` for imported results. */
 function _reqForResults() {
@@ -378,6 +438,7 @@ function _syncAutoComputeAfterSelectionChange() {
       const rc = document.getElementById('resultsContainer');
       if (rc) rc.style.display = 'none';
       _clearToolCards();
+      _clearView3d();
     }
   }
 }
@@ -681,7 +742,7 @@ function closeSidebar() {
 }
 
 // ── Results & tab switching ───────────────────────────────────────────────────
-async function renderResults(rawResults, req, activeUnits = unitSystem) {
+async function renderResults(rawResults, req, activeUnits = unitSystem, { preserveView3dCamera = false } = {}) {
   const sys     = normalizeUnitSystem(activeUnits);
   _toolCardsCleared = false;
   const results = await renderCharts(rawResults, req, { onExportPNG: exportPNG, unitSystem: sys });
@@ -705,11 +766,18 @@ async function renderResults(rawResults, req, activeUnits = unitSystem) {
       _setSimulationError(TOOLS_LOAD_ERROR_MSG);
     }
   }
+  _syncView3dBulletSelect(results);
+  _view3dPendingReq = req;
+  _view3dDirty = true;
+  if (document.getElementById('view3dPanel')?.classList.contains('active')) {
+    await _flushView3d(results, req, sys, { preserveCamera: preserveView3dCamera });
+  }
 }
 
-const TAB_ORDER = ['charts', 'data', 'tools'];
+const TAB_ORDER = ['charts', 'data', 'tools', '3d'];
 
 async function switchTab(name, el = null, { sync = true } = {}) {
+  const prevTab = activeTab;
   const targetEl = el ?? document.getElementById('tab-' + name);
   activeTab = name;
   document.querySelectorAll('.tab').forEach(t => {
@@ -721,8 +789,12 @@ async function switchTab(name, el = null, { sync = true } = {}) {
   document.getElementById('chartsPanel').classList.toggle('active', name === 'charts');
   document.getElementById('dataPanel').classList.toggle('active', name === 'data');
   document.getElementById('toolsPanel')?.classList.toggle('active', name === 'tools');
+  document.getElementById('view3dPanel')?.classList.toggle('active', name === '3d');
   if (sync) syncUrl();
-  // PERF-22: flush deferred renders when the user activates Data Table or Tools
+  if (prevTab === '3d' && name !== '3d') {
+    _view3dMod?.pauseView3D();
+  }
+  // PERF-22: flush deferred renders when the user activates Data Table, Tools, or 3D View
   if (name === 'data') flushTableIfDirty();
   if (name === 'tools') {
     try {
@@ -737,6 +809,19 @@ async function switchTab(name, el = null, { sync = true } = {}) {
       toolsMod.refreshBcTruing();
     } catch (_) {
       _setSimulationError(TOOLS_LOAD_ERROR_MSG);
+    }
+  }
+  if (name === '3d') {
+    if (_view3dDirty) {
+      await _flushView3d(lastResults, _view3dPendingReq ?? _reqForResults(), unitSystem);
+    } else {
+      try {
+        const view3dMod = await _ensureView3dLoaded();
+        view3dMod.initView3D();
+        view3dMod.resumeView3D();
+      } catch (_) {
+        _setSimulationError(VIEW3D_LOAD_ERROR_MSG);
+      }
     }
   }
 }
@@ -841,7 +926,10 @@ async function copyLink() {
 
 function initThemeToggle() {
   return _initThemeToggle(
-    _applyChartTheme,
+    theme => {
+      _applyChartTheme(theme);
+      _view3dMod?.applyView3DTheme(theme);
+    },
     _initListenerController ? { signal: _initListenerController.signal } : {},
   );
 }
@@ -1120,6 +1208,18 @@ function init() {
   document.getElementById('tab-charts')?.addEventListener('click', function() { switchTab('charts', this); }, { signal });
   document.getElementById('tab-data')?.addEventListener('click', function() { switchTab('data', this); }, { signal });
   document.getElementById('tab-tools')?.addEventListener('click', function() { switchTab('tools', this); }, { signal });
+  document.getElementById('tab-3d')?.addEventListener('click', function() { switchTab('3d', this); }, { signal });
+  document.getElementById('view3dBulletSelect')?.addEventListener('change', e => {
+    _view3dFocalId = e.target.value || null;
+    if (document.getElementById('view3dPanel')?.classList.contains('active') && lastResults.length > 0) {
+      _flushView3d(lastResults, _view3dPendingReq ?? _reqForResults(), unitSystem);
+    }
+  }, { signal });
+  document.getElementById('view3dShowOthers')?.addEventListener('change', () => {
+    if (document.getElementById('view3dPanel')?.classList.contains('active') && lastResults.length > 0) {
+      _flushView3d(lastResults, _view3dPendingReq ?? _reqForResults(), unitSystem);
+    }
+  }, { signal });
 
   if (fromUrl.params.tab && fromUrl.params.tab !== 'charts') {
     switchTab(fromUrl.params.tab, null, { sync: false });
@@ -1240,6 +1340,8 @@ function _resetState() {
   _busyToken = 0;
   bullets = []; _syncBulletIndex(bullets); selectedIds = new Set(); lastResults = [];
   _dopeDirty = false; _pendingDopeReq = null; _toolCardsCleared = false;
+  _view3dMod?.destroyView3D();
+  _view3dMod = null; _view3dDirty = false; _view3dFocalId = null; _view3dPendingReq = null;
   sweepMode = false; sweepResults = null; lastReq = null; _resultsImported = false;
   sharedRecords = [];
   unitSystem = UNIT_SYSTEMS.METRIC;
@@ -1249,6 +1351,7 @@ function _resetState() {
   _lazyModPromises.dragCsv = null;
   _lazyModPromises.sweep = null;
   _lazyModPromises.dragPreview = null;
+  _lazyModPromises.view3d = null;
   _toolsInitialized = false;
   _lastSavedPrefs = new Map();
   if (_simAbortController) { _simAbortController.abort(); _simAbortController = null; }
@@ -1280,7 +1383,7 @@ export {
   currentState, syncUrl, copyLink,
   updateSweepButtonVisibility, runSweep, clearSweep, renderSweepCharts, _loadSweep,
   _getState, _resetState, _setBullets, _setSelectedIds, _setLastResults,
-  _loadIo, _loadTools, _loadDragCsv,
+  _loadIo, _loadTools, _loadDragCsv, _loadView3d,
   debounce,
   _setCustomRecords, _setCustomStorageStatus, _setSharedRecords,
   _renderRecentPanel,

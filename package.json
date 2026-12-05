@@ -56,6 +56,8 @@
       "app/range-card.js",
       "app/units.js",
       "app/url-state.js",
+      "app/view3d.js",
+      "app/view3d-math.js",
       "app/physics/drag-table-limits.ts",
       "app/physics/engine.ts",
       "app/physics/engine-async.ts",
@@ -67,6 +69,8 @@
     },
     "moduleNameMapper": {
       "^chart\\.js$": "<rootDir>/tests/__mocks__/chart.js",
+      "^three$": "<rootDir>/tests/__mocks__/three.js",
+      "^three/addons/controls/OrbitControls\\.js$": "<rootDir>/tests/__mocks__/three-orbit-controls.js",
       "^virtual:bullet-catalog$": "<rootDir>/tests/__mocks__/bullet-catalog.js",
       "^virtual:physics-tables$": "<rootDir>/tests/__mocks__/physics-tables.js"
     },
@@ -80,7 +84,8 @@
     }
   },
   "dependencies": {
-    "chart.js": "^4.6.2"
+    "chart.js": "^4.6.2",
+    "three": "0.187.0"
   },
   "overrides": {
     "deepmerge": "4.3.1",

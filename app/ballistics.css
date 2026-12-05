@@ -1213,6 +1213,8 @@ tr:hover td { background: var(--bg3); }
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .chart-wrap { height: var(--chart-h-md); }
   .chart-panel { contain-intrinsic-block-size: auto 340px; }
+  .view3d-toolbar { padding: 8px 10px; gap: 6px; }
+  .view3d-viewport { min-height: 220px; }
 }
 
 /* ── Small phones (≤ 500 px) ── */
@@ -1221,6 +1223,8 @@ tr:hover td { background: var(--bg3); }
   .chart-wrap { height: var(--chart-h-sm); }
   .chart-wrap.chart-wrap-compare { height: var(--chart-h); } /* room for "Trans." labels */
   .chart-panel { contain-intrinsic-block-size: auto 320px; }
+  .view3d-toolbar { padding: 6px 8px; }
+  .view3d-playback-bar { padding: 6px 8px; gap: 6px; }
   .header-status { gap: 6px; flex-shrink: 0; }
   .header-status .status-pill { display: none; }
   .unit-toggle { padding: 6px 8px; letter-spacing: 1px; }
@@ -2136,6 +2140,7 @@ tr:hover td { background: var(--bg3); }
   .tool-swap-btn,
   .compute-progress,
   .unit-toggle,
+  .view3d-btn,
   .toast {
     transition: none;
   }
@@ -2156,6 +2161,167 @@ tr:hover td { background: var(--bg3); }
 
 /* Per-bullet DOPE tables exist for print only; the screen shows #dopeTable. */
 #dopePrintStack { display: none; }
+
+/* ── 3D Trajectory View (Sprint 28) ─────────────────────────────────────────── */
+.view3d-panel {
+  display: none;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.view3d-panel.active {
+  display: flex;
+}
+
+.view3d-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg2);
+}
+
+.view3d-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-sm);
+  color: var(--text-dim);
+}
+
+.view3d-toolbar select {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 4px 6px;
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-sm);
+}
+
+.view3d-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--font-sm);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.view3d-camera-bar {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.view3d-btn {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 4px 8px;
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-xs);
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+.view3d-btn:hover,
+.view3d-btn[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.view3d-scale-badge {
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-xs);
+  color: var(--accent);
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--panel);
+}
+
+.view3d-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 260px;
+  overflow: hidden;
+  background: var(--bg);
+}
+
+.view3d-viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.view3d-empty,
+.view3d-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--text-dim);
+  font-size: var(--font-md);
+  pointer-events: none;
+}
+.view3d-empty[hidden],
+.view3d-fallback[hidden] {
+  display: none;
+}
+
+.view3d-hud {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-xs);
+  color: var(--text);
+  pointer-events: none;
+}
+
+.view3d-playback-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--bg2);
+}
+
+.view3d-playback-bar input[type="range"] {
+  flex: 1;
+  min-width: 80px;
+}
+
+.view3d-playback-bar select {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  padding: 4px 6px;
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-xs);
+}
+
+.view3d-scrub-label {
+  font-family: 'Share Tech Mono', 'Share Tech Mono Fallback', monospace;
+  font-size: var(--font-xs);
+  color: var(--text-dim);
+  min-width: 60px;
+  text-align: right;
+}
 
 /* ── Print stylesheet (UX-7: pocket / A5 DOPE card) ──────────────────────── */
 @page {
@@ -2184,6 +2350,7 @@ tr:hover td { background: var(--bg3); }
   #toast,
   #chartsPanel,
   #dataPanel,
+  #view3dPanel,
   #dopeDistanceRow,
   #dopeClickControls,
   .dope-dist-actions,

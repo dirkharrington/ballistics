@@ -413,3 +413,12 @@ describe('two-bullet DOPE card print (UX-DOPE-PRINT)', () => {
       /#dopePrintStack th\[colspan\],\s*#dopeTable th\[colspan\]\s*\{\s*overflow-wrap\s*:\s*anywhere/);
   });
 });
+
+describe('S28-3 3D view panel layout, touch-action & print hiding', () => {
+  test('view3d canvas sets touch-action: none and @media print hides #view3dPanel', () => {
+    const canvasBlock = blockFor('.view3d-viewport canvas');
+    expect(canvasBlock).toMatch(/touch-action\s*:\s*none/);
+    const printIdx = css.indexOf('@media print');
+    expect(css.slice(printIdx)).toMatch(/#view3dPanel[\s\S]*?display\s*:\s*none\s*!important/);
+  });
+});

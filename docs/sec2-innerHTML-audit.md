@@ -6,7 +6,7 @@ All `innerHTML`, `insertAdjacentHTML`, `outerHTML`, and `document.write` sinks a
 
 - **`document.write`:** 0 occurrences across `app/`.
 - **`.innerHTML = ''` clears:** 0 occurrences across `app/` (all container clears use `.replaceChildren()`).
-- **DOM-node-only modules:** `app/ballistics.js`, `app/unit-dom.js`, `app/profile-bar.js`, `app/custom-bullet-form.js`, `app/params-form.js`, `app/custom-bullets.js` (`renderCustomBulletGroup`), `app/profiles.js`, `app/prefs.js` (`showToast`, `_setSimStatus`, `_setSimulationError`), `app/io.js`, `app/drag-csv.js`, `app/units.js`, `app/url-state.js`, `app/clicks.js`, `app/mach.js`, `app/mv-sens.js`, and `app/param-schema.js` use `document.createElement` / `textContent` / `replaceChildren` with zero `innerHTML` sinks.
+- **DOM-node-only modules:** `app/ballistics.js`, `app/unit-dom.js`, `app/profile-bar.js`, `app/custom-bullet-form.js`, `app/params-form.js`, `app/custom-bullets.js` (`renderCustomBulletGroup`), `app/profiles.js`, `app/prefs.js` (`showToast`, `_setSimStatus`, `_setSimulationError`), `app/io.js`, `app/drag-csv.js`, `app/units.js`, `app/url-state.js`, `app/clicks.js`, `app/mach.js`, `app/mv-sens.js`, `app/param-schema.js`, `app/view3d-loader.js`, `app/view3d-math.js`, and `app/view3d.js` use `document.createElement` / `textContent` / `replaceChildren` with zero `innerHTML` sinks.
 
 ## Findings by Module
 

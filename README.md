@@ -29,6 +29,7 @@ A physics-accurate external ballistics calculator and trajectory visualizer. Com
 | **Custom bullets** | Add, edit, and save reusable custom bullets locally (weight, muzzle velocity, G1/G7 BCs, diameter, optional drag CSV), with automatic migration of legacy `bv_customRounds` presets |
 | **Named rifle profiles** | Save and recall complete rifle/zero/optic/ammo setups locally |
 | **Five charts** | Bullet drop (cm), velocity (m/s), energy (J), wind drift (cm), and dual-axis elevation adjustment (MOA / MRAD) vs. range |
+| **3D trajectory view** | Lazy-loaded Three.js WebGL scene (`#tab-3d`) with Mach-colored tube, 5 camera presets + `OrbitControls`, playback/range scrubber + telemetry HUD, downrange target plate & wind indicator, configurable scale exaggeration, theme/unit sync, PNG snapshot export, and WebGL fallback |
 | **Data table** | Sortable full tabular output — range, drop, velocity, energy, wind drift, time of flight, MOA, MRAD, spin drift, Coriolis |
 | **CSV / JSON / Markdown / PNG export** | Download trajectory tables as CSV, JSON, or Markdown, re-import exported JSON, or save any chart as a PNG |
 | **Spin drift** | Litz simplified formula; displayed in wind drift chart and data table when twist rate is set |
@@ -101,6 +102,7 @@ When barrel twist rate is supplied, gyroscopic spin drift (right-hand twist) is 
 | Language | TypeScript (physics engine & Web Worker pool) + Vanilla JavaScript ES6 modules (UI) |
 | Build tool | Vite 8 (`vite.config.mjs` + Rolldown bundler + Lightning CSS) |
 | Charts | Chart.js 4 (tree-shaken via `app/chart-loader.js`, LTTB decimation) |
+| 3D view | Three.js 0.187 (tree-shaken via `app/view3d-loader.js`, isolated lazy `three` chunk excluded from initial SW precache) |
 | Fonts | Orbitron, Rajdhani, Share Tech Mono (with metric-matched fallback `@font-face` rules) |
 | Tests | Jest 30 + jsdom (100 / 100 / 100 / 100 Istanbul) + Puppeteer E2E (`npm run test:e2e`) |
 | CI | GitHub Actions (`frontend-build`, `e2e-smoke`, CodeQL, Trivy, GitHub Pages deploy) |
@@ -203,7 +205,7 @@ ballistics/
 ```
 
 **Build pipeline:**  
-`npm run build` → Vite 8 (`vite.config.mjs`) bundles `app/` via Rolldown and Lightning CSS → content-hashed JS/CSS/font assets, minified HTML, and deterministic `sw.js` in `dist/`. Secondary modules (`chart-loader.js`, `tools.js`, `io.js`, `drag-csv.js`, `sweep.js`) are split into lazy chunks loaded on demand.
+`npm run build` → Vite 8 (`vite.config.mjs`) bundles `app/` via Rolldown and Lightning CSS → content-hashed JS/CSS/font assets, minified HTML, and deterministic `sw.js` in `dist/`. Secondary modules (`chart-loader.js`, `tools.js`, `io.js`, `drag-csv.js`, `sweep.js`, `view3d.js`) and the isolated `three` vendor chunk are split into lazy chunks loaded on demand.
 
 **Physics pipeline:**  
 Trajectory calculations run off the main thread in a bounded Web Worker pool (`app/physics/engine.worker.ts`, `app/physics/engine-async.ts`) using zero-copy Transferable `Float64Array` buffers (`app/physics/packed-points.ts`) and an LRU result cache, keeping the UI thread responsive. All inputs come from the in-memory bullet catalog (bundled at build time) or from the UI form; no network requests are made at runtime.
@@ -261,6 +263,9 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/fonts.test.js` | Font file existence, deduplication SHA-256 check, preload and `@font-face` consistency |
 | `tests/index-html.test.js` | Preload attributes, single module script entry, `aria-live` region, CSP `<meta>` assertions |
 | `tests/css-perf.test.js` | Compositor layer promotion, `transition: all` guard, `content-visibility`, `table-layout: fixed`, defined CSS custom properties |
+| `tests/view3d-math.test.js` | Pure 3D coordinate projection, Mach classification, auto-scale steps, flight interpolation, camera presets, milestones, wind vector & compass/PNG helpers |
+| `tests/view3d-loader.test.js` | Three.js & `OrbitControls` lazy re-export contract verification |
+| `tests/view3d.test.js` | Three.js WebGL/fallback scene renderer, `OrbitControls`, camera presets, playback/HUD, target/wind helpers, theme/unit sync & PNG export |
 | `tests/e2e/app.e2e.test.js` | Puppeteer end-to-end smoke tests against built `dist/` (`vite preview`) |
 
 ---
@@ -293,6 +298,9 @@ ballistics/
 │   ├── tools.js                       # DOPE, MPBR, BC solver, MOA/MRAD & unit tools (lazy chunk)
 │   ├── units.js                       # Global Metric / Imperial unit system & converters
 │   ├── url-state.js                   # URL query parameter state codec
+│   ├── view3d-loader.js               # Named Three.js & OrbitControls re-exports (lazy chunk)
+│   ├── view3d-math.js                 # Pure 3D trajectory geometry, scaling & camera math
+│   ├── view3d.js                      # Three.js 3D trajectory scene renderer & controls (lazy chunk)
 │   ├── fonts/                         # Orbitron, Rajdhani (400/600), Share Tech Mono woff2
 │   ├── physics/
 │   │   ├── create-physics-worker.ts   # Vite module worker factory
@@ -330,6 +338,9 @@ ballistics/
 │   ├── tools.test.js
 │   ├── units.test.js
 │   ├── url-state.test.js
+│   ├── view3d-loader.test.js
+│   ├── view3d-math.test.js
+│   ├── view3d.test.js
 │   ├── physics/
 │   │   ├── engine-async.test.ts
 │   │   └── packed-points.test.ts
@@ -340,7 +351,9 @@ ballistics/
 │   └── __mocks__/
 │       ├── bullet-catalog.js          # Jest mock for virtual:bullet-catalog
 │       ├── chart.js                   # Jest mock for Chart.js
-│       └── physics-tables.js          # Jest mock for virtual:physics-tables
+│       ├── physics-tables.js          # Jest mock for virtual:physics-tables
+│       ├── three-orbit-controls.js    # Jest mock for Three.js OrbitControls addon
+│       └── three.js                   # Jest mock for Three.js primitives
 │
 ├── contracts/                         # Current-era Architecture Decision Records & contracts
 ├── docs/                              # Architecture Decision Records, security audits & screenshots
