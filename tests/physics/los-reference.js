@@ -19,6 +19,7 @@ const {
 const FT_PER_M = 3.28084;
 const CM_PER_FT = 30.48;
 const GRAVITY_FPS2 = 32.174;
+const EARTH_OMEGA_RADS = 7.2921e-5;
 const MAX_FLIGHT_SEC = 30;   // bounds the loop if a shot never reaches the last range
 
 /**
@@ -30,13 +31,14 @@ const MAX_FLIGHT_SEC = 30;   // bounds the loop if a shot never reaches the last
  *   position:     'rk4' (correct) or 'first-order' (X += vX_new * dt, the old engine)
  *   dt:           time step in seconds
  *   windModel:    'ode' (correct 3-D crosswind drag) or 'lag-along-los' (old bug)
+ *   coriolis:     null or { latDeg, azDeg, omegaAlongTrack = 1 } (full -2Ω × v)
  *   zero:         'engine' (shared findZeroAngleFps; becomes 'own' in stage E)
  *
- * Path and wind slopes are dimensionless (cm per cm of range); the speed slope is (m/s) per m.
+ * Path, wind, and lateral slopes are dimensionless (cm per cm of range); the speed slope is (m/s) per m.
  * Entries for ranges the shot never reaches are absent from the returned array.
  */
 function losReference(bullet, params, rangesM, {
-  alongGravity = 1, position = 'rk4', dt = 0.00025, windModel = 'ode',
+  alongGravity = 1, position = 'rk4', dt = 0.00025, windModel = 'ode', coriolis = null,
 } = {}) {
   const sound = soundSpeedFps(params.temperatureC);
   const rho = stationAirDensityRatio(
@@ -72,11 +74,31 @@ function losReference(bullet, params, rangesM, {
   const gy = -(alongGravity * along) * Math.sin(phi) - across * Math.cos(phi);
   const odeWindFps = windModel === 'ode' ? crosswindFps : 0;
 
+  let omX = 0, omY = 0, omZ = 0;
+  if (coriolis) {
+    const latRad = coriolis.latDeg * Math.PI / 180;
+    const azRad = coriolis.azDeg * Math.PI / 180;
+    const alongFactor = coriolis.omegaAlongTrack ?? 1;
+    omX = alongFactor * EARTH_OMEGA_RADS * Math.cos(latRad) * Math.cos(azRad);
+    omY = EARTH_OMEGA_RADS * Math.sin(latRad);
+    omZ = -EARTH_OMEGA_RADS * Math.cos(latRad) * Math.sin(azRad);
+  }
+
   // state = [X, Y, Z, vx, vy, vz]
   const derivative = ([, , , vx, vy, vz]) => {
     const speed = Math.hypot(vx, vy);
     const k = kDrag * dragCoefficient(speed) * speed;
-    return [vx, vy, vz, -k * vx + gx, -k * vy + gy, -k * (vz - odeWindFps)];
+    const aCorX = -2 * (omY * vz - omZ * vy);
+    const aCorY = -2 * (omZ * vx - omX * vz);
+    const aCorZ = -2 * (omX * vy - omY * vx);
+    return [
+      vx,
+      vy,
+      vz,
+      -k * vx + gx + aCorX,
+      -k * vy + gy + aCorY,
+      -k * (vz - odeWindFps) + aCorZ,
+    ];
   };
   const advance = (state, slope, h) => state.map((v, i) => v + h * slope[i]);
 
@@ -91,6 +113,7 @@ function losReference(bullet, params, rangesM, {
       windCm: windModel === 'lag-along-los'
         ? crosswindFps * (t - s / muzzleAlongFps) * CM_PER_FT
         : Z * CM_PER_FT,
+      lateralCm: Z * CM_PER_FT,
     };
   };
 
@@ -120,9 +143,11 @@ function losReference(bullet, params, rangesM, {
         alongMps: at('alongMps'),
         tofSec: at('tofSec'),
         windCm: at('windCm'),
+        lateralCm: at('lateralCm'),
         pathSlope: (next.pathCm - prev.pathCm) / (ds * CM_PER_FT),
         speedSlope: (next.speedMps - prev.speedMps) / (ds / FT_PER_M),
         windSlope: (next.windCm - prev.windCm) / (ds * CM_PER_FT),
+        lateralSlope: (next.lateralCm - prev.lateralCm) / (ds * CM_PER_FT),
       });
     }
     prev = next;
@@ -136,10 +161,13 @@ const TOLERANCES = {
   velocityMps: { ref: 'speedMps', allowed: r => 0.06 + 0.05 * Math.abs(r.speedSlope) },
   timeOfFlightSec: { ref: 'tofSec', allowed: r => 0.00006 + 0.05 / r.speedMps },
   windDriftCm: { ref: 'windCm', allowed: r => 0.06 + 5 * Math.abs(r.windSlope) },
+  coriolisDeflectionCm: { ref: 'lateralCm', allowed: r => 0.06 + 5 * Math.abs(r.lateralSlope) },
 };
 
+const MAIN_FIELDS = ['dropCm', 'velocityMps', 'timeOfFlightSec', 'windDriftCm'];
+
 /** Every (point, field) where `points` differs from `reference` by more than the tolerance. */
-function referenceMisses(points, reference, fields = Object.keys(TOLERANCES)) {
+function referenceMisses(points, reference, fields = MAIN_FIELDS) {
   const misses = [];
   points.forEach((point, i) => {
     for (const field of fields) {

@@ -848,32 +848,31 @@ describe('FEAT-2 test 4: lat -33 az 0 southern hemisphere', () => {
   });
 });
 
-// Test 5: Latitude 0 — all exactly 0 (not -0)
+// Test 5: Latitude 0 firing East — all exactly 0 (not -0)
 describe('FEAT-2 test 5: latitude 0 gives 0 for all points', () => {
-  test('every point coriolisDeflectionCm is +0', () => {
-    const result = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 0, azimuthDeg: 0 });
+  test('every point coriolisDeflectionCm is +0 at equator firing East', () => {
+    const result = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 0, azimuthDeg: 90 });
     result.points.forEach(p => expect(Object.is(p.coriolisDeflectionCm, 0)).toBe(true));
   });
 });
 
-// Test 6: Azimuth independence
-describe('FEAT-2 test 6: azimuth does not affect coriolisDeflectionCm', () => {
-  test('lat 45 with az 0, 90, 270, 360 gives toEqual points', () => {
+// Test 6: Azimuth symmetry (0 === 360, 90 === 270)
+describe('FEAT-2 test 6: azimuth symmetry for coriolisDeflectionCm', () => {
+  test('lat 45 gives identical points for az 0/360 and az 90/270', () => {
     const r0   = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 0 });
     const r90  = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 90 });
     const r270 = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 270 });
     const r360 = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 360 });
-    expect(r0.points).toEqual(r90.points);
-    expect(r0.points).toEqual(r270.points);
     expect(r0.points).toEqual(r360.points);
+    expect(r90.points).toEqual(r270.points);
   });
 });
 
 // Test 7: Hemisphere symmetry
 describe('FEAT-2 test 7: hemisphere symmetry', () => {
-  test('lat 30 and lat -30 Coriolis values sum to 0 within ±0.1', () => {
-    const rN = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 30, azimuthDeg: 0 });
-    const rS = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: -30, azimuthDeg: 0 });
+  test('lat 30 and lat -30 az 90 Coriolis values sum to 0 within ±0.1', () => {
+    const rN = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 30, azimuthDeg: 90 });
+    const rS = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: -30, azimuthDeg: 90 });
     rN.points.forEach((pN, i) => {
       const pS = rS.points[i];
       expect(Math.abs(pN.coriolisDeflectionCm + pS.coriolisDeflectionCm)).toBeLessThanOrEqual(0.1);
@@ -881,16 +880,19 @@ describe('FEAT-2 test 7: hemisphere symmetry', () => {
   });
 });
 
-// Test 8: Reference recomputation (lat 45)
-describe('FEAT-2 test 8: reference recomputation lat 45', () => {
-  test('all points match reference formula within 0.1 cm', () => {
+// Test 8: Coriolis bracket check (replaced Ω v₀ t² recomputation per ENG-CORIOLIS)
+describe('FEAT-2 test 8: drag-coupled Coriolis bracket lat 45 az 90', () => {
+  test('all points with range > 0 satisfy Ω sin(lat) R²/v₀ <= Z <= Ω sin(lat) R t (±0.06 cm)', () => {
     const mv = B308.muzzleVelocityMps;
-    const params = { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 0 };
+    const params = { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 90 };
     const result = simulate(B308, params);
-    const OMEGA = 7.2921e-5;
+    const K = 7.2921e-5 * Math.sin(Math.PI / 4);
     for (const p of result.points) {
-      const ref = Math.round(OMEGA * Math.sin(Math.PI / 4) * mv * p.timeOfFlightSec * p.timeOfFlightSec * 100 * 10) / 10;
-      expect(Math.abs(p.coriolisDeflectionCm - ref)).toBeLessThanOrEqual(0.1);
+      if (p.rangeMeters === 0) continue;
+      const lo = K * p.rangeMeters * p.rangeMeters / mv * 100 - 0.06;
+      const hi = K * p.rangeMeters * p.timeOfFlightSec * 100 + 0.06;
+      expect(p.coriolisDeflectionCm).toBeGreaterThanOrEqual(lo);
+      expect(p.coriolisDeflectionCm).toBeLessThanOrEqual(hi);
     }
   });
 });
@@ -1720,11 +1722,14 @@ describe('ENH-2: opt-in Eotvos vertical Coriolis (coriolisVerticalCm)', () => {
     north.points.forEach(p => expect(Object.is(p.coriolisVerticalCm, 0)).toBe(true));
     south.points.forEach(p => expect(Object.is(p.coriolisVerticalCm, 0)).toBe(true));
 
-    // Matches reference formula at every point within ±0.1 cm
-    const OMEGA = 7.2921e-5;
+    // Satisfies the Eotvos bracket at every point (replaced Ω cos λ sin az v₀ t² per ENG-CORIOLIS)
+    const K = 7.2921e-5 * Math.cos(Math.PI / 4) * Math.sin(Math.PI / 2);
     east.points.forEach(p => {
-      const ref = Math.round(OMEGA * Math.cos(Math.PI / 4) * Math.sin(Math.PI / 2) * B308.muzzleVelocityMps * p.timeOfFlightSec * p.timeOfFlightSec * 100 * 10) / 10;
-      expect(Math.abs(p.coriolisVerticalCm - ref)).toBeLessThanOrEqual(0.1);
+      if (p.rangeMeters === 0) return;
+      const lo = K * p.rangeMeters * p.rangeMeters / B308.muzzleVelocityMps * 100 - 0.06;
+      const hi = K * p.rangeMeters * p.timeOfFlightSec * 100 + 0.06;
+      expect(p.coriolisVerticalCm).toBeGreaterThanOrEqual(lo);
+      expect(p.coriolisVerticalCm).toBeLessThanOrEqual(hi);
     });
   });
 
@@ -2873,4 +2878,162 @@ describe('ENG-ACC engine accuracy', () => {
       expect(referenceMisses([points[idx1000]], [refWrong[idx1000]], ['windDriftCm'])).toHaveLength(1);
     }
   }, 20000);
+
+  test('C1: Coriolis lateral & vertical bracket + old-formula self-check for two bullets at lat 45, az 90', () => {
+    const OMEGA = 7.2921e-5;
+    const g7Golden = golden.cases.find(c => c.name === '308-win-168gr condA G7');
+    const c1Cases = [
+      [BULLET_61, { ...PARAMS_61_BASE, windSpeedKph: 0, latitudeDeg: 45, azimuthDeg: 90, includeEotvos: true }],
+      [g7Golden.bullet, { ...g7Golden.params, windSpeedKph: 0, latitudeDeg: 45, azimuthDeg: 90, includeEotvos: true }],
+    ];
+    for (const [b, p] of c1Cases) {
+      const res = simulate(b, p);
+      const v0 = b.muzzleVelocityMps;
+      const kLat = OMEGA * Math.sin(Math.PI / 4);
+      const kVert = OMEGA * Math.cos(Math.PI / 4) * Math.sin(Math.PI / 2);
+      for (const pt of res.points) {
+        if (pt.rangeMeters === 0) continue;
+        const R = pt.rangeMeters, t = pt.timeOfFlightSec;
+        const latLo = kLat * R * R / v0 * 100 - 0.06;
+        const latHi = kLat * R * t * 100 + 0.06;
+        const vertLo = kVert * R * R / v0 * 100 - 0.06;
+        const vertHi = kVert * R * t * 100 + 0.06;
+        expect(pt.coriolisDeflectionCm).toBeGreaterThanOrEqual(latLo);
+        expect(pt.coriolisDeflectionCm).toBeLessThanOrEqual(latHi);
+        expect(pt.coriolisVerticalCm).toBeGreaterThanOrEqual(vertLo);
+        expect(pt.coriolisVerticalCm).toBeLessThanOrEqual(vertHi);
+        if (R >= 600) {
+          // Self-check: old Ω·v₀·t² exceeds upper bound by > 0.06
+          expect(kLat * v0 * t * t * 100).toBeGreaterThan(latHi + 0.06);
+          expect(kVert * v0 * t * t * 100).toBeGreaterThan(vertHi + 0.06);
+        }
+      }
+    }
+  });
+
+  test('C2: vacuum exactness of RK4 Coriolis & Eotvos integration', () => {
+    const vx0 = 3000 * Math.cos(0.01);
+    const vy0 = 3000 * Math.sin(0.01);
+    const G = 32.174;
+    const wLbs = 10.89 / 453.592;
+    const table = referenceDragTable('G1', soundSpeedFps(15));
+
+    const resA = integrateTrajectoryFps(3000, 0.01, 1e9, 1, wLbs, 0, 1000, 100, 0, table, { coriolisK: 1e-4 });
+    for (const pt of resA.points) {
+      const exact = 1e-4 * vx0 * pt.timeOfFlightSec * pt.timeOfFlightSec / 2 * 30.48;
+      expect(Math.abs(pt.coriolisDeflectionCm - exact)).toBeLessThanOrEqual(0.06);
+    }
+
+    const resB = integrateTrajectoryFps(3000, 0.01, 1e9, 1, wLbs, 0, 1000, 100, 0, table, { coriolisK: 0, coriolisWK: 1e-4 });
+    for (const pt of resB.points) {
+      const t = pt.timeOfFlightSec;
+      const exact = -1e-4 * (vy0 * t * t / 2 - G * t * t * t / 6) * 30.48;
+      expect(Math.abs(pt.coriolisDeflectionCm - exact)).toBeLessThanOrEqual(0.06);
+    }
+
+    const resC = integrateTrajectoryFps(3000, 0.01, 1e9, 1, wLbs, 0, 1000, 100, 0, table, { eotvosK: 1e-4 });
+    for (const pt of resC.points) {
+      const exact = 1e-4 * vx0 * pt.timeOfFlightSec * pt.timeOfFlightSec / 2 * 30.48;
+      expect(Math.abs(pt.coriolisVerticalCm - exact)).toBeLessThanOrEqual(0.06);
+    }
+  });
+
+  test('C3: agreement with independent full-3D -2Ω×v reference across 6 cases', () => {
+    const OMEGA = 7.2921e-5;
+    let nMaxG1 = 0;
+    for (let i = 1; i < G1_CD_TABLE.length; i++) {
+      const p0 = G1_CD_TABLE[i - 1], p1 = G1_CD_TABLE[i];
+      if (p0.mach > 0 && p1.mach > 0 && p0.cd > 0 && p1.cd > 0) {
+        const s = Math.abs((Math.log(p1.cd) - Math.log(p0.cd)) / (Math.log(p1.mach) - Math.log(p0.mach)));
+        if (s > nMaxG1) nMaxG1 = s;
+      }
+    }
+    nMaxG1 += 1;
+
+    const cLat45Az90 = golden.cases.find(c => c.name === '308-win-168gr condA G1 lat45 az90');
+    const cLat33Az0  = golden.cases.find(c => c.name === '308-win-168gr condA G1 lat-33 az0 twist10');
+    const cCondB     = golden.cases.find(c => c.name === '308-win-168gr condB G1');
+    const cCases = [
+      [cLat45Az90.bullet, cLat45Az90.params],
+      [cLat33Az0.bullet, cLat33Az0.params],
+      [cCondB.bullet, { ...cCondB.params, latitudeDeg: 45, azimuthDeg: 45, includeEotvos: true }],
+      [BULLET_61, { ...PARAMS_61_BASE, shootingAngleDegrees: 30, latitudeDeg: 45, azimuthDeg: 0, maxRangeMeters: 1000, stepMeters: 50 }],
+      [BULLET_61, { ...PARAMS_61_BASE, shootingAngleDegrees: -30, latitudeDeg: 45, azimuthDeg: 0, maxRangeMeters: 1000, stepMeters: 50 }],
+      [BULLET_61, { ...PARAMS_61_BASE, latitudeDeg: 45, azimuthDeg: 90, includeEotvos: true }],
+    ];
+
+    for (const [b, p] of cCases) {
+      const { points } = simulate(b, p);
+      const ranges = points.map(pt => pt.rangeMeters);
+      const refCor = losReference(b, { ...p, windSpeedKph: 0 }, ranges, {
+        coriolis: { latDeg: p.latitudeDeg, azDeg: p.azimuthDeg },
+      });
+      expect(referenceMisses(points, refCor, ['coriolisDeflectionCm'])).toEqual([]);
+
+      if (p.includeEotvos) {
+        const refNoCor = losReference(b, { ...p, windSpeedKph: 0 }, ranges);
+        const ek = 2 * OMEGA * Math.cos(p.latitudeDeg * Math.PI / 180) * Math.sin(p.azimuthDeg * Math.PI / 180);
+        const sightCm = (p.sightHeightMm ?? 38.1) / 10;
+        let yMaxCm = 0, thetaMax = 0;
+        for (let i = 0; i < points.length; i++) {
+          const pt = points[i];
+          const vRef = refCor[i].pathCm - refNoCor[i].pathCm;
+          yMaxCm = Math.max(yMaxCm, Math.abs(refCor[i].pathCm + sightCm));
+          thetaMax = Math.max(thetaMax, Math.abs(refCor[i].pathSlope));
+          if (thetaMax > 0.05) continue;
+          const vSlope = i > 0
+            ? ((refCor[i].pathCm - refNoCor[i].pathCm) - (refCor[i - 1].pathCm - refNoCor[i - 1].pathCm)) /
+              ((ranges[i] - ranges[i - 1]) * 100)
+            : 0;
+          const bound = 0.06 + 5 * Math.abs(vSlope) + Math.abs(refCor[i].pathSlope) * Math.abs(ek) * pt.timeOfFlightSec * yMaxCm + 2 * nMaxG1 * thetaMax * thetaMax * Math.abs(vRef);
+          expect(Math.abs(pt.coriolisVerticalCm - vRef)).toBeLessThanOrEqual(bound);
+        }
+      }
+    }
+  }, 20000);
+
+  test('C4: discrimination rejects omegaAlongTrack: 0 on ±30° inclines north at ~1000 m', () => {
+    for (const deg of [30, -30]) {
+      const pInclined = { ...PARAMS_61_BASE, windSpeedKph: 0, shootingAngleDegrees: deg, latitudeDeg: 45, azimuthDeg: 0, stepMeters: 50 };
+      const { points } = simulate(BULLET_61, pInclined);
+      const refWrong = losReference(BULLET_61, pInclined, points.map(p => p.rangeMeters), {
+        coriolis: { latDeg: 45, azDeg: 0, omegaAlongTrack: 0 },
+      });
+      const idx1000 = points.reduce((best, p, idx) =>
+        Math.abs(p.rangeMeters - 1000) < Math.abs(points[best].rangeMeters - 1000) ? idx : best, 0);
+      expect(referenceMisses([points[idx1000]], [refWrong[idx1000]], ['coriolisDeflectionCm'])).toHaveLength(1);
+    }
+  }, 20000);
+
+  test('C5: azimuth cos(az) linearity and opposite-hemisphere symmetry', () => {
+    const pUp = { ...PARAMS_61_BASE, shootingAngleDegrees: 30, latitudeDeg: 45 };
+    const r0 = simulate(BULLET_61, { ...pUp, azimuthDeg: 0 }).points;
+    const r90 = simulate(BULLET_61, { ...pUp, azimuthDeg: 90 }).points;
+    const r180 = simulate(BULLET_61, { ...pUp, azimuthDeg: 180 }).points;
+    for (let i = 0; i < r0.length; i++) {
+      expect(Math.abs(r0[i].coriolisDeflectionCm + r180[i].coriolisDeflectionCm - 2 * r90[i].coriolisDeflectionCm))
+        .toBeLessThanOrEqual(0.2 + 1e-9);
+    }
+
+    const rN = simulate(BULLET_61, { ...PARAMS_61_BASE, latitudeDeg: 30, azimuthDeg: 90 }).points;
+    const rS = simulate(BULLET_61, { ...PARAMS_61_BASE, latitudeDeg: -30, azimuthDeg: 90 }).points;
+    for (let i = 0; i < rN.length; i++) {
+      expect(Math.abs(rN[i].coriolisDeflectionCm + rS[i].coriolisDeflectionCm)).toBeLessThanOrEqual(0.1);
+    }
+  });
+
+  test('C6 (L14b): steep ±45° low-BC 5000 m runs with Coriolis + Eotvos terminate finitely in < 5 s', () => {
+    const lowBc = { ...BULLET_61, ballisticCoefficient: 0.05, muzzleVelocityMps: 900 };
+    for (const deg of [45, -45]) {
+      const res = simulate(lowBc, {
+        ...PARAMS_61_BASE,
+        maxRangeMeters: 5000, stepMeters: 100, shootingAngleDegrees: deg,
+        latitudeDeg: 60, azimuthDeg: 45, includeEotvos: true,
+      });
+      expect(res.points.length).toBeGreaterThanOrEqual(1);
+      for (const pt of res.points) {
+        for (const v of Object.values(pt)) expect(Number.isFinite(v)).toBe(true);
+      }
+    }
+  }, 5000);
 });
