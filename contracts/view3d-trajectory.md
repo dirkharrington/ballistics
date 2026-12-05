@@ -1,6 +1,6 @@
 # Contract: Three.js 3D Trajectory Visualization (`app/view3d-loader.js`, `app/view3d-math.js`, `app/view3d.js`)
 
-**Version:** 1.0.0 · **Date:** 2026-12-04 · **Status:** Active (Sprint 28 baseline)
+**Version:** 1.1.0 · **Date:** 2026-12-05 · **Status:** Active (Sprint 28 complete)
 **Owner:** architect · **Stories:** `S28-1` through `S28-9`
 **Dependencies:** `three` `0.187.0` (MIT, zero runtime dependencies)
 
@@ -73,3 +73,20 @@ At typical rifle distances (e.g. `1,000 m`), drop (~10 m) and wind drift (~2 m) 
 - `getCameraPreset(presetId, bounds)` → `{ position: [x,y,z], target: [x,y,z], up: [x,y,z], fov }`
 - `extractMilestones(result, projectedPoints)` → milestone markers (`zero`, `peak`, `transonic`, `subsonic`)
 - `computeWindVector3D(windSpeedKph, windDirectionDeg)` → `{ dirX, dirY, dirZ, speedKph, fromDeg } | null`
+- `windCompassLabel(fromDeg)` → 8-point cardinal compass label (`'N'`, `'NE'`, ..., `'NW'`)
+- `buildView3dPngFilename(bulletName)` → `<slug>-3d-trajectory.png`
+
+### `app/view3d.js` (Waves 2–3 / `S28-4`–`S28-8`)
+- `VIEW3D_SCALE_KEY = 'bv_view3dScale'` (`localStorage` key for persisting `'auto'` or manual scale factor)
+- `isWebGLAvailable()` → checks `webgl2` / `webgl` context support safely
+- `initView3D()` → lazy Three.js `Scene`, `PerspectiveCamera`, `WebGLRenderer`, damped `OrbitControls`, lights, `ResizeObserver`, and keyboard/toolbar listeners
+- `renderView3D(results, req?, opts?)` → renders Mach-colored focal tube, ghost comparison lines/target dots, milestones, downrange target plate, wind `ArrowHelper`, range grid + sprites, and HUD (`textContent`-only)
+- `setCameraPreset(presetId, opts?)` → `300 ms` ease-out cubic camera transition (`instant` under `prefers-reduced-motion: reduce`)
+- `applyView3DTheme(theme)` → switches dark/light background, grid, sprite, target, and wind palette in place
+- `setView3DUnitSystem(unitSystem)` → converts distance labels, wind label, and HUD telemetry without resetting camera orbit or scrubber position
+- `exportView3DPng()` → synchronous frame render + `<slug>-3d-trajectory.png` download
+- `togglePlayback()`, `stopPlayback()`, `scrubToRange(rangeMeters)` → rAF flight animation and manual range scrubbing
+- `pauseView3D()`, `resumeView3D()`, `destroyView3D()` → lifecycle suspension on tab switch/`visibilitychange` and full GPU/listener disposal
+
+### E2E Verification (Wave 4 / `S28-9`)
+- `tests/e2e/app.e2e.test.js` (`describe('3D trajectory view (Sprint 28)')`) verifies zero initial `three-*.js` fetches before `#tab-3d`, lazy loading on tab activation, WebGL canvas or `#view3dFallback`, multi-bullet selector, camera presets, scale exaggeration, scrubber HUD, unit/theme reactivity, and clean return to Charts with zero console/page/CSP errors.

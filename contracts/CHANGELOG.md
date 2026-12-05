@@ -3,6 +3,14 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-05: Sprint 28 Wave 3–4 contract completion (`view3d-trajectory.md`)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `view3d-trajectory.md` | 1.1.0 | Added `windCompassLabel`, `buildView3dPngFilename`, `app/view3d.js` public API (`VIEW3D_SCALE_KEY`, `OrbitControls`, camera presets, playback/scrubber, theme/unit sync, PNG snapshot export, disposal lifecycle), and Wave 4 E2E verification reference (`S28-5`–`S28-9`). | No |
+
+---
+
 ## 2026-12-04: Sprint 28 Three.js 3D trajectory contract (`view3d-trajectory.md`)
 
 | Contract | Version | Change | Breaking |
