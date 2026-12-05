@@ -2768,6 +2768,7 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
 describe('ENG-ACC engine accuracy', () => {
   const {
     solveBC,
+    integrateTrajectoryFps,
   } = require('../app/physics/engine.ts');
 
   const BULLET_61 = {
@@ -2851,4 +2852,25 @@ describe('ENG-ACC engine accuracy', () => {
     expect(lastR).toBeGreaterThanOrEqual(1001.94);
     expect(lastR).toBeLessThanOrEqual(1002.5);
   });
+
+  test('W1: wind in vacuum on an incline gives +0 windDriftCm at all angles', () => {
+    const wLbs = 10.89 / 453.592;
+    for (const phi of [0.5, -0.5, 0.25]) {
+      const { points } = integrateTrajectoryFps(3000, 0.01, 1e9, 1, wLbs, 10, 1000, 100, phi);
+      for (const p of points) {
+        expect(Object.is(p.windDriftCm, 0)).toBe(true);
+      }
+    }
+  });
+
+  test('L15w: discrimination rejects lag-along-los wind variant on ±30° inclines at ~1000 m', () => {
+    for (const deg of [30, -30]) {
+      const pInclined = { ...PARAMS_61_BASE, shootingAngleDegrees: deg, stepMeters: 50 };
+      const { points } = simulate(BULLET_61, pInclined);
+      const refWrong = losReference(BULLET_61, pInclined, points.map(p => p.rangeMeters), { windModel: 'lag-along-los' });
+      const idx1000 = points.reduce((best, p, idx) =>
+        Math.abs(p.rangeMeters - 1000) < Math.abs(points[best].rangeMeters - 1000) ? idx : best, 0);
+      expect(referenceMisses([points[idx1000]], [refWrong[idx1000]], ['windDriftCm'])).toHaveLength(1);
+    }
+  }, 20000);
 });

@@ -521,8 +521,10 @@ export function integrateTrajectoryFps(
   const sixthDt       = DT_S / 6;
   const halfMassOverG = 0.5 * (wLbs / G_FPS2);
   // gravity resolved along and across the line of sight; level fire gives exactly (0, G_FPS2)
-  const gAlong        = G_FPS2 * Math.sin(losAngleRad);
-  const gPerp         = G_FPS2 * Math.cos(losAngleRad);
+  const cosLos        = Math.cos(losAngleRad);
+  const sinLos        = Math.sin(losAngleRad);
+  const gAlong        = G_FPS2 * sinLos;
+  const gPerp         = G_FPS2 * cosLos;
   const sg = extras.stabilityFactor ?? null;
   const ck = extras.coriolisK ?? null;
   const ek = extras.eotvosK ?? null;
@@ -532,7 +534,7 @@ export function integrateTrajectoryFps(
   let nextYd = 0;
   let maxPathFt = -sightHtFt, maxPathX = 0, supersonicLimYd = maxRangeYd;
   let supersonicLogged = false;
-  const mvHorizFps = vx;
+  const muzzleHorizFps = vx * cosLos - vy * sinLos;
   const windFps    = windMph * MPH_TO_FPS;
   let idx = findBracket(mvFps, ct, last);
   let done = false;   // ENG-TRAIL-ROW: true once a row at or past maxRange has been emitted
@@ -542,8 +544,9 @@ export function integrateTrajectoryFps(
     const vel     = Math.sqrt(vx * vx + vy * vy);
 
     if (!done && rangeYd >= nextYd - 0.01) {
-      const energy   = halfMassOverG * vel * vel;
-      const vacuumTof = x / mvHorizFps;
+      const energy    = halfMassOverG * vel * vel;
+      const horizFt   = x * cosLos - y * sinLos;
+      const vacuumTof = horizFt / muzzleHorizFps;
       const windDrift = windFps * (t - vacuumTof) * 12;
       const point: TrajectoryPoint = {
         rangeMeters:     Math.round(rangeYd * M_PER_YARD * 10) / 10,

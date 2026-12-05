@@ -29,11 +29,15 @@ const MAX_FLIGHT_SEC = 30;   // bounds the loop if a shot never reaches the last
  *                 -1 = sign flipped)
  *   position:     'rk4' (correct) or 'first-order' (X += vX_new * dt, the old engine)
  *   dt:           time step in seconds
+ *   windModel:    'ode' (correct 3-D crosswind drag) or 'lag-along-los' (old bug)
+ *   zero:         'engine' (shared findZeroAngleFps; becomes 'own' in stage E)
  *
  * Path and wind slopes are dimensionless (cm per cm of range); the speed slope is (m/s) per m.
  * Entries for ranges the shot never reaches are absent from the returned array.
  */
-function losReference(bullet, params, rangesM, { alongGravity = 1, position = 'rk4', dt = 0.00025 } = {}) {
+function losReference(bullet, params, rangesM, {
+  alongGravity = 1, position = 'rk4', dt = 0.00025, windModel = 'ode',
+} = {}) {
   const sound = soundSpeedFps(params.temperatureC);
   const rho = stationAirDensityRatio(
     params.altitudeMeters * FT_PER_M, params.temperatureC * 9 / 5 + 32,
@@ -66,16 +70,17 @@ function losReference(bullet, params, rangesM, { alongGravity = 1, position = 'r
   const across = GRAVITY_FPS2 * Math.cos(phi);
   const gx = -(alongGravity * along) * Math.cos(phi) + across * Math.sin(phi);
   const gy = -(alongGravity * along) * Math.sin(phi) - across * Math.cos(phi);
+  const odeWindFps = windModel === 'ode' ? crosswindFps : 0;
 
-  // state = [X, Y, vx, vy]
-  const derivative = ([, , vx, vy]) => {
+  // state = [X, Y, Z, vx, vy, vz]
+  const derivative = ([, , , vx, vy, vz]) => {
     const speed = Math.hypot(vx, vy);
     const k = kDrag * dragCoefficient(speed) * speed;
-    return [vx, vy, -k * vx + gx, -k * vy + gy];
+    return [vx, vy, vz, -k * vx + gx, -k * vy + gy, -k * (vz - odeWindFps)];
   };
   const advance = (state, slope, h) => state.map((v, i) => v + h * slope[i]);
 
-  const sample = ([X, Y, vx, vy], t) => {
+  const sample = ([X, Y, Z, vx, vy], t) => {
     const s = X * Math.cos(phi) + Y * Math.sin(phi);
     return {
       s,
@@ -83,11 +88,13 @@ function losReference(bullet, params, rangesM, { alongGravity = 1, position = 'r
       speedMps: Math.hypot(vx, vy) / FT_PER_M,
       alongMps: (vx * Math.cos(phi) + vy * Math.sin(phi)) / FT_PER_M,
       tofSec: t,
-      windCm: crosswindFps * (t - s / muzzleAlongFps) * CM_PER_FT,
+      windCm: windModel === 'lag-along-los'
+        ? crosswindFps * (t - s / muzzleAlongFps) * CM_PER_FT
+        : Z * CM_PER_FT,
     };
   };
 
-  let state = [0, 0, mvFps * Math.cos(phi + zeroAngle), mvFps * Math.sin(phi + zeroAngle)];
+  let state = [0, 0, 0, mvFps * Math.cos(phi + zeroAngle), mvFps * Math.sin(phi + zeroAngle), 0];
   let prev = sample(state, 0);
   const out = [];
   for (let step = 1; step <= MAX_FLIGHT_SEC / dt && out.length < rangesM.length; step++) {
@@ -97,8 +104,9 @@ function losReference(bullet, params, rangesM, { alongGravity = 1, position = 'r
     const k4 = derivative(advance(state, k3, dt));
     const stepped = state.map((v, i) => v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
     if (position === 'first-order') {
-      stepped[0] = state[0] + stepped[2] * dt;
-      stepped[1] = state[1] + stepped[3] * dt;
+      stepped[0] = state[0] + stepped[3] * dt;
+      stepped[1] = state[1] + stepped[4] * dt;
+      stepped[2] = state[2] + stepped[5] * dt;
     }
     state = stepped;
     const next = sample(state, step * dt);
