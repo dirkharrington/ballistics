@@ -76,7 +76,7 @@ describe('S25-12: index.html markup', () => {
 
   test('UX-DOPE-WIND-SIGN: a legend states that positive drift is right', () => {
     const legend = doc.getElementById('rangeCardLegend');
-    expect(legend.textContent).toBe('+ = right');
+    expect(legend.textContent).toBe('Drift and Drift MOA columns: + = bullet drifts right.');
     expect(legend.parentElement.id).toBe('rangeCard');
   });
 

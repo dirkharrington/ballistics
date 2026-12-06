@@ -781,7 +781,7 @@ describe('renderDopeCard', () => {
       expect(nameSpan()).toBe('6');
       expect(cells()).toHaveLength(7);
       expect(copyText()).toContain('Drift MOA');
-      expect(copyText()).not.toContain('Hold MOA');
+      expect(copyText()).not.toContain('Hold');
     };
 
     beforeEach(() => {
@@ -924,12 +924,25 @@ describe('renderDopeCard', () => {
       expect(lines[2]).toBe('100\t+3.4\t+1\t+14 U\t+3.4\t+1\t2.9 L\t14 L');
     });
 
-    const SIGN_NOTE = '+ = bullet drifts right. Wind Clicks and Hold show the correction to dial.';
+    const SIGN_NOTE = 'Drift MOA and Drift MRAD: + = bullet drifts right. Wind Clicks and Hold show the correction to dial.';
+    const SIGN_NOTE_NO_HOLD = 'Drift MOA and Drift MRAD: + = bullet drifts right. Wind Clicks show the correction to dial.';
 
     test('UX-DOPE-WIND-SIGN: the sign note is shown and copied when wind columns exist', () => {
       renderDopeCard([windy(12)], {}, 'metric');
       expect(document.getElementById('dopeSignNote').textContent).toBe(SIGN_NOTE);
       expect(copyText().split('\n').pop()).toBe(SIGN_NOTE);
+    });
+
+    test('UX-DOPE-WIND-SIGN: the sign note does not name Hold in light wind', () => {
+      renderDopeCard([windy(4)], {}, 'metric');
+      expect(document.getElementById('dopeSignNote').textContent).toBe(SIGN_NOTE_NO_HOLD);
+    });
+
+    test('UX-DOPE-WIND-SIGN: the sign note does not name Hold for an imported result without a request', () => {
+      const { request, ...imported } = windy(12);
+      renderDopeCard([imported], {}, 'metric');
+      expect(document.getElementById('dopeSignNote').textContent).toBe(SIGN_NOTE_NO_HOLD);
+      expect(copyText().split('\n').pop()).toBe(SIGN_NOTE_NO_HOLD);
     });
 
     test('UX-DOPE-WIND-SIGN: the sign note is empty and not copied without wind columns', () => {

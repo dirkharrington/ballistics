@@ -131,7 +131,9 @@ function _saveDopeDistances() {
   } catch (_) {}
 }
 
-const DOPE_SIGN_NOTE = '+ = bullet drifts right. Wind Clicks and Hold show the correction to dial.';
+/** Sign note for the drift columns only; names Hold only when that column is shown. */
+const dopeSignNote = hasHold =>
+  `Drift MOA and Drift MRAD: + = bullet drifts right. ${hasHold ? 'Wind Clicks and Hold show' : 'Wind Clicks show'} the correction to dial.`;
 
 function _buildDopeTable(results, unitSystem) {
   const table = document.getElementById('dopeTable');
@@ -243,7 +245,7 @@ function _buildDopeTable(results, unitSystem) {
       : '';
   }
   if (note) note.textContent = `${click.label} clicks`;
-  if (signNote) signNote.textContent = hasWind ? DOPE_SIGN_NOTE : '';
+  if (signNote) signNote.textContent = hasWind ? dopeSignNote(hasHold) : '';
 }
 
 function _renderDopeDistanceInputs() {

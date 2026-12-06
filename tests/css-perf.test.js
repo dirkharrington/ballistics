@@ -137,6 +137,14 @@ describe('Range card print isolation (S25-12)', () => {
       /#rangeCardTable\s+\.range-card-print-only\s*\{[^}]*display\s*:\s*table-row/);
   });
 
+  test('UX-DOPE-WIND-SIGN: the legend is hidden while the empty message shows', () => {
+    expect(css).toMatch(/#rangeCardEmpty:not\(\[hidden\]\)\s*~\s*#rangeCardLegend\s*\{\s*display\s*:\s*none/);
+  });
+
+  test('UX-DOPE-WIND-SIGN: print headers wrap so the imperial table fits A5 unshrunk', () => {
+    expect(rangeCardBlock).toMatch(/#rangeCardTable\s+thead\s+th\s*\{\s*white-space\s*:\s*normal/);
+  });
+
   test('CSS-RC3: print replaces the standalone title and conditions with the repeating header row', () => {
     expect(rangeCardBlock).toMatch(
       /#rangeCardTitle,\s*html\.print-range-card\s+#rangeCardConditions\s*\{\s*display\s*:\s*none\s*!important/);

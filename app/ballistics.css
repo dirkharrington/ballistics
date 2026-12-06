@@ -1948,6 +1948,8 @@ tr:hover td { background: var(--bg3); }
 .range-card-table tbody th[scope="row"],
 #rangeCard .tool-note { color: var(--text); }
 .range-card-table .range-card-print-only { display: none; }
+/* UX-DOPE-WIND-SIGN: no legend before a run (the empty message is showing). */
+#rangeCardEmpty:not([hidden]) ~ #rangeCardLegend { display: none; }
 
 /* ── Effective range card (S25-8) ────────────────────────────────────────── */
 
@@ -2452,6 +2454,7 @@ tr:hover td { background: var(--bg3); }
   html.print-range-card #rangeCardTable td {
     position: static; background: #fff; color: #000; border: 1px solid #000; padding: 2px 4px;
   }
+  html.print-range-card #rangeCardTable thead th { white-space: normal; }       /* headers wrap so the imperial table fits A5 without page shrink */
   html.print-range-card #rangeCardTable thead { display: table-header-group; }   /* repeat header on each page */
   html.print-range-card #rangeCardTable tr    { break-inside: avoid; }
   html.print-range-card .range-card-section   { break-inside: avoid-page; }       /* keep a bullet together when it fits */
