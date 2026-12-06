@@ -3307,6 +3307,18 @@ Live regression from S25-7. In `renderSweepCharts` (`app/sweep.js`) the multi-bu
 
 ---
 
+### ~~BUG-SWEEP-DRAG-TABLE · Sweeps ignore a custom bullet's drag table · FE · Size S [Must Have]~~ ✅ Done (PR #264)
+
+Normal runs add `customDragTable` to each bullet's request, but `buildSweepRequests` and `runSweep` in `app/sweep.js` did not, so a custom bullet was swept with the dropdown G-model and its stored BC, and nothing told the user. A review probe (6.5 mm, 140 gr, 820 m/s, 1000 m, table with 10% more drag than the BC implies) showed about 72 cm (6%) less drop and 13% less drift. Fixed: `buildSweepRequests` takes the bullet lookup and adds the table to every step of every bullet that has one (single and multi-bullet, wind, altitude and temperature sweeps), so `result.dragModel` reads `custom`. The simulation cache key already includes the table; a test now pins that. No two-bullet or custom-table E2E case was added for the table: the chart pixels do not expose the drag model, and the two-bullet sweep E2E already exists (BUG-SWEEP-MULTI).
+
+---
+
+### ~~BUG-SWEEP-STATE · Sweep state goes stale after a deselect, a run, or Clear · FE · Size S [Should Have]~~ ✅ Done (PR #264)
+
+(1) Deselecting every bullet with auto-compute on did not cancel a running sweep: it finished, re-entered sweep mode and redrew with nothing selected. (2) A normal run that replaced a sweep left the button on "SWEEPING..." and left sweep mode and Clear Sweep in place. (3) Clicking Sweep while Clear Sweep's redraw was still loading could draw the old results over the new sweep. (4) Clear Sweep with no simulation run left the sweep charts on screen (the `istanbul ignore` in `clearSweep` assumed this could not happen). Fixed: a deselect aborts the running sweep and resets the label, Clear button and sweep state; a run resets the label when it starts and leaves sweep mode when it commits; `clearSweep` hands its redraw an abort signal that a new sweep (or a second Clear) cancels, honoured by `renderResults` and `renderCharts`; with nothing to redraw, `clearSweep` removes the sweep charts and shows the empty state.
+
+---
+
 ### ~~BUG-LASTREQ · A failed run leaves its settings in use · FE · Size S [Should Have]~~ ✅ Done
 
 `lastReq` is set only when a run succeeds, and redraws of imported results (unit toggle, clearing a sweep) get no request: the chart subtitles read "zero range not recorded" and "wind not recorded", and the hit probability table marks no zero row. Truing and sweeps act on the selected bullets, so they keep using the last successful run after an import (`contracts/elevation-line-of-sight.md` §10.3).

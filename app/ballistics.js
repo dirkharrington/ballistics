@@ -129,7 +129,8 @@ let _busyToken = 0;
 // Sweep state (MH-4 — implementation lazy-loaded via app/sweep.js)
 let sweepMode        = false;
 let sweepResults     = null;
-let lastReq          = null;
+const _sweepTokens   = new Set(); // busy tokens of the sweeps still running
+let lastReq         = null;
 let _resultsImported = false;
 let sharedRecords    = [];
 
@@ -420,18 +421,32 @@ function _isAutoComputeEnabled() {
   return Boolean(el && el.checked);
 }
 
+/** Leave sweep mode: forget the sweep results, hide Clear Sweep and restore the Sweep label. */
+function _resetSweepState() {
+  sweepMode = false;
+  sweepResults = null;
+  _resetSweepLabel();
+  const clearBtn = document.getElementById('clearSweepBtn');
+  if (clearBtn) clearBtn.style.display = 'none';
+}
+
+/** A sweep cut short by a run or a deselect never reaches its own label reset. */
+function _resetSweepLabel() {
+  const label = document.querySelector('#sweepBtn span');
+  if (label) label.textContent = 'SWEEP';
+}
+
 function _syncAutoComputeAfterSelectionChange() {
   if (selectedIds.size > 0) {
     if (_isAutoComputeEnabled()) _scheduleAutoCompute(50);
   } else {
     _scheduleAutoCompute.cancel();
-    if (_isAutoComputeEnabled() && lastResults.length > 0) {
+    if (_isAutoComputeEnabled() && (lastResults.length > 0 || sweepMode || _sweepTokens.size > 0)) {
+      // Cancel a running sweep (or run) so it cannot redraw charts with nothing selected.
+      _simAbortController?.abort();
       lastResults = [];
       _syncExportAvailability();
-      sweepMode = false;
-      sweepResults = null;
-      const clearBtn = document.getElementById('clearSweepBtn');
-      if (clearBtn) clearBtn.style.display = 'none';
+      _resetSweepState();
       resetCrosshairState();
       const emptyEl = document.getElementById('emptyState');
       if (emptyEl) emptyEl.style.display = '';
@@ -612,11 +627,13 @@ async function runSimulation() {
 
   const busyToken = _beginBusy();
   const signal = _nextSimSignal();
+  _resetSweepLabel(); // this run cancels any sweep still running, which never resets its own label
   try {
     const results = await computeClientSide(req, signal);
     if (signal.aborted) { _endBusy(busyToken); return; }
     requestAnimationFrame(() => {
       if (signal.aborted) { _endBusy(busyToken); return; }
+      _resetSweepState(); // these results replace whatever the sweep drew
       lastReq = req;
       _resultsImported = false;
       lastResults = results;
@@ -742,10 +759,11 @@ function closeSidebar() {
 }
 
 // ── Results & tab switching ───────────────────────────────────────────────────
-async function renderResults(rawResults, req, activeUnits = unitSystem, { preserveView3dCamera = false } = {}) {
+async function renderResults(rawResults, req, activeUnits = unitSystem, { preserveView3dCamera = false, signal } = {}) {
   const sys     = normalizeUnitSystem(activeUnits);
   _toolCardsCleared = false;
-  const results = await renderCharts(rawResults, req, { onExportPNG: exportPNG, unitSystem: sys });
+  const results = await renderCharts(rawResults, req, { onExportPNG: exportPNG, unitSystem: sys, signal });
+  if (signal?.aborted) return;
 
   // PERF-22: defer hidden-tab Data Table and DOPE card renders until their tab activates
   setTablePendingResults(results, sys);
@@ -834,6 +852,7 @@ function updateSweepButtonVisibility() {
 
 function runSweep() {
   const busyToken = _beginBusy();
+  _sweepTokens.add(busyToken);
   return _withSweep(sweepMod => sweepMod.runSweep({
     selectedIds,
     lastReq,
@@ -845,14 +864,17 @@ function runSweep() {
       sweepMode = mode;
       sweepResults = results;
     },
-  })).finally(() => _endBusy(busyToken));
+  })).finally(() => {
+    _sweepTokens.delete(busyToken);
+    _endBusy(busyToken);
+  });
 }
 
 function clearSweep() {
   return _withSweep(sweepMod => sweepMod.clearSweep({
     lastResults,
     lastReq: _reqForResults(),
-    renderResults,
+    renderResults: (results, req, signal) => renderResults(results, req, unitSystem, { signal }),
     onSweepStateChange: (mode, results) => {
       sweepMode = mode;
       sweepResults = results;
@@ -1342,7 +1364,7 @@ function _resetState() {
   _dopeDirty = false; _pendingDopeReq = null; _toolCardsCleared = false;
   _view3dMod?.destroyView3D();
   _view3dMod = null; _view3dDirty = false; _view3dFocalId = null; _view3dPendingReq = null;
-  sweepMode = false; sweepResults = null; lastReq = null; _resultsImported = false;
+  sweepMode = false; sweepResults = null; _sweepTokens.clear(); lastReq = null; _resultsImported = false;
   sharedRecords = [];
   unitSystem = UNIT_SYSTEMS.METRIC;
   setUnitSystemState(UNIT_SYSTEMS.METRIC);

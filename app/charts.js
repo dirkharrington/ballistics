@@ -973,7 +973,7 @@ export function syncModelPill(dragModel = 'G1', isCustom = false, results = null
  * Render stat cards and the 5 trajectory charts (reusing existing Chart instances in place).
  * Returns the filtered valid results array.
  */
-export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSystem = 'metric' } = {}) {
+export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSystem = 'metric', signal } = {}) {
   const sys     = normalizeUnitSystem(unitSystem);
   _activeUnitSystem = sys;
   const rUnit   = unitLabel('range', sys);
@@ -1029,6 +1029,9 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   } catch (_) {
     _setSimulationError(CHART_LOAD_ERROR_MSG);
   }
+
+  // The caller was superseded while the chart library loaded (e.g. a new sweep): draw nothing.
+  if (signal?.aborted) return results;
 
   if (ChartCtor) {
     const canReuse = TRAJECTORY_CHART_IDS.every(id => charts[id] && _chartMeta[id] && document.getElementById(id));
