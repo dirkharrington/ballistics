@@ -1049,3 +1049,183 @@ describe('S26-10: bullet selector quick-filter chips', () => {
     expect(customId).toMatch(/^usr-/);
   });
 });
+
+describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
+  const ID_A = '308-win-168gr';
+  const ID_B = '65-creedmoor-140gr';
+  const label = () => document.querySelector('#sweepBtn span').textContent;
+  const clearBtn = () => document.getElementById('clearSweepBtn');
+  const sweepCanvases = () => document.querySelectorAll('#chartContainer canvas[id^="sweep"]').length;
+  const okResult = (bullet, params) => ({
+    bullet, request: params, maxOrdinateCm: 0, maxOrdinateRangeMeters: 0, supersonicLimitMeters: 0,
+    points: [{ rangeMeters: 0, dropCm: 0, velocityMps: 807, energyJoules: 3552, windDriftCm: 0, timeOfFlightSec: 0 }],
+  });
+
+  /** simulateAsync that stays pending until resolved by hand or its signal aborts. */
+  function holdSimulations() {
+    const pending = [];
+    simulateAsync.mockImplementation((bullet, params, options) => new Promise((resolve, reject) => {
+      const signal = options?.signal;
+      pending.push({ signal, resolve: () => resolve(okResult(bullet, params)) });
+      signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')), { once: true });
+    }));
+    return pending;
+  }
+
+  function startWith(ids) {
+    mod.init();
+    mod._setSelectedIds(new Set(ids));
+    document.getElementById('autoComputeToggle').checked = true;
+  }
+
+  async function settle() {
+    await flushMicrotasks();
+    jest.runAllTimers();
+    await flushMicrotasks();
+  }
+
+  test.each([
+    ['one bullet', [ID_A]],
+    ['two bullets', [ID_A, ID_B]],
+  ])('deselecting every bullet cancels a running sweep and draws nothing (%s)', async (_n, ids) => {
+    startWith(ids);
+    const pending = holdSimulations();
+    const running = mod.runSweep();
+    await flushMicrotasks();
+    expect(label()).toBe('⏳ SWEEPING...');
+    expect(pending).toHaveLength(5 * ids.length);
+
+    mod.clearSelection();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    pending.forEach(p => expect(p.signal.aborted).toBe(true));
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(sweepCanvases()).toBe(0);
+    expect(label()).toBe('SWEEP');
+    expect(clearBtn().style.display).toBe('none');
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(document.getElementById('emptyState').style.display).toBe('');
+  });
+
+  test('a partly drawn multi-bullet sweep is removed when every bullet is deselected', async () => {
+    startWith([ID_A, ID_B]);
+    const pending = holdSimulations();
+    const running = mod.runSweep();
+    await flushMicrotasks();
+    pending[0].resolve();
+    await flushMicrotasks();
+    expect(sweepCanvases()).toBe(3);
+
+    mod.clearSelection();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(document.getElementById('emptyState').style.display).toBe('');
+    expect(clearBtn().style.display).toBe('none');
+    expect(label()).toBe('SWEEP');
+  });
+
+  test('deselecting with auto-compute off leaves a running sweep alone', async () => {
+    startWith([ID_A]);
+    document.getElementById('autoComputeToggle').checked = false;
+    const pending = holdSimulations();
+    const running = mod.runSweep();
+    await flushMicrotasks();
+
+    mod.clearSelection();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    pending.forEach(p => expect(p.signal.aborted).toBe(false));
+    expect(clearBtn().style.display).toBe('block');
+  });
+
+  test('a normal run that supersedes a running sweep restores the Sweep label', async () => {
+    startWith([ID_A]);
+    const pending = holdSimulations();
+    const running = mod.runSweep();
+    await flushMicrotasks();
+    expect(label()).toBe('⏳ SWEEPING...');
+
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve(okResult(bullet, params)));
+    await mod.runSimulation();
+    expect(label()).toBe('SWEEP');
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    pending.forEach(p => expect(p.signal.aborted).toBe(true));
+    expect(label()).toBe('SWEEP');
+    expect(clearBtn().style.display).toBe('none');
+    expect(sweepCanvases()).toBe(0);
+  });
+
+  test('a normal run after a finished sweep leaves sweep mode: Clear hidden, unit toggle keeps the run', async () => {
+    startWith([ID_A]);
+    await mod.runSimulation();
+    await settle();
+    await mod.runSweep();
+    await settle();
+    expect(clearBtn().style.display).toBe('block');
+    expect(sweepCanvases()).toBe(3);
+
+    await mod.runSimulation();
+    await settle();
+    expect(clearBtn().style.display).toBe('none');
+    expect(label()).toBe('SWEEP');
+
+    await mod.setUnitSystem('imperial');
+    await settle();
+    expect(sweepCanvases()).toBe(0);
+    expect(document.getElementById('dropChart')).not.toBeNull();
+  });
+
+  test('a normal run tolerates a missing Sweep button', async () => {
+    startWith([ID_A]);
+    document.getElementById('sweepBtn').remove();
+    await mod.runSimulation();
+    await settle();
+    expect(mod._getState().lastResults).toHaveLength(1);
+  });
+
+  test("Clear's redraw is cancelled by a new sweep", async () => {
+    startWith([ID_A]);
+    await mod.runSimulation();
+    await settle();
+    await mod.runSweep();
+    await settle();
+
+    const charts = require('../app/charts.js');
+    const spy = jest.spyOn(charts, 'renderCharts');
+    const clearing = mod.clearSweep();
+    await flushMicrotasks();
+    const redrawSignal = spy.mock.calls.at(-1)[2].signal;
+    expect(redrawSignal.aborted).toBe(false);
+    await clearing;
+
+    await mod.runSweep();
+    await settle();
+    expect(redrawSignal.aborted).toBe(true);
+    spy.mockRestore();
+  });
+
+  test('a redraw cancelled while the charts load draws nothing and skips the other tabs', async () => {
+    startWith([ID_A]);
+    await mod.runSimulation();
+    await settle();
+    await mod.runSweep();
+    await settle();
+    expect(sweepCanvases()).toBe(3);
+
+    const ac = new AbortController();
+    ac.abort();
+    await mod.renderResults(mod._getState().lastResults, mod._getState().lastReq, 'metric', { signal: ac.signal });
+    expect(sweepCanvases()).toBe(3);
+    expect(document.getElementById('dropChart')).toBeNull();
+  });
+});

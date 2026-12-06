@@ -293,7 +293,7 @@ describe('runSweep & clearSweep', () => {
     });
     expect(stateSpy).toHaveBeenCalledWith(false, null);
     expect(document.getElementById('clearSweepBtn').style.display).toBe('none');
-    expect(renderResults).toHaveBeenCalledWith([makeSweepResultList()[0]], {});
+    expect(renderResults).toHaveBeenCalledWith([makeSweepResultList()[0]], {}, expect.any(AbortSignal));
 
     document.getElementById('clearSweepBtn').remove();
     await clearSweep({
@@ -301,7 +301,7 @@ describe('runSweep & clearSweep', () => {
       lastReq: { zeroRangeMeters: 200 },
       renderResults,
     });
-    expect(renderResults).toHaveBeenCalledWith([makeSweepResultList()[0]], { zeroRangeMeters: 200 });
+    expect(renderResults).toHaveBeenCalledWith([makeSweepResultList()[0]], { zeroRangeMeters: 200 }, expect.any(AbortSignal));
   });
 });
 
@@ -1335,5 +1335,138 @@ describe('clearSweep during a running sweep', () => {
     expect(stateSpy).toHaveBeenCalledWith(true, expect.any(Array));
     expect(MockChart).toHaveBeenCalledTimes(3);
     expect(clearBtnDisplay()).toBe('block');
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-SWEEP-DRAG-TABLE: a sweep uses each bullet's own custom drag table
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('BUG-SWEEP-DRAG-TABLE: sweeps use the custom drag table', () => {
+  const TABLE = [
+    { mach: 0, cd: 0.25 }, { mach: 0.8, cd: 0.26 }, { mach: 1.2, cd: 0.45 },
+    { mach: 2, cd: 0.38 }, { mach: 3, cd: 0.32 },
+  ];
+  const OTHER_TABLE = TABLE.map(p => ({ ...p, cd: p.cd * 1.1 }));
+  const tableBullet = { ...makeBullet('tbl', 'Table bullet'), bulletDiameterMm: 7.82, customDragTable: TABLE };
+  const otherTableBullet = { ...makeBullet('tbl2', 'Other table'), bulletDiameterMm: 7.82, customDragTable: OTHER_TABLE };
+  const plainBullet = makeBullet('plain', 'Plain bullet');
+  const emptyTableBullet = { ...makeBullet('empty', 'Empty table'), customDragTable: [] };
+  const byId = { tbl: tableBullet, tbl2: otherTableBullet, plain: plainBullet, empty: emptyTableBullet };
+  const base = {
+    bulletIds: ['x'], zeroRangeMeters: 100, maxRangeMeters: 500, stepMeters: 25,
+    windSpeedKph: 0, windDirectionDeg: 90, altitudeMeters: 0, temperatureC: 15,
+    sightHeightMm: 38.1, shootingAngleDegrees: 0, dragModel: 'G7',
+  };
+
+  test('buildSweepRequests adds the table only for bullets that have a non-empty one', () => {
+    const reqs = buildSweepRequests(base, 'wind', ['tbl', 'plain', 'empty'], id => byId[id]);
+    expect(reqs).toHaveLength(15);
+    reqs.slice(0, 5).forEach(r => expect(r.customDragTable).toBe(TABLE));
+    reqs.slice(5).forEach(r => expect('customDragTable' in r).toBe(false));
+    expect('customDragTable' in base).toBe(false);
+  });
+
+  test('buildSweepRequests tolerates a lookup that finds nothing, and no lookup at all', () => {
+    expect('customDragTable' in buildSweepRequests(base, 'wind', 'gone', () => undefined)[0]).toBe(false);
+    expect('customDragTable' in buildSweepRequests(base, 'wind', 'tbl')[0]).toBe(false);
+  });
+
+  test.each([
+    ['wind', 'windSpeedKph'],
+    ['altitude', 'altitudeMeters'],
+    ['temperature', 'temperatureC'],
+  ])('a single-bullet %s sweep passes the table on every step', async (param, field) => {
+    document.getElementById('sweepParam').value = param;
+    await runSweep({ selectedIds: new Set(['tbl']), getBulletById: id => byId[id] });
+    expect(simulateAsync).toHaveBeenCalledTimes(5);
+    simulateAsync.mock.calls.forEach(([, req]) => {
+      expect(req.customDragTable).toBe(TABLE);
+      expect(req[field]).toBeDefined();
+    });
+  });
+
+  test.each(['wind', 'altitude', 'temperature'])(
+    'a multi-bullet %s sweep passes each bullet its own table, none for a plain bullet', async param => {
+      document.getElementById('sweepParam').value = param;
+      await runSweep({
+        selectedIds: new Set(['tbl', 'plain', 'tbl2']),
+        getBulletById: id => byId[id],
+        lastReq: base,
+      });
+      expect(simulateAsync).toHaveBeenCalledTimes(15);
+      const tables = simulateAsync.mock.calls.map(([bullet, req]) => [bullet.id, req.customDragTable]);
+      tables.slice(0, 5).forEach(([id, t]) => { expect(id).toBe('tbl'); expect(t).toBe(TABLE); });
+      tables.slice(5, 10).forEach(([id, t]) => { expect(id).toBe('plain'); expect(t).toBeUndefined(); });
+      tables.slice(10).forEach(([id, t]) => { expect(id).toBe('tbl2'); expect(t).toBe(OTHER_TABLE); });
+    },
+  );
+
+  test('a sweep over a custom bullet reports the custom model and sweeps the table, not the BC', async () => {
+    const { simulate } = jest.requireActual('../app/physics/engine.ts');
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve(simulate(bullet, params)));
+    const stateSpy = jest.fn();
+    const bullet = { ...tableBullet, muzzleVelocityMps: 820, bulletWeightGrams: 9.07 };
+    await runSweep({ selectedIds: new Set(['tbl']), getBulletById: () => bullet, lastReq: base, onSweepStateChange: stateSpy });
+    const [, results] = stateSpy.mock.calls[0];
+    expect(results).toHaveLength(5);
+    results.forEach(r => expect(r.dragModel).toBe('custom'));
+
+    const noTable = simulate(bullet, { ...base, windSpeedKph: 0 });
+    const withTable = simulate(bullet, { ...base, windSpeedKph: 0, customDragTable: TABLE });
+    const swept = results[0].points.at(-1).dropCm;
+    expect(swept).toBe(withTable.points.at(-1).dropCm);
+    expect(swept).not.toBe(noTable.points.at(-1).dropCm);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// BUG-SWEEP-STATE: Clear Sweep with no results, and Clear's redraw vs a new sweep
+// ─────────────────────────────────────────────────────────────────────────────
+
+describe('BUG-SWEEP-STATE: sweep display and Clear', () => {
+  test('Clear Sweep with no simulation removes the sweep charts and shows the empty state', async () => {
+    await runSweep({ selectedIds: new Set(['a']), getBulletById: () => makeBullet('a', 'A') });
+    expect(document.querySelectorAll('#chartContainer canvas')).toHaveLength(3);
+    expect(document.getElementById('resultsContainer').style.display).toBe('flex');
+
+    await clearSweep({ lastResults: [], renderResults: jest.fn() });
+
+    expect(document.querySelectorAll('#chartContainer canvas')).toHaveLength(0);
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(document.getElementById('emptyState').style.display).toBe('');
+    expect(mockChartDestroy).toHaveBeenCalled();
+  });
+
+  test('Clear Sweep with results but no renderer also removes the sweep charts', async () => {
+    await runSweep({ selectedIds: new Set(['a']), getBulletById: () => makeBullet('a', 'A') });
+    await clearSweep({ lastResults: [makeSweepResultList()[0]] });
+    expect(document.querySelectorAll('#chartContainer canvas')).toHaveLength(0);
+  });
+
+  test('Clear Sweep tolerates a missing results container and empty state', async () => {
+    document.getElementById('resultsContainer').remove();
+    document.getElementById('emptyState').remove();
+    await expect(clearSweep()).resolves.toBeUndefined();
+  });
+
+  test('clearing hands its redraw a signal that a new sweep aborts', async () => {
+    let redrawSignal;
+    const renderResults = jest.fn((_results, _req, signal) => { redrawSignal = signal; return Promise.resolve(); });
+    await clearSweep({ lastResults: [makeSweepResultList()[0]], renderResults });
+    expect(redrawSignal).toBeInstanceOf(AbortSignal);
+    expect(redrawSignal.aborted).toBe(false);
+
+    await runSweep({ selectedIds: new Set(['a']), getBulletById: () => makeBullet('a', 'A') });
+    expect(redrawSignal.aborted).toBe(true);
+  });
+
+  test('a second Clear aborts the redraw of the first', async () => {
+    const signals = [];
+    const renderResults = jest.fn((_r, _q, signal) => { signals.push(signal); return Promise.resolve(); });
+    await clearSweep({ lastResults: [makeSweepResultList()[0]], renderResults });
+    await clearSweep({ lastResults: [makeSweepResultList()[0]], renderResults });
+    expect(signals[0].aborted).toBe(true);
+    expect(signals[1].aborted).toBe(false);
   });
 });

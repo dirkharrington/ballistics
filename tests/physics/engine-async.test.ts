@@ -653,6 +653,17 @@ describe('PERF-29: engine.worker.ts zero-copy Transferable protocol', () => {
     expect(new Set([kBase, kPress, kHum, kEot]).size).toBe(4);
   });
 
+  test('BUG-SWEEP-DRAG-TABLE: simulationCacheKey differentiates custom drag tables, and table from no table', () => {
+    const tableA = [{ mach: 0, cd: 0.3 }, { mach: 1, cd: 0.5 }, { mach: 3, cd: 0.3 }];
+    const tableB = [{ mach: 0, cd: 0.3 }, { mach: 1, cd: 0.55 }, { mach: 3, cd: 0.3 }];
+    const kNone = simulationCacheKey(bullet, params);
+    const kEmpty = simulationCacheKey(bullet, { ...params, customDragTable: [] });
+    const kA = simulationCacheKey(bullet, { ...params, customDragTable: tableA });
+    const kB = simulationCacheKey(bullet, { ...params, customDragTable: tableB });
+    expect(kEmpty).toBe(kNone);
+    expect(new Set([kNone, kA, kB]).size).toBe(3);
+  });
+
   test('N19 (ADR 011): simulationCacheKey differentiates G7/G5 BC and diameterMm with custom table', () => {
     const kBase = simulationCacheKey(bullet, params);
 

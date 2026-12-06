@@ -28,20 +28,24 @@ export const SWEEP_STEP_DASHES = [[], [10, 4], [4, 4], [2, 3], [10, 3, 2, 3]];
  * Build the simulation requests for a parameter sweep.
  * Accepts a single bullet ID string (legacy) or an array of IDs (multi-bullet).
  * Returns requests in bullet-major order: all steps for ids[0], then all for ids[1], etc.
+ * With `getBulletById`, a bullet that has a custom drag table gets it on each of its
+ * requests, as a normal run does; without a table the request keeps the drag model.
  */
-export function buildSweepRequests(baseReq, sweepParam, bulletIdOrIds) {
+export function buildSweepRequests(baseReq, sweepParam, bulletIdOrIds, getBulletById = null) {
   const values = SWEEP_RANGES[sweepParam] ?? SWEEP_RANGES.wind;
   const ids = typeof bulletIdOrIds === 'string' ? [bulletIdOrIds] : bulletIdOrIds;
   if (!ids || ids.length === 0) return [];
-  return ids.flatMap(id =>
-    values.map(v => {
+  return ids.flatMap(id => {
+    const table = getBulletById?.(id)?.customDragTable;
+    return values.map(v => {
       const r = { ...baseReq, bulletIds: [id] };
+      if (table?.length) r.customDragTable = table;
       if (sweepParam === 'wind')        r.windSpeedKph   = v;
       if (sweepParam === 'altitude')    r.altitudeMeters = v;
       if (sweepParam === 'temperature') r.temperatureC   = v;
       return r;
-    }),
-  );
+    });
+  });
 }
 
 /**
@@ -281,9 +285,13 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
 // Cancels the latest sweep for clearSweep. It is separate from the caller's
 // signal, so clearing a sweep never cancels a trajectory run.
 let _activeSweep = null;
+// Cancels the redraw clearSweep started, so a late redraw of the old results
+// cannot land on top of a newer sweep (or a newer Clear).
+let _activeClear = null;
 
 /** Signal for a new sweep: aborted by clearSweep, or when `outerSignal` aborts. */
 function _startSweep(outerSignal) {
+  _activeClear?.abort();
   const controller = new AbortController();
   if (outerSignal?.aborted) controller.abort();
   else outerSignal?.addEventListener('abort', () => controller.abort(), { once: true });
@@ -336,7 +344,7 @@ export async function runSweep({
   if (bullets.length === 1) {
     // Legacy single path — G6: byte-for-byte equivalent
     const [[bulletId, bullet]] = bullets;
-    const requests = buildSweepRequests(base, sweepParam, bulletId);
+    const requests = buildSweepRequests(base, sweepParam, bulletId, getBulletById);
 
     _warmChart();
     const signal = _startSweep(nextSignal?.());
@@ -370,7 +378,7 @@ export async function runSweep({
 
   // Multi path — 2 or more bullets
   const bulletCount = bullets.length;
-  const requests = buildSweepRequests(base, sweepParam, bullets.map(([id]) => id));
+  const requests = buildSweepRequests(base, sweepParam, bullets.map(([id]) => id), getBulletById);
   const S = SWEEP_RANGES[sweepParam]?.length ?? 5;
 
   _warmChart();
@@ -445,11 +453,24 @@ export async function clearSweep({
   onSweepStateChange = null,
 } = {}) {
   _activeSweep?.abort();
+  _activeClear?.abort();
+  const clearController = new AbortController();
+  _activeClear = clearController;
   const sweepBtnLabel = document.getElementById('sweepBtn')?.querySelector('span');
   if (sweepBtnLabel) sweepBtnLabel.textContent = 'SWEEP';
   onSweepStateChange?.(false, null);
   const clearBtn = document.getElementById('clearSweepBtn');
   if (clearBtn) clearBtn.style.display = 'none';
-  /* istanbul ignore else -- only callable after a simulation has run */
-  if (lastResults.length && renderResults) await renderResults(lastResults, lastReq ?? {});
+  if (lastResults.length && renderResults) {
+    await renderResults(lastResults, lastReq ?? {}, clearController.signal);
+    return;
+  }
+  // Nothing to go back to (Sweep was run before any simulation): drop the sweep charts.
+  resetCrosshairState();
+  destroyCharts();
+  document.getElementById('chartContainer')?.replaceChildren();
+  const emptyState = document.getElementById('emptyState');
+  if (emptyState) emptyState.style.display = '';
+  const resultsContainer = document.getElementById('resultsContainer');
+  if (resultsContainer) resultsContainer.style.display = 'none';
 }
