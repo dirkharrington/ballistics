@@ -61,8 +61,8 @@ export function rangeCardHeaders(unitSystem) {
     `Range (${u('range')})`,
     `Drop (${u('drop')})`,
     'MOA↑',
-    `Wind (${u('drift')})`,
-    'Wind MOA',
+    `Drift (${u('drift')})`,
+    'Drift MOA',
     `Vel (${u('velocity')})`,
     `Energy (${u('energy')})`,
   ];

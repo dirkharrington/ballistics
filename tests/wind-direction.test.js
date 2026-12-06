@@ -98,8 +98,8 @@ describe('DOPE card wind clicks dial into the wind', () => {
     const clicks = column('Wind Clicks');
     expect(clicks).toHaveLength(2);
     clicks.forEach(c => expect(c).toMatch(/^[1-9]\d* R$/));
-    column('Wind MOA').forEach(v => expect(Number(v)).toBeLessThan(0));
-    column('Wind MRAD').forEach(v => expect(Number(v)).toBeLessThan(0));
+    column('Drift MOA').forEach(v => expect(Number(v)).toBeLessThan(0));
+    column('Drift MRAD').forEach(v => expect(Number(v)).toBeLessThan(0));
   });
 
   test('270° (from the left): dial L, drift shown positive', () => {
@@ -107,8 +107,8 @@ describe('DOPE card wind clicks dial into the wind', () => {
     const clicks = column('Wind Clicks');
     expect(clicks).toHaveLength(2);
     clicks.forEach(c => expect(c).toMatch(/^[1-9]\d* L$/));
-    column('Wind MOA').forEach(v => expect(Number(v)).toBeGreaterThan(0));
-    column('Wind MRAD').forEach(v => expect(Number(v)).toBeGreaterThan(0));
+    column('Drift MOA').forEach(v => expect(Number(v)).toBeGreaterThan(0));
+    column('Drift MRAD').forEach(v => expect(Number(v)).toBeGreaterThan(0));
   });
 
   test.each([0, 180])('%p° (head or tail wind): no wind columns and no L or R clicks', deg => {

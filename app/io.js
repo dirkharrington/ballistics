@@ -94,7 +94,7 @@ export function exportCSV(results, computeAdjustments, unitSystem = 'metric', re
   const vUnit  = unitLabel('velocity', sys);
   const eUnit  = unitLabel('energy', sys);
   const drUnit = unitLabel('drift', sys);
-  const rows = [`Round,Range (${rUnit}),Drop (${dUnit}),Velocity (${vUnit}),Energy (${eUnit}),Wind Drift (${drUnit}),Time (s),MOA,MRAD,Mach`];
+  const rows = [`Round,Range (${rUnit}),Drop (${dUnit}),Velocity (${vUnit}),Energy (${eUnit}),Wind Drift (${drUnit}) [+ = right],Time (s),MOA,MRAD,Mach`];
   results.forEach(r => {
     const sos = resultSpeedOfSound(r);
     const showElevation = isElevationTrusted(r);
@@ -159,7 +159,7 @@ export function exportMarkdown(results, { computeAdjustments, escapeHtml, unitSy
   const lines = [];
   results.forEach(r => {
     lines.push(`## ${escapeHtml(r.bullet.name)}\n`);
-    lines.push(`| Range (${rUnit}) | Drop (${dUnit}) | Velocity (${vUnit}) | Energy (${eUnit}) | Wind Drift (${drUnit}) | MOA | MRAD | Mach |`);
+    lines.push(`| Range (${rUnit}) | Drop (${dUnit}) | Velocity (${vUnit}) | Energy (${eUnit}) | Wind Drift (${drUnit}) [+ = right] | MOA | MRAD | Mach |`);
     lines.push('|----------:|----------:|---------------:|-----------:|----------------:|----:|-----:|-----:|');
     const sos = resultSpeedOfSound(r);
     const showElevation = isElevationTrusted(r);

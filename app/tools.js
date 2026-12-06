@@ -131,15 +131,19 @@ function _saveDopeDistances() {
   } catch (_) {}
 }
 
+const DOPE_SIGN_NOTE = '+ = bullet drifts right. Wind Clicks and Hold show the correction to dial.';
+
 function _buildDopeTable(results, unitSystem) {
   const table = document.getElementById('dopeTable');
   if (!table) return;
   const note = document.getElementById('dopeClickNote');
+  const signNote = document.getElementById('dopeSignNote');
   const stack = document.getElementById('dopePrintStack');
   if (!results || results.length === 0) {
     table.replaceChildren();
     stack?.replaceChildren();
     if (note) note.textContent = '';
+    if (signNote) signNote.textContent = '';
     return;
   }
 
@@ -164,7 +168,7 @@ function _buildDopeTable(results, unitSystem) {
   const windSpan = hasWind ? (hasHold ? 4 : 3) : 0;
   const colSpan = 3 + windSpan + (hasCoriolis ? 1 : 0) + (hasEotvos ? 1 : 0);
 
-  const subHeaders = `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? `<th>Wind MOA</th><th>Wind MRAD</th>${holdTh}<th>Wind Clicks</th>` : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`;
+  const subHeaders = `<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th>${hasWind ? `<th>Drift MOA</th><th>Drift MRAD</th>${holdTh}<th>Wind Clicks</th>` : ''}${hasCoriolis ? `<th>Cor. (${drUnit})</th>` : ''}${hasEotvos ? `<th>Eötvös (${dUnit})</th>` : ''}`;
 
   /** The cells of every bullet at one distance. */
   const resultCells = distMeters => results.map(r => {
@@ -239,6 +243,7 @@ function _buildDopeTable(results, unitSystem) {
       : '';
   }
   if (note) note.textContent = `${click.label} clicks`;
+  if (signNote) signNote.textContent = hasWind ? DOPE_SIGN_NOTE : '';
 }
 
 function _renderDopeDistanceInputs() {
@@ -283,9 +288,10 @@ function _copyDopeText() {
   const table = document.getElementById('dopeTable');
   if (!table) return;
   const note = document.getElementById('dopeClickNote')?.textContent;
+  const signNote = document.getElementById('dopeSignNote')?.textContent;
   const text = Array.from(table.querySelectorAll('tr'))
     .map(tr => Array.from(tr.querySelectorAll('th,td')).map(c => c.textContent.trim()).join('\t'))
-    .join('\n') + (note ? `\n${note}` : '');
+    .join('\n') + (note ? `\n${note}` : '') + (signNote ? `\n${signNote}` : '');
   const write = navigator.clipboard?.writeText?.bind(navigator.clipboard);
   if (!write) {
     showToast("Couldn't copy DOPE");

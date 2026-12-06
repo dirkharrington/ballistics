@@ -315,6 +315,7 @@ function buildDopeDOM() {
       </select>
       <input type="number" id="clickValueCustom" style="display:none" value="0.25">
       <div id="dopeClickNote"></div>
+      <div id="dopeSignNote"></div>
       <div id="dopeDistanceRow"></div>
       <button id="dopeAddDistBtn" type="button">+ Add distance</button>
       <button id="dopeResetDistBtn" type="button">Reset distances</button>
@@ -661,7 +662,7 @@ describe('renderDopeCard', () => {
     expect(html).not.toContain('<td>–</td><td>–</td><td>–</td><td>–</td>');
   });
 
-  test('omits Wind MOA / Wind MRAD columns when all windDriftCm values are 0', () => {
+  test('omits Drift MOA / Drift MRAD columns when all windDriftCm values are 0', () => {
     history.replaceState(null, '', '/?dopeDistances=[100]');
     initDopeCard();
     renderDopeCard([{
@@ -673,12 +674,12 @@ describe('renderDopeCard', () => {
     }], {});
     const html = document.getElementById('dopeTable').innerHTML;
     expect(html).toContain('colspan="3"');
-    expect(html).not.toContain('Wind MOA');
+    expect(html).not.toContain('Drift MOA');
     expect(html).not.toContain('Wind Clicks');
-    expect(html).not.toContain('Wind MRAD');
+    expect(html).not.toContain('Drift MRAD');
   });
 
-  test('renders Wind MOA and Wind MRAD columns with exact signed math when wind is non-zero', () => {
+  test('renders Drift MOA and Drift MRAD columns with exact signed math when wind is non-zero', () => {
     history.replaceState(null, '', '/?dopeDistances=[100,200,300]');
     initDopeCard();
     // At 100m, +10cm -> atan2(0.1, 100) ≈ 0.001 rad -> +3.4 MOA, +1.0 MRAD
@@ -695,7 +696,7 @@ describe('renderDopeCard', () => {
     }], {});
     const html = document.getElementById('dopeTable').innerHTML;
     expect(html).toContain('colspan="6"');
-    expect(html).toContain('<th>Wind MOA</th><th>Wind MRAD</th><th>Wind Clicks</th>');
+    expect(html).toContain('<th>Drift MOA</th><th>Drift MRAD</th><th>Wind Clicks</th>');
     expect(html).toContain('<td>+3.4</td><td>+1</td>');
     expect(html).toContain('<td>-3.4</td><td>-1</td>');
     expect(html).toContain('<td>0</td><td>0</td>');
@@ -723,13 +724,13 @@ describe('renderDopeCard', () => {
     ], {});
     const html = document.getElementById('dopeTable').innerHTML;
     expect(html).toContain('colspan="7"');
-    expect(html).toContain('<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th><th>Wind MOA</th><th>Wind MRAD</th><th>Wind Clicks</th><th>Cor. (cm)</th>');
+    expect(html).toContain('<th>MOA↑</th><th>MRAD↑</th><th>Elev Clicks</th><th>Drift MOA</th><th>Drift MRAD</th><th>Wind Clicks</th><th>Cor. (cm)</th>');
     expect(html).toContain('<td>+3.4</td><td>+1</td><td>+14 U</td><td>+3.4</td><td>+1</td><td>14 L</td><td>+2.5</td>');
     expect(html).toContain('<td>+3.4</td><td>+1</td><td>+14 U</td><td>-3.4</td><td>-1</td><td>14 R</td><td>-1.5</td>');
     expect(html).toContain('<td>–</td>'.repeat(7));
   });
 
-  test('renders dash cells for Wind MOA / Wind MRAD when wind interpolation is null but drop is valid', () => {
+  test('renders dash cells for Drift MOA / Drift MRAD when wind interpolation is null but drop is valid', () => {
     history.replaceState(null, '', '/?dopeDistances=[50]');
     initDopeCard();
     renderDopeCard([
@@ -776,11 +777,11 @@ describe('renderDopeCard', () => {
     };
     const expectNoHold = () => {
       // A rendered wind table, so the absence checks cannot pass on an empty or stale DOM.
-      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Wind MOA', 'Wind MRAD', 'Wind Clicks']);
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Drift MOA', 'Drift MRAD', 'Wind Clicks']);
       expect(nameSpan()).toBe('6');
       expect(cells()).toHaveLength(7);
-      expect(copyText()).toContain('Wind MOA');
-      expect(copyText()).not.toContain('Hold');
+      expect(copyText()).toContain('Drift MOA');
+      expect(copyText()).not.toContain('Hold MOA');
     };
 
     beforeEach(() => {
@@ -788,9 +789,9 @@ describe('renderDopeCard', () => {
       initDopeCard();
     });
 
-    test('metric: header sits between Wind MRAD and Wind Clicks, value divides unrounded MOA', () => {
+    test('metric: header sits between Drift MRAD and Wind Clicks, value divides unrounded MOA', () => {
       renderDopeCard([windy(12)], {}, 'metric');
-      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Wind MOA', 'Wind MRAD', 'Hold MOA/10 KPH', 'Wind Clicks']);
+      expect(headers()).toEqual(['', 'MOA↑', 'MRAD↑', 'Elev Clicks', 'Drift MOA', 'Drift MRAD', 'Hold MOA/10 KPH', 'Wind Clicks']);
       expect(nameSpan()).toBe('7');
       expect(cells()).toEqual(['100', '+3.4', '+1', '+14 U', '+3.4', '+1', '2.9 L', '14 L']);
     });
@@ -877,7 +878,7 @@ describe('renderDopeCard', () => {
       const { request, ...imported } = windy(12);
       renderDopeCard([windy(12), imported], {}, 'metric');
       expect(document.querySelectorAll('#dopeTable tbody td')).toHaveLength(13);
-      expect(document.getElementById('dopeTable').textContent).toContain('Wind MOA');
+      expect(document.getElementById('dopeTable').textContent).toContain('Drift MOA');
       expect(document.getElementById('dopeTable').textContent).not.toContain('Hold');
     });
 
@@ -913,13 +914,43 @@ describe('renderDopeCard', () => {
       expect(nameSpan()).toBe('3');
       expect(cells()).toHaveLength(4);
       expect(copyText()).not.toContain('Hold');
+      expect(copyText()).not.toContain('bullet drifts right');
     });
 
     test('COPY TEXT includes the header and value in column order', () => {
       renderDopeCard([windy(12)], {}, 'metric');
       const lines = copyText().split('\n');
-      expect(lines[1]).toContain('Wind MRAD\tHold MOA/10 KPH\tWind Clicks');
+      expect(lines[1]).toContain('Drift MRAD\tHold MOA/10 KPH\tWind Clicks');
       expect(lines[2]).toBe('100\t+3.4\t+1\t+14 U\t+3.4\t+1\t2.9 L\t14 L');
+    });
+
+    const SIGN_NOTE = '+ = bullet drifts right. Wind Clicks and Hold show the correction to dial.';
+
+    test('UX-DOPE-WIND-SIGN: the sign note is shown and copied when wind columns exist', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      expect(document.getElementById('dopeSignNote').textContent).toBe(SIGN_NOTE);
+      expect(copyText().split('\n').pop()).toBe(SIGN_NOTE);
+    });
+
+    test('UX-DOPE-WIND-SIGN: the sign note is empty and not copied without wind columns', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      renderDopeCard([windy(12, 0)], {}, 'metric');
+      expect(document.getElementById('dopeSignNote').textContent).toBe('');
+      expect(copyText()).not.toContain('bullet drifts right');
+    });
+
+    test('UX-DOPE-WIND-SIGN: the sign note is cleared when results are emptied', () => {
+      renderDopeCard([windy(12)], {}, 'metric');
+      renderDopeCard([], {}, 'metric');
+      expect(document.getElementById('dopeSignNote').textContent).toBe('');
+    });
+
+    test('UX-DOPE-WIND-SIGN: a missing #dopeSignNote is tolerated', () => {
+      document.getElementById('dopeSignNote').remove();
+      renderDopeCard([windy(12)], {}, 'metric');
+      expect(copyText()).not.toContain('bullet drifts right');
+      renderDopeCard([], {}, 'metric');
+      expect(document.getElementById('dopeTable').textContent).toBe('');
     });
   });
 
@@ -1000,7 +1031,7 @@ describe('renderDopeCard', () => {
       document.getElementById('dopeCopyBtn').click();
       const text = writeText.mock.calls[0][0];
       expect(text).toContain('Elev Clicks');
-      expect(text.split('\n').pop()).toBe('¼ MOA clicks');
+      expect(text.split('\n').filter(l => l.endsWith('clicks'))).toEqual(['¼ MOA clicks']);
     });
   });
 

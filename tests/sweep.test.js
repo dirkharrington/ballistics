@@ -174,6 +174,13 @@ describe('SWEEP_COLORS, SWEEP_RANGES, buildSweepRequests', () => {
 });
 
 describe('renderSweepCharts', () => {
+  test('UX-DOPE-WIND-SIGN: the wind y-axis states that positive drift is right', async () => {
+    await renderSweepCharts(makeSweepResultList(), 'wind');
+    const yTitles = MockChart.mock.calls.map(c => c[1].options.scales.y.title.text);
+    expect(yTitles[1]).toBe('Drift (cm) [+ = right]');
+    expect(yTitles[0]).not.toContain('[+ = right]');
+  });
+
   test('creates 3 charts, supports PNG callbacks, reuses in place, and handles load errors', async () => {
     const onExport = jest.fn();
     await renderSweepCharts(makeSweepResultList(), 'wind', { onExportPNG: onExport });

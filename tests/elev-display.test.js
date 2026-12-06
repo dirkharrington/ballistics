@@ -151,7 +151,7 @@ describe('D2: DOPE card', () => {
     renderDopeCard([makeResult('A')], null);
     expect(rowAt200()).toEqual({
       'MOA↑': '+2.4', 'MRAD↑': '+0.7', 'Elev Clicks': '+10 U',
-      'Wind MOA': '+2.1', 'Wind MRAD': '+0.6', 'Wind Clicks': '8 L',
+      'Drift MOA': '+2.1', 'Drift MRAD': '+0.6', 'Wind Clicks': '8 L',
     });
   });
 
@@ -159,7 +159,7 @@ describe('D2: DOPE card', () => {
     renderDopeCard([makeResult('E', NO_ELEV)], null);
     expect(rowAt200()).toEqual({
       'MOA↑': '–', 'MRAD↑': '–', 'Elev Clicks': '–',
-      'Wind MOA': '+2.1', 'Wind MRAD': '+0.6', 'Wind Clicks': '8 L',
+      'Drift MOA': '+2.1', 'Drift MRAD': '+0.6', 'Wind Clicks': '8 L',
     });
   });
 
@@ -167,7 +167,7 @@ describe('D2: DOPE card', () => {
     renderDopeCard([makeResult('W', NO_WIND)], null);
     expect(rowAt200()).toEqual({
       'MOA↑': '+2.4', 'MRAD↑': '+0.7', 'Elev Clicks': '+10 U',
-      'Wind MOA': '±2.1', 'Wind MRAD': '±0.6', 'Wind Clicks': '8 L/R?',
+      'Drift MOA': '±2.1', 'Drift MRAD': '±0.6', 'Wind Clicks': '8 L/R?',
     });
   });
 
