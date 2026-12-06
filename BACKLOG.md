@@ -4222,3 +4222,35 @@ In `app/range-card.js` (`_buildSection`), early termination now checks `rawPoint
 ### ~~ENG-TRUING-REACH-TOL · Truing reachability check rejects ~1% of rounded non-grid ranges · Physics / FE · Size XS [Could Have]~~ ✅ Done (superseded)
 
 `solveTruedMV` and `solveTruedBC` (`app/physics/engine.ts`) evaluate continuous drops directly against `targetFt` via `evalDropCmAtRangeCompiled`, eliminating `evalSimDropCm` and grid-rounding false rejections.
+
+---
+
+## Findings from the wind-drift labelling review (PR #265) and Sprint 25 follow-ups
+
+### BUG-RUN-DESELECT-ABORT · Deselecting every bullet during the first calculation does not stop it · FE · Size XS [Should Have]
+
+`_syncAutoComputeAfterSelectionChange` (`app/ballistics.js`) aborts an in-flight run or sweep when a later one supersedes it, but when the very first run is still in flight and the user deselects all bullets, nothing aborts it and its results still render. Abort it as the sweep path does and add a Jest case for the first-run path.
+
+---
+
+### BUG-SWEEP-STATE-ON-FAIL · A failed run that supersedes a sweep can leave sweep state set · FE · Size XS [Should Have]
+
+When a normal run fails after interrupting a sweep, the sweep flags and legend state are not cleared (`app/sweep.js`, `app/ballistics.js`), so the next render can show sweep chrome over single-run results. Clear sweep state on the failure path and cover it in `tests/sweep.test.js`.
+
+---
+
+### TEST-ORDER-DEPENDENCE · Two tests fail when Jest runs in random order · Test · Size XS [Should Have]
+
+`npx jest --randomize` fails the PERF-19 cache test in `tests/engine-async.test.ts` and "initDopeCard … no-op" in `tests/tools.test.js`: each relies on module state left by an earlier test. Reset the state in a `beforeEach` so the suite passes in any order.
+
+---
+
+### UX-DOPE-COR-NOTE · Cor. column has no sign note when there is no wind · FE · Size XS [Could Have]
+
+`#dopeSignNote` explains the Hold column only when `hasHold` is true. With no wind the Cor. (Coriolis) column is still signed but unexplained. Add a one-line note, scoped to when the column is shown.
+
+---
+
+### A11Y-LIGHT-SECONDARY-TEXT · Light theme secondary text is 3.66–4.19:1 · FE · Size XS [Could Have]
+
+Light-theme secondary text measures 3.66–4.19:1 on its panels, below the WCAG AA 4.5:1 target for normal-size text. The dark theme's "MAX ORD" / "PEAK" annotation labels (about 2.6:1, see A11Y-DARK-CONTRAST) are still open as well. Darken the light token and lift the annotation colour, then re-measure both themes.
