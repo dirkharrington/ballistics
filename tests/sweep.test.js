@@ -1367,7 +1367,7 @@ describe('BUG-SWEEP-DRAG-TABLE: sweeps use the custom drag table', () => {
     expect('customDragTable' in base).toBe(false);
   });
 
-  test('buildSweepRequests tolerates a lookup that finds nothing, and no lookup at all', () => {
+  test('coverage only (the no-lookup case passes without the fix): buildSweepRequests tolerates a lookup that finds nothing, and no lookup at all', () => {
     expect('customDragTable' in buildSweepRequests(base, 'wind', 'gone', () => undefined)[0]).toBe(false);
     expect('customDragTable' in buildSweepRequests(base, 'wind', 'tbl')[0]).toBe(false);
   });
@@ -1444,7 +1444,7 @@ describe('BUG-SWEEP-STATE: sweep display and Clear', () => {
     expect(document.querySelectorAll('#chartContainer canvas')).toHaveLength(0);
   });
 
-  test('Clear Sweep tolerates a missing results container and empty state', async () => {
+  test('coverage only: Clear Sweep tolerates a missing results container and empty state', async () => {
     document.getElementById('resultsContainer').remove();
     document.getElementById('emptyState').remove();
     await expect(clearSweep()).resolves.toBeUndefined();

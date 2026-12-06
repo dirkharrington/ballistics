@@ -1185,7 +1185,7 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     expect(document.getElementById('dropChart')).not.toBeNull();
   });
 
-  test('a normal run tolerates a missing Sweep button', async () => {
+  test('coverage only (passes without the fix): a normal run tolerates a missing Sweep button', async () => {
     startWith([ID_A]);
     document.getElementById('sweepBtn').remove();
     await mod.runSimulation();
@@ -1222,10 +1222,50 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     await settle();
     expect(sweepCanvases()).toBe(3);
 
+    const table = require('../app/table.js');
+    const pendingSpy = jest.spyOn(table, 'setTablePendingResults');
     const ac = new AbortController();
     ac.abort();
     await mod.renderResults(mod._getState().lastResults, mod._getState().lastReq, 'metric', { signal: ac.signal });
     expect(sweepCanvases()).toBe(3);
     expect(document.getElementById('dropChart')).toBeNull();
+    expect(pendingSpy).not.toHaveBeenCalled();
+
+    await mod.renderResults(mod._getState().lastResults, mod._getState().lastReq, 'metric');
+    expect(pendingSpy).toHaveBeenCalledTimes(1);
+    pendingSpy.mockRestore();
+  });
+
+  test('Clear Sweep after a run keeps the redrawn run on screen', async () => {
+    startWith([ID_A]);
+    await mod.runSimulation();
+    await settle();
+    await mod.runSweep();
+    await settle();
+
+    await mod.clearSweep();
+    await settle();
+
+    expect(document.getElementById('dropChart')).not.toBeNull();
+    expect(sweepCanvases()).toBe(0);
+    expect(document.getElementById('resultsContainer').style.display).toBe('flex');
+    expect(document.getElementById('emptyState').style.display).toBe('none');
+  });
+
+  test('deselecting every bullet after a finished sweep with no run behind it empties the view', async () => {
+    startWith([ID_A]);
+    document.getElementById('autoComputeToggle').checked = false;
+    await mod.runSweep();
+    await settle();
+    expect(sweepCanvases()).toBe(3);
+    expect(mod._getState().lastResults).toHaveLength(0);
+
+    document.getElementById('autoComputeToggle').checked = true;
+    mod.clearSelection();
+    await settle();
+
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(document.getElementById('emptyState').style.display).toBe('');
+    expect(clearBtn().style.display).toBe('none');
   });
 });
