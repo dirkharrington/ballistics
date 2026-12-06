@@ -1,8 +1,12 @@
 # S25-7: Multi-bullet sweep comparison
 
-**Version:** 1.0.0
-**Status:** Contract written, builder pending
-**Date:** 2026-11-29
+**Version:** 1.0.1
+**Status:** Shipped (PR #234); amended to match later fixes
+**Date:** 2026-11-29 (amended 2026-12-06)
+
+**1.0.1 (documentation only; catches up with `app/sweep.js` on `main`):**
+- §4: `buildSweepRequests` takes an optional fourth argument `getBulletById`. A bullet with a custom drag table gets `customDragTable` on each of its requests, as a normal run does (BUG-SWEEP-DRAG-TABLE, PR #264). The "no extra properties" rule now applies only to bullets without a table.
+- §6.1, §6.3: the multi-mode legend callbacks close over a local `sweepHidden` object instead of reading `_getChartMeta(def.id)`, because Chart.js calls `generateLabels` inside its constructor, before the chart's metadata is stored (BUG-SWEEP-MULTI, PR #256). Legend items carry `fontColor` from the chart's legend label colour.
 **Author:** Architect
 **Story:** BACKLOG.md, S25-7 (FE, Size M, Should Have)
 **Files in scope:** `app/sweep.js`, `tests/sweep.test.js`, and optionally `tests/__mocks__/chart.js`. Expected to need no changes: `app/ballistics.js`, `app/charts.js`, `app/physics/*`.
@@ -95,10 +99,12 @@ export function buildSweepRequests(
   baseReq: TrajectoryRequest,
   sweepParam: 'wind' | 'altitude' | 'temperature' | string,
   bulletIdOrIds: string | readonly string[],
+  getBulletById?: ((id: string) => Bullet | null | undefined) | null,   // 1.0.1; default null
 ): TrajectoryRequest[];
 ```
 
-- A `string` argument returns **exactly today's output**: 5 requests, each `{ ...baseReq, bulletIds: [bulletId], <param>: v }`, and nothing else. Do not add extra properties to requests.
+- A `string` argument returns **exactly today's output**: 5 requests, each `{ ...baseReq, bulletIds: [bulletId], <param>: v }`, and nothing else. Do not add extra properties to requests, except as below.
+- **Custom drag table (1.0.1, PR #264).** When `getBulletById(id)?.customDragTable` is a non-empty array, every request for that bullet also gets `customDragTable: table` (the same reference), as a normal run does. Without `getBulletById`, or for a bullet without a table, requests are unchanged. `runSweep` passes its `getBulletById` in both the single and multi paths.
 - `readonly string[]` with length N returns `N × values.length` requests in **bullet-major** order. Request `k` belongs to bullet `ids[Math.floor(k / values.length)]` at step `k % values.length`. Each request has `bulletIds: [thatId]`.
 - `[id]` deep-equals the result for `id`. `[]` returns `[]`.
 - Unknown `sweepParam` falls back to `SWEEP_RANGES.wind` (unchanged), and no param field is overridden (unchanged).
@@ -125,12 +131,12 @@ runSweep({ selectedIds, lastReq, getBulletById, nextSignal, onExportPNG, onSweep
 
 ### 5.2  Legacy single path (G6, must stay byte-for-byte equivalent)
 
-This is today's code from `buildSweepRequests(base, sweepParam, bulletId)` through the end of the function. It keeps `Promise.all` all-or-nothing semantics, calls `onSweepStateChange(true, results)` *before* `renderSweepCharts`, renders untagged results, and handles errors and aborts exactly as now. Factor it into a private helper if useful, but don't change its behaviour.
+This is today's code from `buildSweepRequests(base, sweepParam, bulletId)` (since 1.0.1 `buildSweepRequests(base, sweepParam, bulletId, getBulletById)`, §4) through the end of the function. It keeps `Promise.all` all-or-nothing semantics, calls `onSweepStateChange(true, results)` *before* `renderSweepCharts`, renders untagged results, and handles errors and aborts exactly as now. Factor it into a private helper if useful, but don't change its behaviour.
 
 ### 5.3  Multi path (new)
 
 ```text
-requests  = buildSweepRequests(base, sweepParam, bulletIdsResolved)   // N*5, bullet-major
+requests  = buildSweepRequests(base, sweepParam, bulletIdsResolved, getBulletById)   // N*5, bullet-major (getBulletById since 1.0.1)
 S         = SWEEP_RANGES[sweepParam]?.length ?? 5
 _warmChart()
 signal    = nextSignal ? nextSignal() : undefined
@@ -197,7 +203,7 @@ export async function renderSweepCharts(
 export const SWEEP_STEP_DASHES = [[], [10, 4], [4, 4], [2, 3], [10, 3, 2, 3]];
 
 /** Pure: build legend items for multi mode from datasets + hidden state. */
-export function buildSweepLegendItems(datasets, hidden, { stepSwatchColor = '#c8dde8' } = {});
+export function buildSweepLegendItems(datasets, hidden, { stepSwatchColor = '#c8dde8', textColor = '#c8dde8' } = {});   // textColor since 1.0.1
 
 /** Pure: set ds.hidden on every dataset from hidden state; returns datasets. */
 export function applySweepVisibility(datasets, hidden);
@@ -227,38 +233,44 @@ export function applySweepVisibility(datasets, hidden);
 
 ### 6.3  Legend: separate bullet identity from step identity (multi mode only)
 
-`buildSweepLegendItems(datasets, hidden)` returns **bullet items first, then step items**, each group in first-appearance order within `datasets`:
+`buildSweepLegendItems(datasets, hidden, { textColor })` returns **bullet items first, then step items**, each group in first-appearance order within `datasets`:
 
 ```js
 // bullet item (one per distinct bulletId)
-{ text: bulletName, fillStyle: color, strokeStyle: color, lineWidth: 2, lineDash: [],
+{ text: bulletName, fontColor: textColor, fillStyle: color, strokeStyle: color, lineWidth: 2, lineDash: [],
   pointStyle: 'circle', hidden: hidden.bullets.has(bulletId),
   sweepLegend: { kind: 'bullet', bulletId } }
 // step item (one per distinct sweepStepIndex present)
-{ text: sweepStepLabel, fillStyle: 'transparent', strokeStyle: stepSwatchColor, lineWidth: 2,
-  lineDash: SWEEP_STEP_DASHES[s], pointStyle: 'line', hidden: hidden.steps.has(s),
+{ text: sweepStepLabel, fontColor: textColor, fillStyle: 'transparent', strokeStyle: stepSwatchColor, lineWidth: 2,
+  lineDash: SWEEP_STEP_DASHES[s % SWEEP_STEP_DASHES.length], pointStyle: 'line', hidden: hidden.steps.has(s),
   sweepLegend: { kind: 'step', stepIndex: s } }
 ```
+
+`fontColor` (1.0.1) is the chart's own legend label colour, so the legend text follows the theme (PR #256).
 
 So 3 bullets × 5 steps gives 8 legend items, not 15.
 
 Installed **only when creating a chart in multi mode**, by changing the config returned by `buildChartConfig` before `new ChartCtor(...)`. `charts.js` is not edited:
 
 ```js
-cfg.options.plugins.legend.labels.generateLabels =
-  chart => buildSweepLegendItems(chart.data.datasets, _getChartMeta(def.id).sweepHidden);
+// 1.0.1, as shipped: a local sweepHidden, created with the chart and stored on its meta.
+const sweepHidden = { bullets: new Set(), steps: new Set() };
+// ... meta = { results, unitSystem, sweepMode }; if multi, meta.sweepHidden = sweepHidden
+const { labels: legendLabels } = cfg.options.plugins.legend;
+const textColor = legendLabels.color;
+legendLabels.generateLabels =
+  chart => buildSweepLegendItems(chart.data.datasets, sweepHidden, { textColor });
 cfg.options.plugins.legend.onClick = (_e, item, legend) => {
-  const h = _getChartMeta(def.id).sweepHidden;
   const { kind, bulletId, stepIndex } = item.sweepLegend;
-  const set = kind === 'bullet' ? h.bullets : h.steps;
+  const set = kind === 'bullet' ? sweepHidden.bullets : sweepHidden.steps;
   const key = kind === 'bullet' ? bulletId : stepIndex;
   set.has(key) ? set.delete(key) : set.add(key);
-  applySweepVisibility(legend.chart.data.datasets, h);
+  applySweepVisibility(legend.chart.data.datasets, sweepHidden);
   legend.chart.update();
 };
 ```
 
-- Use lazy `_getChartMeta(def.id)` lookups, the same pattern as `buildChartConfig`'s `getResults`, so in-place reuse keeps working.
+- **Use the local `sweepHidden` (changed in 1.0.1).** 1.0.0 said to look up `_getChartMeta(def.id).sweepHidden` lazily. That fails: Chart.js calls `generateLabels` inside the constructor, before `_setChartEntry` stores the meta, so the lookup found nothing and the multi-bullet sweep drew no charts (BUG-SWEEP-MULTI, PR #256). The callbacks must not read chart metadata. In-place reuse still works because the meta holds the **same** `sweepHidden` object (§6.4).
 - Visibility uses `dataset.hidden`, not `setDatasetVisibility`. Our `onClick` replaces Chart.js's default handler, so `meta.hidden` stays `null` and `dataset.hidden` decides visibility. This keeps the logic pure and testable with the existing mock.
 - Legend toggles apply per chart, as Chart.js's default legend does.
 

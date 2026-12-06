@@ -1,6 +1,7 @@
 # Contract: Drag curve (Cd vs Mach) preview for custom bullets (S25-13)
 
-**Version:** 1.0.1 · **Date:** 2026-11-30 · **Status:** Implemented (PR #248). Q1 and Q2 are non-blocking.
+**Version:** 1.0.2 · **Date:** 2026-11-30 (amended 2026-12-06) · **Status:** Implemented (PR #248). Q1 and Q2 are non-blocking.
+**1.0.2 (documentation only, matches the merged code):** §5 scale colours come from `axisStyle()` in `app/charts.js` (A11Y-DARK-CONTRAST), not a literal `#3a5060`, and the preview chart follows theme changes through `followChartTheme`.
 **1.0.1 (documentation only, matches the merged code):** §1 reason 2 corrected (the reference tables are in the preloaded `physics` chunk, not a lazy one). §3.4 lists the three `.cb-drag-ref` rules the implementation added for the radio controls.
 **Owner:** architect · **Builder:** ux-frontend (there is no backend; the SPA is pure-browser)
 **Wire impact:** none. The preview runs locally on the main thread from already-parsed data. No simulation runs, and nothing new is stored or sent.
@@ -169,7 +170,7 @@ Native radios in `<form novalidate>` are not read by `_handleCustomBulletSubmit`
 | `options.interaction` | `{ mode: 'nearest', intersect: false }` |
 | `options.scales.x` | `type: 'linear'`, `min: 0`, `max: previewXMax(table)`, `title.text: 'Mach'` |
 | `options.scales.y` | `type: 'linear'`, `beginAtZero: true`, `title.text: 'Cd'` |
-| Scale colours and fonts | Same as `buildChartConfig` in `charts.js`: titles and ticks `#3a5060`, grid `rgba(30,48,64,0.6)`, `Share Tech Mono` size 9 |
+| Scale colours and fonts (1.0.2) | Each scale spreads `axisStyle(title)` from `charts.js`, the same helper the trajectory charts use: title, ticks and axis line in the current theme's palette (`getChartThemePalette`), `Share Tech Mono` size 9. Dark: titles and ticks `#7a9eb0`, axis line `#5a7e92`. Light: title `#334e68`, ticks `#486581`, axis line `#7090a8`. Do not hard-code these; read them through `axisStyle`. Grid stays `rgba(30,48,64,0.6)`. The chart is registered with `followChartTheme(chart)` so its axes update on a theme change, and unregistered when the preview is destroyed |
 | `options.plugins.legend` | `display: true`, labels `#c8dde8`, `Rajdhani` 11 |
 | `options.plugins.tooltip.filter` | `item => item.datasetIndex === 0` (tooltips only for the user's points) |
 | `options.plugins.tooltip.callbacks.label` | `ctx => \`Mach ${ctx.parsed.x.toFixed(2)} · Cd ${ctx.parsed.y.toFixed(3)}\`` |

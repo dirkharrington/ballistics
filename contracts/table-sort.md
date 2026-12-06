@@ -1,6 +1,8 @@
 # Contract: data table column sort (FE-3)
 
-Version: 1.0.0 — 2026-11-01
+Version: 1.0.1 — 2026-11-01 (amended 2026-12-06)
+
+1.0.1 (documentation only): the wind drift header text is `Wind Drift (cm) [+ = right]` since UX-DOPE-WIND-SIGN (PR #265). The sort key and sort value are unchanged.
 Scope: frontend only (`ballistics.js`, `index.html`, `ballistics.css`). No backend change.
 
 Builders implement this contract exactly. To change it, propose the change to the architect. Don't edit this file.
@@ -47,7 +49,7 @@ const SORTABLE_COLUMNS = Object.freeze({
 | Drop (cm) | `drop` | `point.dropCm` |
 | Velocity (m/s) | `velocity` | `point.velocityMps` |
 | Energy (J) | `energy` | `point.energyJoules` |
-| Wind Drift (cm) | `windDrift` | `point.windDriftCm` |
+| Wind Drift (cm) [+ = right] | `windDrift` | `point.windDriftCm` |
 | Time (s) | `time` | `point.timeOfFlightSec` |
 | MOA | `moa` | `computeAdjustments(p.dropCm, p.rangeMeters).moa` |
 | MRAD | `mrad` | `computeAdjustments(p.dropCm, p.rangeMeters).mrad` |

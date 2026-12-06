@@ -1,6 +1,10 @@
 # Contract: Line-of-sight elevation and versioned result files (ELEV-1, ELEV-2)
 
-**Version:** 1.3.2 · **Date:** 2026-12-01 (amended 2026-12-05) · **Status:** Amended on merge by [`engine-accuracy.md`](engine-accuracy.md) 1.0.0 (`ENG-CORIOLIS`, `ENG-INCLINE-WIND`, `ENG-ZERO-INTERP`, `ENG-TRAIL-ROW`: takes up Q1, Q6, and Q7; updates §3.3a reference zero and wind, L15, L18, L19b, and L20).
+**Version:** 1.3.3 · **Date:** 2026-12-01 (amended 2026-12-06) · **Status:** Amended on merge by [`engine-accuracy.md`](engine-accuracy.md) 1.0.0 (`ENG-CORIOLIS`, `ENG-INCLINE-WIND`, `ENG-ZERO-INTERP`, `ENG-TRAIL-ROW`: takes up Q1, Q6, and Q7; updates §3.3a reference zero and wind, L15, L18, L19b, and L20).
+
+**1.3.3 (2026-12-06, documentation only; catches up with shipped code):**
+- §6.1 adds the top-level `temperatureC` that JSON import keeps (IO-IMPORT-TEMP).
+- §6.6 DOPE card row uses the column names shipped in UX-DOPE-WIND-SIGN (PR #265): `Drift MOA`/`Drift MRAD`, not `Wind MOA`/`Wind MRAD`. Values and signs are unchanged.
 
 **1.3.2 (2026-12-05, Sprint 29 amendment):**
 - Q1, Q6, and Q7 are resolved and superseded by [`engine-accuracy.md`](engine-accuracy.md) 1.0.0 (ADR 013). §3.3a (`los-reference.js` zero `'own'` and `windModel: 'ode'`), L15w, L18, Z1 (replaces L19b), and Z2 (replaces L20) move there.
@@ -326,7 +330,9 @@ The 1.2.0 accuracy bound (0.3 cm + 0.1 MOA·R against full RK4) is **superseded*
 
 ### 6.1 Export (`exportJSON`)
 
-Every result object in the array gets `exportVersion: 2` as its **first** key: `{ exportVersion: 2, ...result, points: withMach }`. Imported results also keep their `provenance` (§6.2) and, as today, the top-level `maxRangeMeters`. Computed results have a `request` and no `provenance`.
+Every result object in the array gets `exportVersion: 2` as its **first** key: `{ exportVersion: 2, ...result, points: withMach }`. Imported results also keep their `provenance` (§6.2) and, as today, the top-level `maxRangeMeters` and `temperatureC` (1.3.3). Computed results have a `request` and no `provenance`.
+
+**Top-level `temperatureC` (1.3.3, IO-IMPORT-TEMP).** On import, `io.js` reads `request.temperatureC` (an exported computation) or the top-level `temperatureC` (a re-exported import). It keeps the value at the top level only when it is a finite number from −50 to 60 °C inclusive; otherwise it is dropped and no partial `request` is created. `app/mach.js` `resultSpeedOfSound(result)` reads `request.temperatureC ?? temperatureC` and falls back to 15 °C when neither is finite, so Mach columns, stat cards, exports and the Mach 1.2 line use the result's own temperature. The value is written again on re-export.
 
 ```jsonc
 [{
@@ -337,6 +343,7 @@ Every result object in the array gets `exportVersion: 2` as its **first** key: `
   "maxOrdinateCm": 0.8, "maxOrdinateRangeMeters": 77.1, "supersonicLimitMeters": 982.4,
   "densityAltitudeMeters": 0, "dragModel": "G1",
   "maxRangeMeters": 1000,              // re-exported imports only
+  "temperatureC": 15,                  // re-exported imports only; −50 to 60 °C (1.3.3)
   "provenance": { "elevation": "corrected", "wind": "verified" }   // imported results only
 }]
 ```
@@ -449,14 +456,14 @@ Use `–` (U+2013) and `±` (U+00B1). A value that rounds to zero is shown unsig
 | Surface | `elevation: 'unverified'` | `wind: 'unverified'` |
 |---|---|---|
 | Data table | Drop, MOA, MRAD cells `–`; sort value `NaN` (sorts last) | Wind cell `±{|v|} {unit}`; sort by `|windDriftCm|` |
-| DOPE card | MOA↑, MRAD↑, Elev Clicks `–` | Wind MOA/MRAD `±{|v|}`; Hold and Wind Clicks `{|v|} L/R?` |
+| DOPE card | MOA↑, MRAD↑, Elev Clicks `–` | Drift MOA/MRAD `±{|v|}`; Hold (when shown) and Wind Clicks `{|v|} L/R?` |
 | Drop chart, MOA/MRAD chart | Dataset omitted | — |
 | Wind chart | — | Wind dataset omitted (spin and Coriolis stay) |
 | Readout | Drop and elevation `–` | Wind `±` |
 | Stat card max ordinate; MAX ORD/PEAK annotation | `–`; annotation from the first trusted result, none if none | — |
 | MPBR | `MPBR: – · elevation unverified` | — |
 | Range card | `s25-12` 1.1.0 §3.2 | same |
-| CSV (both) | Drop, MOA, MRAD cells empty | Wind Drift cell empty |
+| CSV (both) | Drop, MOA, MRAD cells empty | `Wind Drift ({unit}) [+ = right]` cell empty |
 | Markdown | `–` | `±{|v|}` |
 | JSON re-export | Values as stored, `provenance` kept | same |
 
