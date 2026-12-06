@@ -3,6 +3,21 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-06: Contract strings catch up with UX-DOPE-WIND-SIGN (PR #265) and related shipped fixes
+
+Documentation only. Every change records behaviour already on `main`; no builder work follows from it.
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `s25-12-range-card.md` | 1.3.1 | Headers `Wind (cm)`/`Wind MOA` → `Drift (cm)`/`Drift MOA` (§3.1, §6, RC1, RC2). New `#rangeCardLegend` (`Drift and Drift MOA columns: + = bullet drifts right.`, hidden with the empty state). Print headers wrap; §5.1a notes the range card prints one table with a section per bullet, while the DOPE card prints one table per bullet (UX-DOPE-PRINT). | No |
+| `elevation-line-of-sight.md` | 1.3.3 | §6.1 adds top-level `temperatureC` kept on import (−50 to 60 °C, read by `resultSpeedOfSound`). §6.6 DOPE row uses `Drift MOA/MRAD`; CSV header carries `[+ = right]`. | No |
+| `table-sort.md` | 1.0.1 | Header text `Wind Drift (cm) [+ = right]`. | No |
+| `fe-sprint-notes.md` | 1.0.1 | MH-3 DOPE table and COPY TEXT examples use the shipped columns (`Drift MOA`, `Drift MRAD`, Hold only when shown, `#dopeSignNote` chosen by `hasHold`). | No |
+| `s25-7-sweep-multi-bullet.md` | 1.0.1 | `buildSweepRequests` takes `getBulletById` and adds `customDragTable` (PR #264). Legend callbacks close over a local `sweepHidden`, and items carry `fontColor` (PR #256). | No |
+| `s25-13-drag-preview.md` | 1.0.2 | Scale colours come from `axisStyle()` (dark ticks/titles `#7a9eb0`, axis line `#5a7e92`; light title `#334e68`, ticks `#486581`, line `#7090a8`) and follow theme changes. | No |
+
+---
+
 ## 2026-12-05: Sprint 29 Engine Accuracy Bundle (`engine-accuracy.md`, ADR 013)
 
 | Contract | Version | Change | Breaking |

@@ -1,6 +1,8 @@
 # Contract: Printable step-interval range card (S25-12)
 
-**Version:** 1.3.0 · **Date:** 2026-12-01 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking; Q3 is resolved; Q4 is new and non-blocking.
+**Version:** 1.3.1 · **Date:** 2026-12-06 · **Status:** Proposed. The builder can start with the defaults in §10. Q1 and Q2 are non-blocking; Q3 is resolved; Q4 is new and non-blocking.
+
+**1.3.1 amendments (documentation only; catches up with UX-DOPE-WIND-SIGN, PR #265, and UX-DOPE-PRINT).** Columns 4 and 5 are now `Drift ({unit})` and `Drift MOA` (§3.1, RC1, RC2). A legend `#rangeCardLegend` reads `Drift and Drift MOA columns: + = bullet drifts right.` and is hidden while the empty state shows (§3.4, §4.1, §4.3). Print column headers wrap (§5.1, §5.1a). Values and signs are unchanged.
 
 **1.3.0 amendments (PR #249 head 90e3419). Two code changes:**
 - **A9 No `lastReq` fallback (devsecops Medium).** After compute → import → unit toggle, `setUnitSystem` passes the stale `lastReq` with the imported results. The 1.1.0 fallback then printed the previous run's zero, wind and max range over imported rows and cut them at the old cap. Conditions now come **only** from `results[0].request` when it has a usable zero; otherwise there are none. The row cap for a result without a request comes from the imported top-level `maxRangeMeters`. `req` is no longer read. §4.2 step 3, RC17 rewritten, new RC29. The alternative, resetting `lastReq` on import, was rejected: sweep and truing read `lastReq`, and the card should not depend on that global.
@@ -135,8 +137,8 @@ Only these exports. Anything else (formatters, state) stays module-private so kn
 | 1 | `Range (m)` | `Range (yd)` | `rangeMeters` |
 | 2 | `Drop (cm)` | `Drop (in)` | `dropCm` |
 | 3 | `MOA↑` | `MOA↑` | `computeAdjustments(dropCm, rangeMeters).moa` |
-| 4 | `Wind (cm)` | `Wind (in)` | `windDriftCm` |
-| 5 | `Wind MOA` | `Wind MOA` | drift angle (§3.2) |
+| 4 | `Drift (cm)` | `Drift (in)` | `windDriftCm` |
+| 5 | `Drift MOA` | `Drift MOA` | drift angle (§3.2) |
 | 6 | `Vel (m/s)` | `Vel (fps)` | `velocityMps` |
 | 7 | `Energy (J)` | `Energy (ft·lb)` | `energyJoules` |
 
@@ -145,7 +147,7 @@ Build the unit parts with `unitLabel(kind, sys)` for kinds `range`, `drop`, `dri
 **Sign conventions.** These are the app's existing vocabulary, so the printed card agrees with the screen:
 - `Drop` is signed as in the Data table: negative means below the line of sight. Since ELEV-1 the engine's `dropCm` *is* the line-of-sight path, so the muzzle row reads minus the sight height and the zero row reads about 0 (1.1.0; before ELEV-1 it was the bore-line drop and this card would have printed the wrong elevation).
 - `MOA↑` is the **elevation correction**: positive means dial up. It is the same number as the Data table's `MOA` column and the DOPE card's `MOA↑` column. This is how the card reads the story's "drop (MOA)" requirement.
-- `Wind` and `Wind MOA` are signed as drift (positive means the bullet drifts right), as in the DOPE card's `Wind MOA` column. Wind from 0°–180° (from the right) gives negative values (PR #247).
+- `Drift` and `Drift MOA` are signed as drift (positive means the bullet drifts right), as in the DOPE card's `Drift MOA` column. Wind from 0°–180° (from the right) gives negative values (PR #247). They are not corrections; the legend `#rangeCardLegend` says so on screen and in print (1.3.1, UX-DOPE-WIND-SIGN).
 - `Range` is the distance along the line of sight (slant range on an incline, ELEV-1).
 
 ### 3.2 Row values (`buildRangeCardRows`)
@@ -213,6 +215,7 @@ Zero {zero} {rUnit} · Sight {sh} {shUnit} · Angle {ang}° · Wind {ws} {wsUnit
 |---|---|
 | Card title `#rangeCardTitle` | `RANGE CARD` |
 | Empty state `#rangeCardEmpty` | `Run a simulation to build the range card.` |
+| Legend `#rangeCardLegend` (1.3.1) | `Drift and Drift MOA columns: + = bullet drifts right.` Static markup; hidden while `#rangeCardEmpty` is shown |
 | Print button `#rangeCardPrintBtn` | `PRINT RANGE CARD` |
 | Bullet heading row | `{bullet.name}` + suffix: ` · G1`, ` · G5` or ` · G7` when `r.dragModel` is one of those; ` · CUSTOM` when `r.dragModel === 'custom'`; no suffix otherwise (for example, imported JSON with no `dragModel`) |
 | Early-end note row | `Trajectory ends at {range} {rUnit}.`, where `{range}` is the last row's `range` string |
@@ -234,6 +237,7 @@ Zero {zero} {rUnit} · Sight {sh} {shUnit} · Angle {ang}° · Wind {ws} {wsUnit
        aria-labelledby="rangeCardTitle" tabindex="0">
     <table id="rangeCardTable" class="range-card-table"></table>
   </div>
+  <p class="tool-note" id="rangeCardLegend">Drift and Drift MOA columns: + = bullet drifts right.</p>
   <button type="button" class="tool-calc-btn" id="rangeCardPrintBtn" disabled>PRINT RANGE CARD</button>
 </section>
 ```
@@ -246,6 +250,7 @@ Zero {zero} {rUnit} · Sight {sh} {shUnit} · Angle {ang}° · Wind {ws} {wsUnit
 | `rangeCardEmpty` | Empty-state text; `hidden` once rows render |
 | `rangeCardTableWrap` | Scroll region. `tabindex="0"` makes it keyboard-scrollable (WCAG 2.1.1). |
 | `rangeCardTable` | Table built by JS |
+| `rangeCardLegend` (1.3.1) | Drift sign legend (§3.4). Static text, so JS never writes it; CSS hides it while the empty state shows (§4.3) |
 | `rangeCardPrintBtn` | Native `<button>`, so it is keyboard-focusable and Enter/Space activate it. `disabled` until rows exist. |
 
 **Why the last grid position.** The card spans the full grid row (`grid-column: 1 / -1`, §4.3) because a 7-column table does not fit a 280 px cell. With the default (non-dense) grid flow, a full-row item placed in the middle leaves an empty hole in the row before it. At the end of the grid it leaves none.
@@ -298,6 +303,8 @@ Size bound: at most 5 bullets × 201 rows (2000 m / 10 m) × 7 cells, about 7 00
 .range-card-table tbody th[scope="row"],
 #rangeCard .tool-note { color: var(--text); }
 .range-card-table .range-card-print-only { display: none; }
+/* 1.3.1 (UX-DOPE-WIND-SIGN): no legend before a run (the empty message is showing). */
+#rangeCardEmpty:not([hidden]) ~ #rangeCardLegend { display: none; }
 ```
 
 Use only existing custom properties (`--panel`, `--accent`, `--text`, `--font-xs`). `tests/css-perf.test.js` already fails on undefined `var(--*)` references.
@@ -353,6 +360,7 @@ The range card adds a **second, separate** `@media print` block, appended at the
   html.print-range-card #rangeCardTable td {
     position: static; background: #fff; color: #000; border: 1px solid #000; padding: 2px 4px;
   }
+  html.print-range-card #rangeCardTable thead th { white-space: normal; }       /* 1.3.1: headers wrap so the imperial table fits A5 without page shrink */
   html.print-range-card #rangeCardTable thead { display: table-header-group; }   /* repeat header on each page */
   html.print-range-card #rangeCardTable tr    { break-inside: avoid; }
   html.print-range-card .range-card-section   { break-inside: avoid-page; }       /* keep a bullet together when it fits */
@@ -372,7 +380,7 @@ The range card adds a **second, separate** `@media print` block, appended at the
 }
 ```
 
-The standalone `#rangeCardTitle` and `#rangeCardConditions` are hidden in print **only because** the `<thead>` title row repeats the same text on every page; on screen they stay. A long section other than the first starts on a new page, so its first page carries its heading row.
+`#rangeCardLegend` is a `.tool-note`, so it prints in black under the table (1.3.1). The standalone `#rangeCardTitle` and `#rangeCardConditions` are hidden in print **only because** the `<thead>` title row repeats the same text on every page; on screen they stay. A long section other than the first starts on a new page, so its first page carries its heading row.
 
 **Specificity check** (both sides use `!important`, so specificity decides):
 - The existing rule `.tool-card:not(#dopeCard)` has specificity (1,1,0), and it matches `#rangeCard`.
@@ -388,6 +396,8 @@ The standalone `#rangeCardTitle` and `#rangeCardConditions` are hidden in print 
 - **Paper A5 or larger at ≤ 100 %** (A5, A4, Letter): every printed page carries the title, the conditions and the bullet name, either from the section's heading or from a "(continued)" row. On larger paper the forced breaks waste some space but stay correct.
 - **Smaller paper or larger scale** (A6 pocket card, 150 % zoom): the browser breaks naturally before row 40. Those pages still repeat the title, conditions and column headers (`<thead>`), but **not the bullet name**. With several bullets, a reader could take rows for the wrong bullet. This residual risk is accepted for this story and raised as Q4.
 - Manual check (F4): Chrome, Safari and Firefox, A5 and A4, with 1 and 3 bullets at 2000 m / 10 m. Every page shows the title row and a bullet name. Also confirm that `break-before: page` on table rows is honoured; if a browser ignores it, report the browser rather than changing the row count.
+- **Header wrap (1.3.1, UX-DOPE-WIND-SIGN).** Print column headers wrap (`thead th { white-space: normal }`), so the imperial card fits A5 portrait without the browser shrinking the page. A wrapped header row is taller; recheck that 40 rows still fit an A5 page in the F4 manual check.
+- **Per-bullet layout.** The range card prints **one table**, with one `<tbody>` section per bullet stacked one under another (each kept together with `break-inside: avoid-page` when it fits, §5.1). It does not use separate tables, so Q4 stays open. The DOPE card is different: since UX-DOPE-PRINT, two or more bullets print from `#dopePrintStack`, one `<table>` per bullet stacked vertically, instead of the side-by-side screen table. Do not confuse the two.
 
 ### 5.2 JS lifecycle (`initRangeCard`)
 
@@ -422,14 +432,14 @@ window 'afterprint' →
 | JSON import, any later re-render (1.3.0) | Imported results have no `request`: no conditions line, and the cap is the imported `maxRangeMeters` (if any). A stale `lastReq` passed as `req` is ignored. |
 | Failed run, then a unit toggle (1.1.0) | The card re-renders the previous results with **their own** request's conditions, not the failed inputs |
 | Imported result with `provenance.elevation === 'unverified'` (1.1.0) | `Drop` and `MOA↑` show `–` |
-| Imported result with `provenance.wind === 'unverified'` (1.1.0) | `Wind` and `Wind MOA` show `±` and the size, e.g. `±30.0` |
+| Imported result with `provenance.wind === 'unverified'` (1.1.0) | `Drift` and `Drift MOA` show `±` and the size, e.g. `±30.0` |
 | Shooting angle set (1.1.0) | Ranges are slant ranges; the conditions line shows `Angle {n}°` |
 | Point past `maxRange` (`rangeMeters > max + 0.5`) | Dropped |
 | `rangeMeters` like 950.1 | Shown as `950` (metric). Imperial rounds the converted value to a whole yard. |
 | Imperial with a metric-born step (25 m → 27 yd) | Rows show 27, 55, 82 yd…, as in the Data table. The rows follow the step the user entered in the active unit system. |
-| Range 0 (muzzle) row | `MOA↑` and `Wind MOA` show `–`; drop is minus the sight height |
+| Range 0 (muzzle) row | `MOA↑` and `Drift MOA` show `–`; drop is minus the sight height |
 | Bullet above the line of sight | `Drop` is `+`, and `MOA↑` is `-` (dial down) |
-| Zero wind | Wind columns show `0.0`, and the conditions line shows `Wind 0 …`. The columns are kept (see §10 Q2). |
+| Zero wind | Drift columns show `0.0`, and the conditions line shows `Wind 0 …`. The columns are kept (see §10 Q2). |
 | Non-finite field (malformed import) | `–` in that cell |
 | Trajectory stops early (vx < 100 ft/s) | Note row `Trajectory ends at {range} {unit}.` |
 | 5 bullets × 201 rows | Renders. Print spans several pages with the header repeated (§10 Q3). |
@@ -474,8 +484,8 @@ OTHER = { ...REQ, zeroRangeMeters: 300 }    // stands in for a failed run's last
 
 | Name | Assertion |
 |---|---|
-| RC1 headers metric | `rangeCardHeaders('metric')` equals `['Range (m)','Drop (cm)','MOA↑','Wind (cm)','Wind MOA','Vel (m/s)','Energy (J)']` |
-| RC2 headers imperial | `['Range (yd)','Drop (in)','MOA↑','Wind (in)','Wind MOA','Vel (fps)','Energy (ft·lb)']`. An unknown system falls back to metric. |
+| RC1 headers metric | `rangeCardHeaders('metric')` equals `['Range (m)','Drop (cm)','MOA↑','Drift (cm)','Drift MOA','Vel (m/s)','Energy (J)']` (1.3.1) |
+| RC2 headers imperial | `['Range (yd)','Drop (in)','MOA↑','Drift (in)','Drift MOA','Vel (fps)','Energy (ft·lb)']` (1.3.1). An unknown system falls back to metric. |
 | RC3 metric vector | Row for P500: `range '500'`, `drop '-150.0'`, `elevMoa '+10.3'`, `wind '-30.0'`, `windMoa '-2.1'`, `velocity '600'`, `energy '2000'` |
 | RC4 imperial vector | Row for P500: `'547'`, `'-59.1'`, `'+10.3'`, `'-11.8'`, `'-2.1'`, `'1969'`, `'1475'` |
 | RC5 muzzle row | P0 metric: `'0'`, `'-3.8'`, `'–'`, `'0.0'`, `'–'`, `'800'`, `'3500'` |

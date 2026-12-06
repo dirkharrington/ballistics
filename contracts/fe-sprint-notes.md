@@ -1,6 +1,8 @@
 # Frontend Sprint Notes — MH-1, MH-3, MH-4, SH-2
 
-Version: 1.0.0 — 2026-11-03
+Version: 1.0.1 — 2026-11-03 (amended 2026-12-06)
+
+1.0.1 (documentation only): the MH-3 DOPE card table and COPY TEXT examples now use the column names that shipped (S23-3, S25-6, UX-DOPE-WIND-SIGN PR #265). The rest of MH-3 is the original plan and is kept as history; `app/tools.js` is the source of truth.
 
 Implementation notes for the FE builder. These are **not** formal contracts (no wire change needed); they describe UI and client-side logic only.
 
@@ -207,23 +209,25 @@ Default distances: `[100, 200, 300, 400, 500, 600, 700, 800, 1000]` metres (9 va
 
 ### Output table
 
-One combined table. Layout:
+One combined table. Layout as shipped (1.0.1; metric, wind above 5 km/h so Hold is shown):
 
 ```
-| Range (m) | [Round A]         | [Round B]         |
-|           | MOA ↑ | MRAD ↑ | Wind (cm) | MOA | MOA ↑ | MRAD ↑ | Wind (cm) | MOA |
-|-----------|-------|--------|-----------|-----|-------|--------|-----------|-----|
-| 100       | 0.0   | 0.0    | 0.0       | 0.0 | ...   | ...    | ...       | ... |
-| 200       | 2.1   | 0.6    | 1.2       | 0.4 | ...   | ...    | ...       | ... |
+| Range (m) | [Round A]                                                                   | [Round B] ... |
+|           | MOA↑ | MRAD↑ | Elev Clicks | Drift MOA | Drift MRAD | Hold MOA/10 KPH | Wind Clicks | MOA↑ | ...  |
+|-----------|------|-------|-------------|-----------|------------|-----------------|-------------|------|------|
+| 100       | ...  | ...   | ...         | ...       | ...        | ...             | ...         | ...  | ...  |
 ```
 
-Columns per round group:
-- **MOA ↑** — `moaAdjustment` (elevation dial-up, positive = click up)
-- **MRAD ↑** — `mradAdjustment`
-- **Wind cm** — `windDriftCm` at a reference wind of **10 km/h** (see interpolation note)
-- **Wind MOA** — `moaAdjustment` equivalent of the wind correction at 10 km/h
+Columns per round group (1.0.1, as shipped in `app/tools.js` `_buildDopeTable`):
+- **MOA↑**, **MRAD↑**, **Elev Clicks**: elevation correction (positive = dial up).
+- **Drift MOA**, **Drift MRAD**: wind drift angle at the simulated wind speed; + = bullet drifts right. Not a correction. Shown only when some result has non-zero wind drift.
+- **Hold MOA/10 KPH** (imperial `Hold MOA/10 MPH`): wind correction per 10 units of the simulated wind speed, with an L/R letter. Shown only when every result's simulated wind speed is at least 5 km/h (metric) or 3 mph (imperial); otherwise the column and its name are omitted (`hasHold`).
+- **Wind Clicks**: wind correction to dial, with an L/R letter.
+- **Cor. ({drift unit})**, **Eötvös ({drop unit})**: only when Coriolis is enabled.
 
-**Judgement call on Wind column:** The DOPE card shows wind correction at a fixed 10 km/h reference wind, not the simulated wind speed. This lets the user mentally scale (e.g., double for 20 km/h). The FE must run a separate client-side simulation (`simulateBullet`) or server call with `windSpeedKph: 10, windDirectionDeg: 90` for each selected bullet, using the same zero/altitude/temperature/step as the main simulation. Run these **client-side** (`simulateBullet`) to avoid a second batch API call.
+When wind columns are shown, `#dopeSignNote` reads `Drift MOA and Drift MRAD: + = bullet drifts right. Wind Clicks and Hold show the correction to dial.` if `hasHold`, else `… Wind Clicks show the correction to dial.` It is empty when there is no wind.
+
+**Judgement call on Wind column (original plan, superseded: the card uses the simulated wind, not a 10 km/h reference run):** The DOPE card shows wind correction at a fixed 10 km/h reference wind, not the simulated wind speed. This lets the user mentally scale (e.g., double for 20 km/h). The FE must run a separate client-side simulation (`simulateBullet`) or server call with `windSpeedKph: 10, windDirectionDeg: 90` for each selected bullet, using the same zero/altitude/temperature/step as the main simulation. Run these **client-side** (`simulateBullet`) to avoid a second batch API call.
 
 ### Data interpolation
 
@@ -250,15 +254,17 @@ function interpolateAt(points, distMeters, field) {
 
 ### "Copy text" button
 
-Produces tab-separated plain text. Format:
+Produces tab-separated plain text: one line per table row (each cell's trimmed text), then the click note and, when wind columns are shown, the `#dopeSignNote` text. Format as shipped (1.0.1):
 
 ```
-Range	Round A MOA↑	Round A MRAD↑	Round A Wind cm	Round A Wind MOA	Round B ...
-100	0.0	0.0	0.0	0.0	...
-200	2.1	0.6	1.2	0.4	...
+Range (m)	Round A	Round B
+	MOA↑	MRAD↑	Elev Clicks	Drift MOA	Drift MRAD	Hold MOA/10 KPH	Wind Clicks	MOA↑	...
+100	...
+{click label} clicks
+Drift MOA and Drift MRAD: + = bullet drifts right. Wind Clicks and Hold show the correction to dial.
 ```
 
-Header row tab-separated. Use `navigator.clipboard.writeText(text)` with a fallback `textarea.select(); document.execCommand('copy')`.
+Header rows tab-separated. Use `navigator.clipboard.writeText(text)` with a fallback `textarea.select(); document.execCommand('copy')`.
 
 ### HTML structure sketch
 
