@@ -954,7 +954,7 @@ describe('exportCsvBtn unified CSV export', () => {
     await flushMicrotasks();
 
     const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('Round,Range (m),Drop (cm),Velocity (m/s),Energy (J),Wind Drift (cm),Time (s),MOA,MRAD,Mach');
+    expect(csv).toContain('Round,Range (m),Drop (cm),Velocity (m/s),Energy (J),Wind Drift (cm) [+ = right],Time (s),MOA,MRAD,Mach');
     expect(createObjectURL).toHaveBeenCalledTimes(1);
     expect(anchorClick).toHaveBeenCalledTimes(1);
     expect(document.getElementById('toast').textContent).toBe('Exported CSV');

@@ -3333,9 +3333,9 @@ With auto-compute on, deselecting every bullet empties only the Effective Range 
 
 ---
 
-### UX-DOPE-WIND-SIGN · DOPE card mixes drift direction and correction direction · FE · Size S [Should Have]
+### ~~UX-DOPE-WIND-SIGN · DOPE card mixes drift direction and correction direction · FE · Size S [Should Have]~~ ✅ Done (PR #265)
 
-On one row, "MOA↑" and "Wind Clicks" show the correction to dial, while "Wind MOA" and "Wind MRAD" show signed drift (positive = right), so the signs read as contradictory. The wind chart and Data table also have no "+ = right" legend. Decide one convention or label each, and align the range card.
+Chose labelling over changing numbers or signs. DOPE card headers are now "Drift MOA" and "Drift MRAD" with a note that + means the bullet drifts right in those columns and that Wind Clicks show the correction to dial (Hold is named only when that column is shown). The range card has a legend ("Drift and Drift MOA columns: + = bullet drifts right.") hidden until it has results, and the Data table, crosshair readout, wind and sweep wind charts, CSV and Markdown headers state "+ = right". Still open: the architect to update the contract strings that quote the old headers.
 
 ---
 

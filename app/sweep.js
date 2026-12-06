@@ -140,7 +140,7 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
 
   const sweepDefs = [
     { id: 'sweepDropChart', title: 'SWEEP — BULLET DROP', yLabel: `Drop (${dUnit})`,      key: 'dropCm',      unitKind: 'drop'     },
-    { id: 'sweepWindChart', title: 'SWEEP — WIND DRIFT',  yLabel: `Drift (${drUnit})`,    key: 'windDriftCm', unitKind: 'drift'    },
+    { id: 'sweepWindChart', title: 'SWEEP — WIND DRIFT',  yLabel: `Drift (${drUnit}) [+ = right]`,    key: 'windDriftCm', unitKind: 'drift'    },
     { id: 'sweepVelChart',  title: 'SWEEP — VELOCITY',    yLabel: `Velocity (${vUnit})`,  key: 'velocityMps', unitKind: 'velocity' },
   ];
 

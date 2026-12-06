@@ -495,6 +495,13 @@ describe('chart performance helpers, stat cards, subtitle, buildChartConfig, and
     expect(_getChartMeta('dropChart').results).toEqual([rFooMoa]);
   });
 
+  test('UX-DOPE-WIND-SIGN: only the wind chart y-axis states that positive drift is right', async () => {
+    await renderCharts([makeResult(3)], {});
+    const { charts } = _getChartState();
+    expect(charts.windChart.options.scales.y.title.text).toBe('Drift (cm) [+ = right]');
+    expect(charts.dropChart.options.scales.y.title.text).not.toContain('[+ = right]');
+  });
+
   test('CHART-DIFF-L3: windChart datasets group by series type (wind, spinDrift, coriolis)', async () => {
     const withAllDrift = (r) => ({
       ...r,

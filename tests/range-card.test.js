@@ -73,17 +73,30 @@ describe('S25-12: index.html markup', () => {
     expect(btn.getAttribute('type')).toBe('button');
     expect(btn.disabled).toBe(true);
   });
+
+  test('UX-DOPE-WIND-SIGN: a legend states that positive drift is right', () => {
+    const legend = doc.getElementById('rangeCardLegend');
+    expect(legend.textContent).toBe('Drift and Drift MOA columns: + = bullet drifts right.');
+    expect(legend.parentElement.id).toBe('rangeCard');
+  });
+
+  test('UX-DOPE-WIND-SIGN: DOPE sign note, data table and readout headers state the sign', () => {
+    expect(doc.getElementById('dopeSignNote')).not.toBeNull();
+    expect(doc.querySelector('th[data-sort-key="windDrift"]').textContent).toContain('Wind Drift (cm) [+ = right]');
+    const readoutHeads = [...doc.querySelectorAll('.readout-table thead th')].map(th => th.textContent);
+    expect(readoutHeads).toContain('Wind Drift [+ = right]');
+  });
 });
 
 describe('S25-12: rangeCardHeaders', () => {
   test('RC1 headers metric', () => {
     expect(rangeCardHeaders('metric')).toEqual(
-      ['Range (m)', 'Drop (cm)', 'MOA↑', 'Wind (cm)', 'Wind MOA', 'Vel (m/s)', 'Energy (J)']);
+      ['Range (m)', 'Drop (cm)', 'MOA↑', 'Drift (cm)', 'Drift MOA', 'Vel (m/s)', 'Energy (J)']);
   });
 
   test('RC2 headers imperial, and an unknown system falls back to metric', () => {
     expect(rangeCardHeaders('imperial')).toEqual(
-      ['Range (yd)', 'Drop (in)', 'MOA↑', 'Wind (in)', 'Wind MOA', 'Vel (fps)', 'Energy (ft·lb)']);
+      ['Range (yd)', 'Drop (in)', 'MOA↑', 'Drift (in)', 'Drift MOA', 'Vel (fps)', 'Energy (ft·lb)']);
     expect(rangeCardHeaders('furlongs')).toEqual(rangeCardHeaders('metric'));
   });
 });

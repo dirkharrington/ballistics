@@ -445,7 +445,7 @@
                 <th>Elev</th>
                 <th>Velocity</th>
                 <th>Energy</th>
-                <th>Wind</th>
+                <th>Wind Drift [+ = right]</th>
                 <th id="readoutSpinHeader" hidden>Spin Drift</th>
                 <th id="readoutCorHeader" hidden>Coriolis</th>
               </tr>
@@ -471,7 +471,7 @@
               <th data-sort-key="drop"><button class="sort-btn" type="button">Drop (<span data-unit-kind="drop">cm</span>)<span class="sort-indicator" aria-hidden="true"></span></button></th>
               <th data-sort-key="velocity"><button class="sort-btn" type="button">Velocity (<span data-unit-kind="velocity">m/s</span>)<span class="sort-indicator" aria-hidden="true"></span></button></th>
               <th data-sort-key="energy"><button class="sort-btn" type="button">Energy (<span data-unit-kind="energy">J</span>)<span class="sort-indicator" aria-hidden="true"></span></button></th>
-              <th data-sort-key="windDrift"><button class="sort-btn" type="button">Wind Drift (<span data-unit-kind="drift">cm</span>)<span class="sort-indicator" aria-hidden="true"></span></button></th>
+              <th data-sort-key="windDrift"><button class="sort-btn" type="button">Wind Drift (<span data-unit-kind="drift">cm</span>) [+ = right]<span class="sort-indicator" aria-hidden="true"></span></button></th>
               <th data-sort-key="time"><button class="sort-btn" type="button">Time (s)<span class="sort-indicator" aria-hidden="true"></span></button></th>
               <th data-sort-key="moa"><button class="sort-btn" type="button">MOA<span class="sort-indicator" aria-hidden="true"></span></button></th>
               <th data-sort-key="mrad"><button class="sort-btn" type="button">MRAD<span class="sort-indicator" aria-hidden="true"></span></button></th>
@@ -517,6 +517,7 @@
             <table id="dopeTable"></table>
           </div>
           <div id="dopeClickNote" class="tool-note"></div>
+          <div id="dopeSignNote" class="tool-note"></div>
           <button class="tool-calc-btn" id="dopeCopyBtn" style="margin-top:8px;">COPY TEXT</button>
           <button class="tool-calc-btn" id="dopePrintBtn" type="button" style="margin-top:8px;">PRINT DOPE</button>
         </div>
@@ -742,6 +743,7 @@
                aria-labelledby="rangeCardTitle" tabindex="0">
             <table id="rangeCardTable" class="range-card-table"></table>
           </div>
+          <p class="tool-note" id="rangeCardLegend">Drift and Drift MOA columns: + = bullet drifts right.</p>
           <button type="button" class="tool-calc-btn" id="rangeCardPrintBtn" disabled>PRINT RANGE CARD</button>
         </section>
 

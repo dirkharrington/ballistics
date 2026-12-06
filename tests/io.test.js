@@ -122,7 +122,7 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
 
     io.exportCSV(sampleResults, computeAdjustments, 'metric', { zeroRangeMeters: 100 });
     const csv = global.Blob.mock.calls[0][0][0];
-    expect(csv).toContain('Round,Range (m),Drop (cm),Velocity (m/s),Energy (J),Wind Drift (cm),Time (s),MOA,MRAD,Mach');
+    expect(csv).toContain('Round,Range (m),Drop (cm),Velocity (m/s),Energy (J),Wind Drift (cm) [+ = right],Time (s),MOA,MRAD,Mach');
     expect(csv).toContain('".308 Win 168gr BTHP",100,-3.5,760,3100,2.1,0.13,1.2,0.3');
   });
 
@@ -153,13 +153,13 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
   test('ENH-3: CSV and Markdown exports convert to Imperial while JSON stays canonical Metric', () => {
     io.exportCSV(sampleResults, computeAdjustments, 'imperial');
     const fullCsv = global.Blob.mock.calls[0][0][0];
-    expect(fullCsv).toContain('Round,Range (yd),Drop (in),Velocity (fps),Energy (ft·lb),Wind Drift (in),Time (s),MOA,MRAD');
+    expect(fullCsv).toContain('Round,Range (yd),Drop (in),Velocity (fps),Energy (ft·lb),Wind Drift (in) [+ = right],Time (s),MOA,MRAD');
     expect(fullCsv).toContain('".308 Win 168gr BTHP",109,-1.4,2493,2286,0.8,0.13,1.2,0.3');
 
     global.Blob.mockClear();
     io.exportMarkdown(sampleResults, { computeAdjustments, escapeHtml, unitSystem: 'imperial' });
     const md = global.Blob.mock.calls[0][0][0];
-    expect(md).toContain('| Range (yd) | Drop (in) | Velocity (fps) | Energy (ft·lb) | Wind Drift (in) | MOA | MRAD |');
+    expect(md).toContain('| Range (yd) | Drop (in) | Velocity (fps) | Energy (ft·lb) | Wind Drift (in) [+ = right] | MOA | MRAD |');
     expect(md).toContain('| 109 | -1.4 | 2493 | 2286 | 0.8 | 1.2 | 0.3 |');
 
     global.Blob.mockClear();
