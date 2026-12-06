@@ -3345,9 +3345,9 @@ A two-bullet DOPE card needed about 830 px against about 500 px on A5. Print now
 
 ---
 
-### QA-PRINT-BROWSERS · Check printing and drag preview outside Chrome · QA · Size XS [Should Have]
+### ~~QA-PRINT-BROWSERS · Check printing and drag preview outside Chrome · QA · Size XS [Should Have]~~ ✅ Done
 
-The range card print (`contracts/s25-12-range-card.md` §5.1a) was checked only in headless Chrome; the user skipped the Firefox and Safari check before release. Check Firefox, Safari and a physical printer on A5 and A4, plus the drag curve preview in Firefox and Safari (S25-13).
+Firefox, Safari and a physical printer (A5 and A4), plus the drag curve preview in Firefox and Safari (S25-13), were checked manually by the maintainer after the release; the range card print (`contracts/s25-12-range-card.md` §5.1a) had earlier been verified only in headless Chrome.
 
 ---
 
