@@ -59,7 +59,7 @@ Found by cross-referencing which test files call each exported function, compari
 | Candidate | ~Now | Approach | ~After |
 |---|---|---|---|
 | Sweep tests left in `ballistics.test.js` (MH-4: `runSweep` 10, `clearSweep` 3, `renderSweepCharts` 6, button visibility 5). The logic moved to `sweep.js` (ENH-7) and `sweep.test.js` covers it (S1–S13, R1–R10); 10 titles cite source lines (e.g. "line 1256") that now point at unrelated `init()` code. `sweep.js` is not mocked, so these re-run the module through a 20-line wrapper. | 24 | Keep 1 run wiring, 1 clear wiring, 1 visibility test | 3 |
-| Theme toggle re-tested through the wrapper (`ballistics-init` UX-9). `prefs.test.js` already covers restore, toggle-and-persist, absent button. | 10 | Keep "init wires the toggle and re-themes charts" + storage-failure case | 2 |
+| Theme toggle re-tested through the wrapper (`ballistics-init` UX-9). `prefs.test.js` already covers restore, toggle-and-persist, absent button. | 10 | Keep "init wires the toggle and re-themes charts" + a direct-call wrapper test; storage failure stays in `prefs.test.js` | 2 |
 | Export wrappers in `ballistics-io-tabs` (`exportCSV/JSON/Markdown/PNG`, `.export-btn`, `#exportCsvBtn`) re-checking `io.js` output | 11 | Keep empty-results guard, toast + menu close, PNG button | 4 |
 | Tab switching: `switchTab` (4) + click wiring per tab (3) | 7 | One table test; S26-5 keyboard test stays | 2 |
 | Truing wiring in `ballistics-custom-form` repeating `mv-truing` / `tools` UI cases ("no simulation" guidance, disabled before a run, unreachable drop, save failure) | 5 | Delete the repeats | 1 |
@@ -75,7 +75,7 @@ Second-pass net: about 110 more after removing overlap with the first pass (seve
 
 ## Tests that don't test what they claim
 
-- `physics-engine.test.js` L78 "accepts 0.1" (rule 3, BC) runs `simulate(BASE_BULLET, BASE_PARAMS)` with BC 0.475; L107 "accepts 10" (rule 6, step) runs with step 100. L143, L152, L162 ("accepts absent") are the same call. Five tests, one assertion (`toBeDefined`), two boundaries never exercised.
+- `physics-engine.test.js` L78 "accepts 0.1" (rule 3, BC) runs `simulate(BASE_BULLET, BASE_PARAMS)` with BC 0.475; L107 "accepts 10" (rule 6, step) runs with step 100. L143, L152, L162 ("accepts absent") are the same call. Five tests, one assertion (`toBeDefined`), two boundaries never exercised. (Fixed in the first trim pass, PR 275.)
 - L202 "wind drift is computed when wind is nonzero" only checks that points exist.
 - A heuristic scan finds about 120 tests whose only assertions are `toBeDefined`, `not.toThrow`, `toHaveBeenCalled()` or "length > 0". Most are already in the rows above (engine "accepts" tests, missing-element tests); about 20 others need a real assertion or deletion. Mutation testing will confirm which.
 

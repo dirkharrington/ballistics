@@ -4,6 +4,13 @@ setupPageErrors();
 
 describe('boot, catalog & initial simulation', () => {
   test('renders 37 bullet cards, activates first card on first visit, and renders 5 charts via Web Worker', async () => {
+    // Guarantee a true first visit: loadApp() skips its storage clear when the page is
+    // still on about:blank, and the E2E files share one browser storage.
+    await page.goto(BASE_URL, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(() => {
+      localStorage.clear();
+      sessionStorage.clear();
+    });
     await loadApp();
 
     expect(await page.title()).toBe('Ballistics Visualizer');

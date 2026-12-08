@@ -114,6 +114,8 @@ describe('export wrappers', () => {
     expect(global.Blob).not.toHaveBeenCalled();
     expect(createObjectURL).not.toHaveBeenCalled();
     expect(anchorClick).not.toHaveBeenCalled();
+    // No false success toast when nothing was exported.
+    expect(document.getElementById('toast').textContent).not.toMatch(/Exported/);
   });
 });
 
