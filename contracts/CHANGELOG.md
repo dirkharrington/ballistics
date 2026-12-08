@@ -3,6 +3,15 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-08: TEST-3 Required-DOM contract (`required-dom.md`, ADR 014)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `required-dom.md` | 1.0.0 | New. Adds `app/dom.js` with `requireEl(id)`, which throws `Required element #<id> is missing from the page`, and `optionalEl(id)`. Adds the registry `tests/fixtures/dom-contract.js` (`MIGRATED`, `REQUIRED`, `RUNTIME`, `OPTIONAL`, `DYNAMIC`) and `tests/dom-contract.test.js` (IDs exist once in `index.html`; every lookup is classified). Defines the classification rules, the test migration rules (`mountAppDOM` / `mountAppFragment`) and a five-phase plan. Phase 1 classifies all 70 `tools.js` IDs as required static. | Internal only. No visible or wire change. Tests that relied on partial DOM fixtures must mount the real shell. |
+| `docs/adr/014-required-dom-elements-throw.md` | ADR 014 | Records the throw decision and why log-and-skip and per-path coverage thresholds were rejected. | n/a |
+
+---
+
 ## 2026-12-06: Contract strings catch up with UX-DOPE-WIND-SIGN (PR #265) and related shipped fixes
 
 Documentation only. Every change records behaviour already on `main`; no builder work follows from it.

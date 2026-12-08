@@ -4286,6 +4286,8 @@ Jest 2,763 → 2,730 tests; coverage stays 100/100/100/100, `knip` is clean, and
 
 ### TEST-3 · Required-DOM contract, without lowering any coverage threshold · Test / FE · Size S [Could Have]
 
+**Design (accepted 2026-12-08):** `contracts/required-dom.md` and ADR 014. `requireEl()` throws on a missing required element; `optionalEl()` covers the allowed optional lookups; each phase lowers the `sec-audit` ignore ceiling to the actual count. Five phases, one PR each: (1) `tools.js`, (2) leaf helpers, (3) charts, sweep, drag preview and 3D, (4) sidebar controllers, (5) `ballistics.js`.
+
 Global coverage stays at 100/100/100/100 (decision of 8 Dec 2026): no per-path relaxation. Add one list of required element IDs, one test that `index.html` has them, and a `requireEl()` helper that fails fast. Then delete the per-element `if (el)` guards (about 75 coverage-only tests go with them) so there is no untestable branch left to cover. Every deletion must keep coverage at 100 % and must not remove a guard that protects against a real runtime condition (storage failure, absent optional UI).
 
 ---
