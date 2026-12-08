@@ -4273,9 +4273,14 @@ StrykerJS with the Jest runner and `perTest` coverage analysis on `app/physics/e
 
 ---
 
-### TEST-2 · Delete constant pins and subsumed one-off pins · Test · Size XS [Could Have]
+### ~~TEST-2 · Delete constant pins and subsumed one-off pins · Test · Size XS [Could Have]~~ ✅ Done
 
-Remove tests that only restate a constant (`URL_BULLET_KEY`, `MAX_URL_CB`, `DEFAULT_MAX_URL_LENGTH`, `POINT_STRIDE`, "returns 10 bullets") and pins already covered by other checks (`mach.js removes dead FPS_PER_MPS`, the dead `pulse-border` keyframe, FEAT-2 test 8). Also move the import-validation cases from `tests/ballistics-io-tabs.test.js` into `tests/io.test.js` (keep two wiring tests), and de-duplicate the Coriolis, wind (`physics-engine` L196–L226 vs `wind-direction.test.js`), slow-bullet and `solveBC` round-trip tests.
+Jest 2,763 → 2,730 tests; coverage stays 100/100/100/100, `knip` is clean, and the `istanbul ignore` count is still 28.
+- **Pins deleted:** `URL_CB_KEY`, `MAX_URL_CB`, `DEFAULT_MAX_URL_LENGTH`, `POINT_STRIDE` and "returns 10 bullets" (each value is already checked by behaviour tests); the `mach.js FPS_PER_MPS` pin (the unused-locals check covers it); the `pulse-border` line of the dead-CSS test (the unused-keyframes check covers it; the `.bullet-custom-item` check stays); FEAT-2 tests 7 and 8 (the same checks as `physics-accuracy` C5 and C1).
+- **Wind:** the five wind tests in `physics-engine` are gone; `wind-direction.test.js` checks the same things more strictly.
+- **`solveBC`:** the PERF-17 round trip is folded into N9, which now covers BC 0.15–0.8 at ±0.002 and checks order and 4-decimal rounding.
+- **Import:** 23 validation cases leave `tests/ballistics-io-tabs.test.js`, which keeps two wiring tests. `tests/io.test.js` gains the missing-bullet, string-points and Infinity rows, plus a `__proto__` test that sends the key as raw JSON. The old test built its payload from an object literal, which drops the key.
+- **Kept on purpose:** the `URL_BULLET_KEY` pin (`contracts/url-state.md` exports it, so removing the export needs the architect); FEAT-2 test 6 (exact 0°=360° and 90°=270° equality, checked nowhere else); L11 and A1 (different ranges and the limit case); and the slow-bullet tests. The audit called those duplicates of N11a/N11c, but N11 only checks termination and accepts either outcome, while these pin the exact result.
 
 ---
 

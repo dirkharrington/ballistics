@@ -208,10 +208,11 @@ describe('ADR 011: drag calibration', () => {
   });
 
   // N9: solveBC round trip
-  test('N9: solveBC round trip ±0.002 for BC ∈ {0.25, 0.475, 0.8}', () => {
+  test('N9: solveBC round trip ±0.002 for BC ∈ {0.15, 0.25, 0.475, 0.5, 0.8}, increasing, to 4 decimals', () => {
     const { solveBC } = require('../app/physics/engine.ts');
     const params = { ...A011_PARAMS, windSpeedKph: 0, maxRangeMeters: 600 };
-    for (const bc of [0.25, 0.475, 0.8]) {
+    const solvedAll = [];
+    for (const bc of [0.15, 0.25, 0.475, 0.5, 0.8]) {
       const result = simulate({ ...A011_BULLET, ballisticCoefficient: bc }, params);
       const p500 = result.points.find(p => Math.abs(p.rangeMeters - 500) < 1);
       expect(p500).toBeDefined();
@@ -225,7 +226,11 @@ describe('ADR 011: drag calibration', () => {
       });
       expect(solved).not.toBeNull();
       expect(Math.abs(solved - bc)).toBeLessThanOrEqual(0.002);
+      expect(Math.round(solved * 10000) / 10000).toBe(solved);
+      solvedAll.push(solved);
     }
+    // A lower BC drops more, so the solved values keep the input order.
+    expect(solvedAll).toEqual([...solvedAll].sort((a, b) => a - b));
   });
 
   // N10: solveBC feasible lower-bound search

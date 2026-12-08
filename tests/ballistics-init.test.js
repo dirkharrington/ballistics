@@ -36,11 +36,6 @@ afterEach(() => {
   jest.useRealTimers();
 });
 describe('getBuiltInBullets', () => {
-  test('returns 10 bullets', () => {
-    const bullets = mod.getBuiltInBullets();
-    expect(bullets).toHaveLength(10);
-  });
-
   test('each bullet has required fields', () => {
     mod.getBuiltInBullets().forEach(b => {
       expect(b.id).toBeDefined();
