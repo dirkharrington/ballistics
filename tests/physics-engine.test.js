@@ -75,7 +75,7 @@ describe('simulate() validation — rule 3: ballisticCoefficient > 0', () => {
   test('rejects 0',        () => expectValidationError({ ...BASE_BULLET, ballisticCoefficient: 0 },        BASE_PARAMS, 'bullet.ballisticCoefficient', c));
   test('rejects negative', () => expectValidationError({ ...BASE_BULLET, ballisticCoefficient: -1 },       BASE_PARAMS, 'bullet.ballisticCoefficient', c));
   test('rejects Infinity', () => expectValidationError({ ...BASE_BULLET, ballisticCoefficient: Infinity }, BASE_PARAMS, 'bullet.ballisticCoefficient', c));
-  test('accepts 0.1',      () => expect(simulate(BASE_BULLET, BASE_PARAMS)).toBeDefined());
+  test('accepts 0.1',      () => expect(simulate({ ...BASE_BULLET, ballisticCoefficient: 0.1 }, BASE_PARAMS)).toBeDefined());
 });
 
 describe('simulate() validation — rule 4: zeroRangeMeters (0, 3000]', () => {
@@ -104,7 +104,7 @@ describe('simulate() validation — rule 6: stepMeters (0, 500]', () => {
   test('rejects negative', () => expectValidationError(BASE_BULLET, { ...BASE_PARAMS, stepMeters: -1 },       'stepMeters', c));
   test('rejects 501',      () => expectValidationError(BASE_BULLET, { ...BASE_PARAMS, stepMeters: 501 },      'stepMeters', c));
   test('rejects Infinity', () => expectValidationError(BASE_BULLET, { ...BASE_PARAMS, stepMeters: Infinity }, 'stepMeters', c));
-  test('accepts 10',       () => expect(simulate(BASE_BULLET, BASE_PARAMS)).toBeDefined());
+  test('accepts 10',       () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, stepMeters: 10 })).toBeDefined());
   test('accepts 500',      () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, stepMeters: 500 })).toBeDefined());
 });
 
@@ -140,7 +140,14 @@ describe('simulate() validation — rule 10: windDirectionDeg [0, 360] (optional
   test('rejects Infinity', () => expectValidationError(BASE_BULLET, { ...BASE_PARAMS, windDirectionDeg: Infinity }, 'windDirectionDeg', c));
   test('accepts 0',        () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, windDirectionDeg: 0 })).toBeDefined());
   test('accepts 360',      () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, windDirectionDeg: 360 })).toBeDefined());
-  test('accepts absent',   () => expect(simulate(BASE_BULLET, BASE_PARAMS)).toBeDefined());
+  // BASE_PARAMS omits windDirectionDeg, sightHeightMm and shootingAngleDegrees, so this
+  // one call also covers "absent" for optional rules 11 and 12.
+  test('accepts absent (rules 10, 11 and 12)', () => {
+    expect(BASE_PARAMS).not.toHaveProperty('windDirectionDeg');
+    expect(BASE_PARAMS).not.toHaveProperty('sightHeightMm');
+    expect(BASE_PARAMS).not.toHaveProperty('shootingAngleDegrees');
+    expect(simulate(BASE_BULLET, BASE_PARAMS)).toBeDefined();
+  });
 });
 
 describe('simulate() validation — rule 11: sightHeightMm <= 150 (optional)', () => {
@@ -149,7 +156,6 @@ describe('simulate() validation — rule 11: sightHeightMm <= 150 (optional)', (
   test('rejects Infinity', () => expectValidationError(BASE_BULLET, { ...BASE_PARAMS, sightHeightMm: Infinity }, 'sightHeightMm', c));
   test('accepts 0',        () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, sightHeightMm: 0 })).toBeDefined());
   test('accepts 150',      () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, sightHeightMm: 150 })).toBeDefined());
-  test('accepts absent',   () => expect(simulate(BASE_BULLET, BASE_PARAMS)).toBeDefined());
 });
 
 describe('simulate() validation — rule 12: shootingAngleDegrees [-45, 45] (optional)', () => {
@@ -159,7 +165,6 @@ describe('simulate() validation — rule 12: shootingAngleDegrees [-45, 45] (opt
   test('rejects Infinity', () => expectValidationError(BASE_BULLET, { ...BASE_PARAMS, shootingAngleDegrees: Infinity }, 'shootingAngleDegrees', c));
   test('accepts -45',      () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, shootingAngleDegrees: -45 })).toBeDefined());
   test('accepts 45',       () => expect(simulate(BASE_BULLET, { ...BASE_PARAMS, shootingAngleDegrees: 45 })).toBeDefined());
-  test('accepts absent',   () => expect(simulate(BASE_BULLET, BASE_PARAMS)).toBeDefined());
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
