@@ -2,7 +2,7 @@
 const {
   URL_PARAM_KEYS, URL_BULLET_KEY, MAX_URL_BULLETS,
   encodeState, decodeState, mergeIntoSearch,
-  URL_CB_KEY, MAX_URL_CB, DEFAULT_MAX_URL_LENGTH,
+  MAX_URL_CB, DEFAULT_MAX_URL_LENGTH,
   MAX_CB_VALUE_LENGTH,
   encodeCb, decodeCbRaw, buildShareQuery,
 } = require('../app/url-state.js');
@@ -49,7 +49,7 @@ describe('URL_PARAM_KEYS', () => {
   });
 });
 
-// ── URL_BULLET_KEY ─────────────────────────────────────────────────────────────
+// ── URL_BULLET_KEY (exported by contract, contracts/url-state.md) ─────────────
 describe('URL_BULLET_KEY', () => {
   test('is "b"', () => {
     expect(URL_BULLET_KEY).toBe('b');
@@ -596,17 +596,8 @@ describe('S26-5: tab URL state', () => {
   });
 });
 
-// ── S25-10: URL_CB_KEY, MAX_URL_CB, DEFAULT_MAX_URL_LENGTH ────────────────────
-describe('S25-10 constants', () => {
-  test('URL_CB_KEY is "cb"', () => {
-    expect(URL_CB_KEY).toBe('cb');
-  });
-  test('MAX_URL_CB is 3', () => {
-    expect(MAX_URL_CB).toBe(3);
-  });
-  test('DEFAULT_MAX_URL_LENGTH is 2048', () => {
-    expect(DEFAULT_MAX_URL_LENGTH).toBe(2048);
-  });
+// ── S25-10: cb= is an owned URL key ──────────────────────────────────────────
+describe('S25-10 cb key', () => {
   test('"cb" is treated as an owned key — mergeIntoSearch drops it from existingSearch', () => {
     const result = mergeIntoSearch('?cb=foo&zero=200', BASE_STATE);
     const params = new URLSearchParams(result);

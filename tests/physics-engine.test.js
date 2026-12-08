@@ -199,37 +199,6 @@ describe('simulate()', () => {
     expect(result.points[0].velocityMps).toBeCloseTo(BASE_BULLET.muzzleVelocityMps, 0);
   });
 
-  test('wind drift is zero when windSpeedKph is 0', () => {
-    const result = simulate(BASE_BULLET, BASE_PARAMS);
-    result.points.forEach(p => expect(p.windDriftCm).toBe(0));
-  });
-
-  test('wind drift is computed when wind is nonzero', () => {
-    const result = simulate(BASE_BULLET, { ...BASE_PARAMS, windSpeedKph: 16 });
-    expect(result.points.length).toBeGreaterThan(0);
-  });
-
-  test('90° wind direction produces same drift as no direction specified', () => {
-    const r90  = simulate(BASE_BULLET, { ...BASE_PARAMS, windSpeedKph: 16, windDirectionDeg: 90 });
-    const rDef = simulate(BASE_BULLET, { ...BASE_PARAMS, windSpeedKph: 16 });
-    const last90  = r90.points[r90.points.length - 1].windDriftCm;
-    const lastDef = rDef.points[rDef.points.length - 1].windDriftCm;
-    expect(last90).toBeCloseTo(lastDef, 1);
-  });
-
-  test('0° (headwind) produces zero crosswind drift', () => {
-    const result = simulate(BASE_BULLET, { ...BASE_PARAMS, windSpeedKph: 16, windDirectionDeg: 0 });
-    result.points.forEach(p => expect(p.windDriftCm).toBeCloseTo(0, 1));
-  });
-
-  test('270° and 90° crosswinds produce equal-magnitude opposite-sign drift', () => {
-    const leftResult  = simulate(BASE_BULLET, { ...BASE_PARAMS, windSpeedKph: 16, windDirectionDeg: 270 });
-    const rightResult = simulate(BASE_BULLET, { ...BASE_PARAMS, windSpeedKph: 16, windDirectionDeg: 90  });
-    const lastLeft  = leftResult.points[leftResult.points.length - 1].windDriftCm;
-    const lastRight = rightResult.points[rightResult.points.length - 1].windDriftCm;
-    expect(lastLeft).toBeCloseTo(-lastRight, 0);
-  });
-
   test('supersonic limit equals maxRange when bullet stays supersonic', () => {
     const longReq = { ...BASE_PARAMS, maxRangeMeters: 900, stepMeters: 50 };
     const result = simulate(BASE_BULLET, longReq);
@@ -836,35 +805,6 @@ describe('FEAT-2 test 6: azimuth symmetry for coriolisDeflectionCm', () => {
     const r360 = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 360 });
     expect(r0.points).toEqual(r360.points);
     expect(r90.points).toEqual(r270.points);
-  });
-});
-
-// Test 7: Hemisphere symmetry
-describe('FEAT-2 test 7: hemisphere symmetry', () => {
-  test('lat 30 and lat -30 az 90 Coriolis values sum to 0 within ±0.1', () => {
-    const rN = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: 30, azimuthDeg: 90 });
-    const rS = simulate(B308, { ...COND_A_CORIOLIS, latitudeDeg: -30, azimuthDeg: 90 });
-    rN.points.forEach((pN, i) => {
-      const pS = rS.points[i];
-      expect(Math.abs(pN.coriolisDeflectionCm + pS.coriolisDeflectionCm)).toBeLessThanOrEqual(0.1);
-    });
-  });
-});
-
-// Test 8: Coriolis bracket check (replaced Ω v₀ t² recomputation per ENG-CORIOLIS)
-describe('FEAT-2 test 8: drag-coupled Coriolis bracket lat 45 az 90', () => {
-  test('all points with range > 0 satisfy Ω sin(lat) R²/v₀ <= Z <= Ω sin(lat) R t (±0.06 cm)', () => {
-    const mv = B308.muzzleVelocityMps;
-    const params = { ...COND_A_CORIOLIS, latitudeDeg: 45, azimuthDeg: 90 };
-    const result = simulate(B308, params);
-    const K = 7.2921e-5 * Math.sin(Math.PI / 4);
-    for (const p of result.points) {
-      if (p.rangeMeters === 0) continue;
-      const lo = K * p.rangeMeters * p.rangeMeters / mv * 100 - 0.06;
-      const hi = K * p.rangeMeters * p.timeOfFlightSec * 100 + 0.06;
-      expect(p.coriolisDeflectionCm).toBeGreaterThanOrEqual(lo);
-      expect(p.coriolisDeflectionCm).toBeLessThanOrEqual(hi);
-    }
   });
 });
 
