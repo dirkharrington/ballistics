@@ -12,8 +12,10 @@ const {
   _getChartState, _getChartMeta, _resetChartState,
 } = require('../app/charts.js');
 const {
-  renderDopeCard, renderMpbrTool, initBcSolver, initMvTruing, initBcTruing, setToolsUnitSystem,
+  renderDopeCard, renderMpbrTool, initBcSolver, initMvTruing, initBcTruing, setToolsUnitSystem, _resetToolsState,
 } = require('../app/tools.js');
+
+beforeEach(() => _resetToolsState());
 const { computeAdjustments } = require('../app/prefs.js');
 
 const TRUSTED  = Object.freeze({ elevation: 'verified', wind: 'verified' });

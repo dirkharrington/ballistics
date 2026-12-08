@@ -5,8 +5,14 @@ const {
   interpolateAt, initDopeCard, renderDopeCard,
   initBcSolver, calcMpbr, initMpbrTool, renderMpbrTool, setToolsUnitSystem,
   truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
-  initFrhpTool, renderFrhpTool,
+  initFrhpTool, renderFrhpTool, _resetToolsState,
 } = require('../app/tools.js');
+
+// Every test starts from load-time module state and a clean URL, whatever ran before it.
+beforeEach(() => {
+  _resetToolsState();
+  history.replaceState(null, '', '/');
+});
 
 function flushPromises() {
   return new Promise(r => setTimeout(r, 0));

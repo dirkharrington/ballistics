@@ -11,6 +11,8 @@
   },
   "jest": {
     "maxWorkers": "70%",
+    "randomize": true,
+    "showSeed": true,
     "testEnvironment": "jsdom",
     "roots": [
       "tests"

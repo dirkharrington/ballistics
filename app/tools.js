@@ -1354,7 +1354,25 @@ function renderEffectiveRangeTool(results, unitSystem = 'metric') {
 // A page restored from the back/forward cache repaints, retrying anything its teardown cancelled.
 window.addEventListener('pageshow', () => _paintEffectiveRange());
 
+/** Return every module-level tool card setting to its load-time value. For tests. */
+function _resetToolsState() {
+  _releaseSupersededSamples(null);
+  _dopeDistances = [...DEFAULT_DOPE_DISTANCES];
+  _lastDopeResults = null;
+  _toolsUnitSystem = 'metric';
+  _bcSolveFn = null;
+  _lastMpbrResults = null;
+  _bc = null;
+  _bcGetContext = null;
+  _truing = null;
+  _lastFrhpResults = null;
+  _lastFrhpReq = null;
+  _lastEffRangeResults = null;
+  _effSampleEnergy = null;
+}
+
 export {
+  _resetToolsState,
   initEffectiveRangeTool, renderEffectiveRangeTool, _retainedEffectiveRangeSamples,
   validateTruingInput, truedBulletName, truedBulletFields, initMvTruing,
   truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,

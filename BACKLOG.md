@@ -4239,9 +4239,9 @@ When a normal run fails after interrupting a sweep, the sweep flags and legend s
 
 ---
 
-### TEST-ORDER-DEPENDENCE · Two tests fail when Jest runs in random order · Test · Size XS [Should Have]
+### ~~TEST-ORDER-DEPENDENCE · Tests fail when Jest runs in random order · Test · Size XS [Should Have]~~ ✅ Done
 
-`npx jest --randomize` fails the PERF-19 cache test in `tests/engine-async.test.ts` and "initDopeCard … no-op" in `tests/tools.test.js`: each relies on module state left by an earlier test. Reset the state in a `beforeEach` so the suite passes in any order.
+Up to 20 tests in 8 describe blocks failed under `--randomize`, depending on the seed, from three leaks: `tools.js` module state (DOPE distances, unit system, solver hooks) carried between tests, now reset by `_resetToolsState()` in `tests/tools.test.js` and `tests/elev-display.test.js`; `navigator.hardwareConcurrency` overrides in `tests/physics/engine-async.test.ts` were never removed, because jsdom keeps the real value on the prototype; and `jest.resetModules()` in three wiring tests wiped the shared registry, so later lazy imports got `chart.js` / `tools.js` / `range-card.js` copies that the file's mocks did not control. Those tests moved to `tests/ballistics-lazy-chunks.test.js`, which has a registry of its own. Jest config now sets `randomize` and `showSeed`, so every run uses a new order and prints the seed to reproduce a failure (`npx jest --seed=<n>`). 20 seeds pass; coverage stays 100/100/100/100.
 
 ---
 

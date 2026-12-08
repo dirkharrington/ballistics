@@ -1334,42 +1334,4 @@ describe('S28-3: 3D View tab lazy loading, deferred flush & focal selector', () 
     await mod.setUnitSystem('metric');
     expect(view3dMock.setView3DUnitSystem).toHaveBeenCalledWith('metric');
   });
-
-  test('shows simulation error when lazy-loading app/view3d.js rejects cleanly', async () => {
-    jest.resetModules();
-    let fail3d = true;
-    jest.doMock('../app/view3d.js', () => {
-      if (fail3d) throw new Error('network error');
-      return {
-        isWebGLAvailable: jest.fn(() => true),
-        initView3D: jest.fn(() => true),
-        renderView3D: jest.fn(() => true),
-        pauseView3D: jest.fn(),
-        resumeView3D: jest.fn(),
-        destroyView3D: jest.fn(),
-        applyView3DTheme: jest.fn(() => true),
-        setView3DUnitSystem: jest.fn(() => true),
-      };
-    });
-    const isoMod = require('../app/ballistics.js');
-    isoMod.init();
-    const r = simulate(isoMod.getBuiltInBullets()[0], {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    isoMod._setLastResults([r]);
-
-    // Case 1: switch to 3D without dirty results -> hits switchTab try/catch
-    await isoMod.switchTab('3d');
-    expect(document.getElementById('simulationError').hidden).toBe(false);
-
-    // Case 2: retry with dirty results -> hits _flushView3d try/catch, then recovers when online
-    await isoMod.renderResults([r], { zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100 });
-    expect(document.getElementById('simulationError').textContent).toContain('3D trajectory view');
-
-    fail3d = false;
-    await isoMod.switchTab('3d');
-    expect(document.getElementById('view3dPanel').classList.contains('active')).toBe(true);
-    jest.dontMock('../app/view3d.js');
-  });
 });
