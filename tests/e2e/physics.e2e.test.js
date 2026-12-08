@@ -1,5 +1,5 @@
 'use strict';
-const { BASE_URL, setupPageErrors, loadApp, waitForResults, openCustomBulletForm, setField } = require('./helpers.js');
+const { setupPageErrors, loadApp, waitForResults, openCustomBulletForm, setField } = require('./helpers.js');
 setupPageErrors();
 
 /** Read the absolute drop value (cm) for the row nearest to targetRange from #tableBody. */
@@ -37,16 +37,15 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
       );
     });
 
-    it('S25-1-1: G1 drop at 500m/100m zero is between 150 cm and 450 cm', async () => {
+    it('S25-1-1/2: G1 drop at 500 m (100 m zero) is 150–450 cm, and G7 drop at 1000 m differs from G1 by at least 2%', async () => {
+      // S25-1-1
       const dropVal = await dropAtRange(500);
       expect(dropVal).not.toBeNull();
       expect(Number.isFinite(dropVal)).toBe(true);
       expect(dropVal).toBeGreaterThanOrEqual(150);
       expect(dropVal).toBeLessThanOrEqual(450);
-    });
 
-    it('S25-1-2: G7 drop at 1000m differs from G1 drop by at least 2%', async () => {
-      // 1.7% at 500m < 2% threshold; 2.31% at 1000m satisfies AC
+      // S25-1-2: 1.7% at 500m < 2% threshold; 2.31% at 1000m satisfies AC
       // Use the 1000m row (default maxRange) where G1 vs G7 divergence is reliably ≥ 2%
       const g1Drop = await dropAtRange(1000);
       expect(g1Drop).not.toBeNull();
@@ -76,7 +75,7 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
 
       const pctDiff = Math.abs(g7Drop - g1Drop) / g1Drop;
       expect(pctDiff).toBeGreaterThanOrEqual(0.02);
-    });
+    }, 60000); // two former tests' 30 s budgets
   });
 
   it('S25-1-3: BC truing solves a numeric G1 BC and apply saves a (trued-BC) custom bullet', async () => {
@@ -147,23 +146,8 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
     expect(names.some(t => t.includes('(trued-BC)'))).toBe(true);
   });
 
-  it('S25-1-4: physics notice is hidden on a clean first visit', async () => {
-    // Clear all persisted state
-    await page.evaluate(() => {
-      localStorage.clear();
-      sessionStorage.clear();
-    });
-    await page.goto(BASE_URL, { waitUntil: 'load' });
-    await page.waitForSelector('.bullet-card', { timeout: 10000 });
-
-    const isHidden = await page.$eval('#physicsNotice', el => el.hidden);
-    expect(isHidden).toBe(true);
-
-    // Verify the acknowledgement key was written, proving the notice init code actually ran
-    // (a deleted #physicsNotice element would still pass the hidden check above)
-    const noticeKey = await page.evaluate(() => localStorage.getItem('bv_physicsNotice'));
-    expect(noticeKey).toBe('los1');
-  });
+  // S25-1-4 (physics notice hidden on a clean first visit) is now part of the boot
+  // test in app.e2e.test.js.
 });
 
 // ── ELEV: line-of-sight drop (contracts/elevation-line-of-sight.md §9.4) ──────

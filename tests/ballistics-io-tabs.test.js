@@ -85,16 +85,18 @@ describe('switchTab', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// renderResults
-
-describe('exportCSV', () => {
-  let createObjectURL, revokeObjectURL, anchorClick;
+// export wrappers
+//
+// File contents of CSV / JSON / Markdown / PNG exports are tested against
+// app/io.js in tests/io.test.js. Here: the ballistics.js wrappers' no-results
+// guard; the results path (dropdown close + toast) is in "export dropdown toggle".
+describe('export wrappers', () => {
+  let createObjectURL, anchorClick;
 
   beforeEach(() => {
     createObjectURL = jest.fn(() => 'blob:mock-url');
-    revokeObjectURL = jest.fn();
     global.URL.createObjectURL = createObjectURL;
-    global.URL.revokeObjectURL = revokeObjectURL;
+    global.URL.revokeObjectURL = jest.fn();
     global.Blob = jest.fn((parts) => ({ parts }));
     anchorClick = jest.fn();
     HTMLAnchorElement.prototype.click = anchorClick;
@@ -104,76 +106,16 @@ describe('exportCSV', () => {
     delete HTMLAnchorElement.prototype.click;
   });
 
-  test('returns early without creating a Blob when lastResults is empty', async () => {
+  test('CSV, JSON and Markdown exports return early without a Blob when there are no results', async () => {
     mod._resetState();
     await mod.exportCSV();
-    expect(createObjectURL).not.toHaveBeenCalled();
-  });
-
-  test('builds CSV rows and triggers download when results are present', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const result = simulate(bullet, {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    mod._setLastResults([result]);
-    await mod.exportCSV();
-
-    expect(global.Blob).toHaveBeenCalledTimes(1);
-    const csvContent = global.Blob.mock.calls[0][0][0];
-    expect(csvContent).toContain('Range (m)');
-    expect(csvContent).toContain('MOA');
-    expect(csvContent).toContain('MRAD');
-    expect(csvContent).toContain(bullet.name.replace(/"/g, '""'));
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// exportJSON
-
-describe('exportJSON', () => {
-  let createObjectURL, revokeObjectURL, anchorClick;
-
-  beforeEach(() => {
-    createObjectURL = jest.fn(() => 'blob:mock-url');
-    revokeObjectURL = jest.fn();
-    global.URL.createObjectURL = createObjectURL;
-    global.URL.revokeObjectURL = revokeObjectURL;
-    global.Blob = jest.fn((parts) => ({ parts }));
-    anchorClick = jest.fn();
-    HTMLAnchorElement.prototype.click = anchorClick;
-  });
-
-  afterEach(() => {
-    delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('returns early without creating a Blob when lastResults is empty', async () => {
-    mod._resetState();
     await mod.exportJSON();
+    await mod.exportMarkdown();
+    expect(global.Blob).not.toHaveBeenCalled();
     expect(createObjectURL).not.toHaveBeenCalled();
-  });
-
-  test('creates a JSON blob with all result data and triggers download', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const result = simulate(bullet, {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    mod._setLastResults([result]);
-    await mod.exportJSON();
-
-    expect(global.Blob).toHaveBeenCalledTimes(1);
-    const jsonContent = global.Blob.mock.calls[0][0][0];
-    const parsed = JSON.parse(jsonContent);
-    expect(Array.isArray(parsed)).toBe(true);
-    expect(parsed[0].bullet.name).toBe(bullet.name);
-    expect(parsed[0].points).toBeDefined();
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
+    expect(anchorClick).not.toHaveBeenCalled();
+    // No false success toast when nothing was exported.
+    expect(document.getElementById('toast').textContent).not.toMatch(/Exported/);
   });
 });
 
@@ -581,50 +523,6 @@ describe('importJsonBtn / importJsonFile wiring', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// exportMarkdown
-
-describe('exportMarkdown', () => {
-  let createObjectURL, revokeObjectURL, anchorClick;
-
-  beforeEach(() => {
-    createObjectURL = jest.fn(() => 'blob:mock-url');
-    revokeObjectURL = jest.fn();
-    global.URL.createObjectURL = createObjectURL;
-    global.URL.revokeObjectURL = revokeObjectURL;
-    global.Blob = jest.fn((parts) => ({ parts }));
-    anchorClick = jest.fn();
-    HTMLAnchorElement.prototype.click = anchorClick;
-  });
-
-  afterEach(() => {
-    delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('returns early without creating a Blob when lastResults is empty', async () => {
-    mod._resetState();
-    await mod.exportMarkdown();
-    expect(createObjectURL).not.toHaveBeenCalled();
-  });
-
-  test('creates Markdown with table headers and bullet name heading', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const result = simulate(bullet, {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    mod._setLastResults([result]);
-    await mod.exportMarkdown();
-
-    expect(global.Blob).toHaveBeenCalledTimes(1);
-    const md = global.Blob.mock.calls[0][0][0];
-    expect(md).toContain(`## ${bullet.name}`);
-    expect(md).toContain('| Range (m)');
-    expect(md).toContain('| MOA |');
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
 // export dropdown wiring
 
 describe('export dropdown toggle', () => {
@@ -713,43 +611,8 @@ describe('export dropdown toggle', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// exportPNG
-
-describe('exportPNG', () => {
-  let toDataURL, anchorClick;
-
-  beforeEach(() => {
-    toDataURL = jest.fn(() => 'data:image/png;base64,abc');
-    HTMLCanvasElement.prototype.toDataURL = toDataURL;
-    anchorClick = jest.fn();
-    HTMLAnchorElement.prototype.click = anchorClick;
-  });
-
-  afterEach(() => {
-    delete HTMLCanvasElement.prototype.toDataURL;
-    delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('returns early when the canvas element is not in the DOM', async () => {
-    await mod.exportPNG('chart-does-not-exist');
-    expect(toDataURL).not.toHaveBeenCalled();
-    expect(anchorClick).not.toHaveBeenCalled();
-  });
-
-  test('calls toDataURL and triggers download when canvas exists', async () => {
-    const canvas = document.createElement('canvas');
-    canvas.id = 'test-chart-png';
-    document.body.appendChild(canvas);
-
-    await mod.exportPNG('test-chart-png');
-
-    expect(toDataURL).toHaveBeenCalledWith('image/png');
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// export button wired up by renderResults (line 714 arrow fn)
+// export button wired up by renderResults: covers the exportPNG wrapper
+// (canvas lookup and download are tested in tests/io.test.js)
 
 describe('export button click handler', () => {
   let toDataURL, anchorClick;
@@ -932,13 +795,6 @@ describe('exportCsvBtn unified CSV export', () => {
 
   afterEach(() => {
     delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('clicking #exportCsvBtn with empty results does not download', async () => {
-    mod.init();
-    document.getElementById('exportCsvBtn').dispatchEvent(new MouseEvent('click'));
-    await flushMicrotasks();
-    expect(createObjectURL).not.toHaveBeenCalled();
   });
 
   test('clicking #exportCsvBtn emits unified 10-column CSV and toast', async () => {
