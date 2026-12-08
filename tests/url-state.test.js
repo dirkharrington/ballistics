@@ -949,6 +949,20 @@ describe('buildShareQuery', () => {
     expect(new URLSearchParams(qs).getAll('cb')).toHaveLength(3);
   });
 
+  test('with no opts, a cb= that brings the URL to exactly 2048 characters stays; one more drops it', () => {
+    // Pad an unknown key so the URL with one cb= lands on the boundary. With no urlPrefix the
+    // checked URL is '?' + query.
+    const withPad = n => buildShareQuery(`?pad=${'x'.repeat(n)}`, BASE_STATE, [SAMPLE_RECORD]);
+    const n = 2048 - (1 + withPad(0).query.length);
+    expect(n).toBeGreaterThan(0);
+    const atLimit = withPad(n);
+    expect(1 + atLimit.query.length).toBe(2048);
+    expect(atLimit.embeddedCount).toBe(1);
+    const over = withPad(n + 1);
+    expect(over.embeddedCount).toBe(0);
+    expect(new URLSearchParams(over.query).getAll('cb')).toHaveLength(0);
+  });
+
   test('first cb= fits, second does not: only first kept (forEach callback covered)', () => {
     // Encode the first record to know its size
     const firstEncoded = encodeCb(SAMPLE_RECORD);

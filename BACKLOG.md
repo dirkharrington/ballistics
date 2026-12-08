@@ -4275,8 +4275,8 @@ StrykerJS with the Jest runner and `perTest` coverage analysis on `app/physics/e
 
 ### ~~TEST-2 · Delete constant pins and subsumed one-off pins · Test · Size XS [Could Have]~~ ✅ Done
 
-Jest 2,763 → 2,730 tests; coverage stays 100/100/100/100, `knip` is clean, and the `istanbul ignore` count is still 28.
-- **Pins deleted:** `URL_CB_KEY`, `MAX_URL_CB`, `DEFAULT_MAX_URL_LENGTH`, `POINT_STRIDE` and "returns 10 bullets" (each value is already checked by behaviour tests); the `mach.js FPS_PER_MPS` pin (the unused-locals check covers it); the `pulse-border` line of the dead-CSS test (the unused-keyframes check covers it; the `.bullet-custom-item` check stays); FEAT-2 tests 7 and 8 (the same checks as `physics-accuracy` C5 and C1).
+Jest 2,763 → 2,731 tests; coverage stays 100/100/100/100, `knip` is clean, and the `istanbul ignore` count is still 28.
+- **Pins deleted:** `URL_CB_KEY`, `MAX_URL_CB`, `DEFAULT_MAX_URL_LENGTH`, `POINT_STRIDE` and "returns 10 bullets". Behaviour tests check each value; for `DEFAULT_MAX_URL_LENGTH`, a new `buildShareQuery` test puts the URL exactly on the 2048-character boundary with no options, because no existing test did (devsecops review of PR #277). `POINT_STRIDE` is shared by pack and unpack, so its exact value is not behaviour; the `mach.js FPS_PER_MPS` pin (the unused-locals check covers it); the `pulse-border` line of the dead-CSS test (the unused-keyframes check covers it; the `.bullet-custom-item` check stays); FEAT-2 tests 7 and 8 (the same checks as `physics-accuracy` C5 and C1).
 - **Wind:** the five wind tests in `physics-engine` are gone; `wind-direction.test.js` checks the same things more strictly.
 - **`solveBC`:** the PERF-17 round trip is folded into N9, which now covers BC 0.15–0.8 at ±0.002 and checks order and 4-decimal rounding.
 - **Import:** 23 validation cases leave `tests/ballistics-io-tabs.test.js`, which keeps two wiring tests. `tests/io.test.js` gains the missing-bullet, string-points and Infinity rows, plus a `__proto__` test that sends the key as raw JSON. The old test built its payload from an object literal, which drops the key.
