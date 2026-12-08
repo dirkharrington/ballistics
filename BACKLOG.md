@@ -4279,9 +4279,9 @@ Remove tests that only restate a constant (`URL_BULLET_KEY`, `MAX_URL_CB`, `DEFA
 
 ---
 
-### TEST-3 · Per-path coverage thresholds and a required-DOM contract · Test / DX · Size S [Could Have]
+### TEST-3 · Required-DOM contract, without lowering any coverage threshold · Test / FE · Size S [Could Have]
 
-Keep 100 % on `app/physics/**` and the safety modules; allow about 90 % branches on DOM orchestration (`ballistics.js`, `charts.js`, `view3d.js`, `tools.js` UI). Add one list of required element IDs, one test that `index.html` has them, and a `requireEl()` helper, then delete the per-element `if (el)` guards and their coverage-only tests (about 75). Changes the AGENTS.md 100 % invariant for those paths: decide with the architect first.
+Global coverage stays at 100/100/100/100 (decision of 8 Dec 2026): no per-path relaxation. Add one list of required element IDs, one test that `index.html` has them, and a `requireEl()` helper that fails fast. Then delete the per-element `if (el)` guards (about 75 coverage-only tests go with them) so there is no untestable branch left to cover. Every deletion must keep coverage at 100 % and must not remove a guard that protects against a real runtime condition (storage failure, absent optional UI).
 
 ---
 

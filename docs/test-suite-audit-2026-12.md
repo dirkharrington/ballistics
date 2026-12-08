@@ -45,7 +45,7 @@ Jest counts each `.each` row as a test; "after" counts rows.
 | Drag-table rules in `drag-csv`, engine `customDragTable`, `custom-bullets` `isValidCustomDragTable` (all three use `DRAG_TABLE_LIMITS`) | ~55 | One shared case table run against all three validators | ~25 |
 | Custom-bullet record and `cb=` field checks (`custom-bullets` `isValidCustomBulletRecord`/input bounds; `url-state` `decodeCbRaw`) | ~65 | Field × fault tables | ~25 |
 | Import validation in `ballistics-io-tabs` (`ballistics.js` `importResultsFromFile` is a thin wrapper over `io.js`) | 24 | Move cases into `io.test.js` (which already has a partial table); keep 2 wiring tests | 2 |
-| Missing-element and "coverage only" tests, e.g. 12 of 37 FRHP UI tests in `tools.test.js` (L1935, L2145–L2213); titles citing source lines ("line 1299") | ~75 | Per-path coverage thresholds + one required-DOM contract | ~10 |
+| Missing-element and "coverage only" tests, e.g. 12 of 37 FRHP UI tests in `tools.test.js` (L1935, L2145–L2213); titles citing source lines ("line 1299") | ~75 | One required-DOM contract (global 100 % stays) | ~10 |
 | Constant pins (`URL_BULLET_KEY is "b"`, `MAX_URL_CB is 3`, `DEFAULT_MAX_URL_LENGTH is 2048`, `POINT_STRIDE equals 9`, `returns 10 bullets`) | ~20 | Delete; behaviour tests already exercise the limits | 0 |
 | CSS/HTML/docs text-matching (`css-perf` 52, `fonts`, `index-html`, `static-hygiene`, `docs-integrity`) | 76 | Move hygiene to Stylelint/ESLint/link check; keep contrast, CSP, print isolation | ~30 |
 | One-off pins already subsumed: `mach.js removes dead FPS_PER_MPS` (vs "zero unused locals"), `dead pulse-border keyframe` (vs "zero unused @keyframes"), FEAT-2 test 8 Coriolis bracket (subset of `physics-accuracy` C1; tests 6–7 likely covered by C5) | ~6 | Delete | 0 |
@@ -91,7 +91,7 @@ Every UI, URL and profile path checks the schema before simulating, so this does
 ## Strategies
 
 1. Mutation testing (StrykerJS, Jest runner, `perTest` coverage analysis) on `physics/engine.ts`, `io.js`, `url-state.js`, `custom-bullets.js`, `import-migrate.js`, `drag-csv.js` and the DOPE code in `tools.js`. Take a baseline before cutting; tests that kill no unique mutant are deletion candidates, and the score must not drop after. Slow on the RK4 engine: scope it and run nightly or incrementally.
-2. Per-path coverage thresholds: keep 100 % on `app/physics/**` and the safety modules; about 90 % branches on DOM orchestration (`ballistics.js`, `charts.js`, `view3d.js`, `tools.js` UI). This removes the pressure that creates coverage-only tests.
+2. **Not adopted (decision 8 Dec 2026): the global 100 % gate stays.** Per-path coverage thresholds (originally proposed): keep 100 % on `app/physics/**` and the safety modules; about 90 % branches on DOM orchestration (`ballistics.js`, `charts.js`, `view3d.js`, `tools.js` UI). This removes the pressure that creates coverage-only tests.
 3. Schema-driven validation tests plus parity tests (see table and drift).
 4. Shared case tables across layers that share limits (drag tables, custom-bullet records).
 5. Property-based tests (e.g. fast-check) where many examples stand in for one rule: URL encode/decode, packed-points, export→import and unit round-trips; `convertUnit`; chart label layout; physics metamorphic properties (monotonic in BC/MV, azimuth and hemisphere symmetry, twist/Coriolis/Eötvös leave other fields unchanged); fuzzing the drag CSV, `cb=` and import-JSON parsers. Fixed seeds for reproducibility.
@@ -111,7 +111,7 @@ Not a test-count change: the eight `ballistics-*.test.js` files each repeat the 
 1. Delete constant pins and subsumed one-off pins; fix or delete the five identical engine "accepts" tests.
 2. Move import and export cases to `io.test.js`; remove the MH-4 sweep fossils and UX-9 theme repeats; dedupe the Coriolis, wind and slow-bullet physics tests.
 3. Fold the 8 E2E duplicates.
-4. Per-path thresholds, then remove coverage-only and missing-element tests as guards go.
+4. (Per-path thresholds not adopted; global 100 % stays.) Remove coverage-only and missing-element tests only as the guards they cover are removed.
 5. Schema-driven parameter tests + engine parity test (decide on the drift).
 6. Shared drag-table and custom-bullet case tables; extract `rovingIndex()` / `withBusyButton()`; property tests for round-trips, `convertUnit`, label layout and parsers.
 7. Replace perf-implementation tests with a nightly benchmark.
