@@ -620,9 +620,9 @@ async function runSimulation() {
   _resetSweepLabel(); // this run cancels any sweep still running, which never resets its own label
   try {
     const results = await computeClientSide(req, signal);
-    _runTokens.delete(busyToken);
-    if (signal.aborted) { _endBusy(busyToken); return; }
+    if (signal.aborted) { _runTokens.delete(busyToken); _endBusy(busyToken); return; }
     requestAnimationFrame(() => {
+      _runTokens.delete(busyToken);
       if (signal.aborted) { _endBusy(busyToken); return; }
       _resetSweepState(); // these results replace whatever the sweep drew
       lastReq = req;
@@ -639,7 +639,9 @@ async function runSimulation() {
     _runTokens.delete(busyToken);
     _endBusy(busyToken);
     if (err?.name === 'AbortError') return;
-    _resetSweepState(); // this run cancelled the sweep and has no results to replace it
+    // This run cancelled the sweep and has no results to replace it: leave sweep mode and
+    // take the orphaned sweep charts off screen (redraws the last run, or the empty state).
+    if (sweepMode || _sweepTokens.size > 0) await clearSweep();
     if (err instanceof TrajectoryInputError) {
       _setSimulationError(err.message);
       _setSimStatus(`Simulation failed: ${err.message}`);

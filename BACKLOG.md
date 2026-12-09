@@ -4227,15 +4227,15 @@ In `app/range-card.js` (`_buildSection`), early termination now checks `rawPoint
 
 ## Findings from the wind-drift labelling review (PR #265) and Sprint 25 follow-ups
 
-### ~~BUG-RUN-DESELECT-ABORT · Deselecting every bullet during the first calculation does not stop it · FE · Size XS [Should Have]~~ ✅ Done (PR pending)
+### ~~BUG-RUN-DESELECT-ABORT · Deselecting every bullet during the first calculation does not stop it · FE · Size XS [Should Have]~~ ✅ Done (PR #286)
 
 `_syncAutoComputeAfterSelectionChange` (`app/ballistics.js`) aborts an in-flight run or sweep when a later one supersedes it, but when the very first run is still in flight and the user deselects all bullets, nothing aborts it and its results still render. Abort it as the sweep path does and add a Jest case for the first-run path.
 
 ---
 
-### ~~BUG-SWEEP-STATE-ON-FAIL · A failed run that supersedes a sweep can leave sweep state set · FE · Size XS [Should Have]~~ ✅ Done (PR pending)
+### ~~BUG-SWEEP-STATE-ON-FAIL · A failed run that supersedes a sweep can leave sweep state set · FE · Size XS [Should Have]~~ ✅ Done (PR #286)
 
-When a normal run fails after interrupting a sweep, the sweep flags and legend state are not cleared (`app/sweep.js`, `app/ballistics.js`), so the next render can show sweep chrome over single-run results. Clear sweep state on the failure path and cover it in `tests/sweep.test.js`.
+When a normal run fails after interrupting a sweep, the sweep flags and legend state are not cleared (`app/sweep.js`, `app/ballistics.js`), so the next render can show sweep chrome over single-run results. Clear sweep state on the failure path and cover it in `tests/ballistics-selection.test.js`.
 
 ---
 
