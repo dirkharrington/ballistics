@@ -41,12 +41,15 @@ describe('3D trajectory view (Sprint 28)', () => {
     } finally {
       page.off('response', onResponse);
     }
+
+    await page.click('#tab-charts');
+    await page.waitForFunction(
+      () => document.getElementById('chartsPanel')?.classList.contains('active'),
+      { timeout: 5000 },
+    );
   });
 
   it('S28-9b: supports multi-round selector, camera presets, scale exaggeration, scrubber HUD, unit/theme sync & returning to Charts', async () => {
-    await loadApp(true);
-    await waitForResults(1);
-
     await page.click('.bullet-card:nth-of-type(2)');
     await waitForResults(2);
 

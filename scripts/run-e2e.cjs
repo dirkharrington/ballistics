@@ -223,6 +223,7 @@ async function runE2eFile(filePath, helpersCode, browser) {
 function launchBrowser(executablePath) {
   return puppeteer.launch({
     headless: true,
+    defaultViewport: { width: 1280, height: 900 },
     ...(executablePath ? { executablePath } : {}),
     args: [
       '--no-sandbox',
@@ -242,23 +243,24 @@ async function main() {
   const tStart = performance.now();
   const executablePath = resolveExecutablePath();
   const port = Number(process.env.E2E_PORT || 0);
+  const browserCount = Math.max(1, Number(process.env.E2E_BROWSERS || 3));
 
-  const [serverResult, b1Result, b2Result] = await Promise.allSettled([
+  const [serverResult, ...browserResults] = await Promise.allSettled([
     startServer(port),
-    launchBrowser(executablePath),
-    launchBrowser(executablePath),
+    ...Array.from({ length: browserCount }, () => launchBrowser(executablePath)),
   ]);
 
   const browsers = [];
-  if (b1Result.status === 'fulfilled') browsers.push(b1Result.value);
-  if (b2Result.status === 'fulfilled') browsers.push(b2Result.value);
+  for (const r of browserResults) {
+    if (r.status === 'fulfilled') browsers.push(r.value);
+  }
 
-  if (serverResult.status === 'rejected' || browsers.length < 2) {
+  if (serverResult.status === 'rejected' || browsers.length < browserCount) {
     await Promise.all(browsers.map(b => b.close().catch(() => {})));
     if (serverResult.status === 'fulfilled') {
       await new Promise(resolve => serverResult.value.server.close(resolve));
     }
-    const errResult = [serverResult, b1Result, b2Result].find(r => r.status === 'rejected');
+    const errResult = [serverResult, ...browserResults].find(r => r.status === 'rejected');
     throw errResult.reason;
   }
 

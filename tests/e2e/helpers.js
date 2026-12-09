@@ -8,7 +8,6 @@ function setupPageErrors() {
   const consoleErrors = [];
 
   beforeAll(async () => {
-    await page.setViewport({ width: 1280, height: 900 });
     await page.emulateMediaFeatures([
       { name: 'prefers-reduced-motion', value: 'reduce' },
       { name: 'prefers-color-scheme', value: 'dark' },
