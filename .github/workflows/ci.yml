@@ -66,8 +66,18 @@ jobs:
         with:
           node-version: '24.22.3'
 
-      - name: Cache npm download cache
+      # node_modules is restored only on an exact lockfile + Node version match
+      # (no restore-keys), so a hit is the same tree `npm ci` would produce.
+      - name: Cache node_modules
+        id: nm-cache
         if: needs.changes.outputs.frontend == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node-24.22.3-nm-${{ hashFiles('package-lock.json') }}
+
+      - name: Cache npm download cache
+        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -75,7 +85,7 @@ jobs:
           restore-keys: ${{ runner.os }}-npm-
 
       - name: Install
-        if: needs.changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: npm audit
@@ -85,14 +95,6 @@ jobs:
       - name: Build
         if: needs.changes.outputs.frontend == 'true'
         run: npm run build
-
-      - name: Upload built dist artifact
-        if: needs.changes.outputs.frontend == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: frontend-dist
-          path: dist/
-          retention-days: 1
 
       - name: Cache Jest transform cache
         if: needs.changes.outputs.frontend == 'true'
@@ -106,9 +108,11 @@ jobs:
         if: needs.changes.outputs.frontend == 'true'
         run: npm run knip
 
+      # The package.json default (70%) leaves headroom on developer machines; the
+      # CI runner is dedicated, so use every core (70% of 4 cores is only 2 workers).
       - name: Test
         if: needs.changes.outputs.frontend == 'true'
-        run: npm test -- --ci
+        run: npm test -- --ci --maxWorkers=100%
 
       - name: Upload JS coverage
         if: always() && needs.changes.outputs.frontend == 'true'
@@ -117,21 +121,15 @@ jobs:
           name: js-coverage
           path: coverage/
 
-      - name: Configure Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.frontend == 'true'
-        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-
-      - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.frontend == 'true'
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: dist
-
   # ── E2E smoke tests (built dist/ via vite preview) ───────────────────────────
   # Required status check — no job-level if:.  Work steps gate on frontend output.
+  # Runs in parallel with frontend-build: it builds dist/ itself (about a second)
+  # instead of waiting for the unit-test job. The Pages artifact is uploaded from
+  # here, after the smoke suite passes, so the deployed files are exactly the
+  # ones E2E tested. Deploy still requires frontend-build, CodeQL and Trivy.
   e2e-smoke:
     name: E2E Smoke
-    needs: [changes, frontend-build]
+    needs: [changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -150,8 +148,16 @@ jobs:
         with:
           node-version: '24.22.3'
 
-      - name: Cache npm download cache
+      - name: Cache node_modules
+        id: nm-cache
         if: needs.changes.outputs.frontend == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node-24.22.3-nm-${{ hashFiles('package-lock.json') }}
+
+      - name: Cache npm download cache
+        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -159,19 +165,26 @@ jobs:
           restore-keys: ${{ runner.os }}-npm-
 
       - name: Install
-        if: needs.changes.outputs.frontend == 'true'
+        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         run: npm ci
 
-      - name: Download built dist artifact
+      - name: Build
         if: needs.changes.outputs.frontend == 'true'
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: frontend-dist
-          path: dist/
+        run: npm run build
 
       - name: E2E smoke suite
         if: needs.changes.outputs.frontend == 'true'
         run: npm run test:e2e
+
+      - name: Configure Pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.frontend == 'true'
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Upload Pages artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.frontend == 'true'
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
 
   # ── CodeQL SAST ──────────────────────────────────────────────────────────────
   # Required status check — no job-level if:.
