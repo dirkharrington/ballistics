@@ -6,7 +6,7 @@
     "dev": "vite",
     "typecheck": "node scripts/typecheck.cjs",
     "test": "node scripts/run-tests.cjs",
-    "test:e2e": "jest --config jest.e2e.config.cjs",
+    "test:e2e": "node scripts/run-e2e.cjs",
     "knip": "knip"
   },
   "jest": {
@@ -101,9 +101,9 @@
     "@babel/plugin-transform-modules-commonjs": "^8.1.5",
     "@babel/preset-typescript": "^8.0.7",
     "babel-jest": "^30.4.1",
+    "expect": "^30.5.2",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
-    "jest-environment-node": "^30.5.2",
     "js-yaml": "^5.5.0",
     "knip": "^6.48.0",
     "puppeteer": "^25.17.0",

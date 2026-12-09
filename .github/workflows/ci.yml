@@ -41,7 +41,6 @@ jobs:
               - 'catalog-projection.cjs'
               - 'physics-tables-projection.cjs'
               - 'scripts/**'
-              - 'jest.e2e.config.cjs'
               - '.github/workflows/ci.yml'
 
   # ── Frontend build & test ────────────────────────────────────────────────────
