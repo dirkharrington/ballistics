@@ -1,5 +1,6 @@
 // ── Preferences, theme, storage, and DOM feedback helpers ─────────────────────
 import { normalizeUnitSystem, readMetricInputValue } from './units.js';
+import { requireEl } from './dom.js';
 
 /** Keys used in localStorage (all prefixed `bv_`). */
 export const PREF_KEYS = {
@@ -165,9 +166,7 @@ export function clearToastTimers() {
 
 /** Show a transient toast banner at the bottom of the viewport. */
 export function showToast(msg) {
-  const el = document.getElementById('toast');
-  /* istanbul ignore next -- #toast is always present in the app shell */
-  if (!el) return;
+  const el = requireEl('toast');
   clearToastTimers();
   el.textContent = msg;
   el.classList.add('toast-visible');
@@ -184,17 +183,13 @@ export function showToast(msg) {
 
 /** Updates the aria-live status region for screen reader announcements. */
 export function _setSimStatus(message) {
-  const el = document.getElementById('simStatus');
-  /* istanbul ignore next -- #simStatus is always present in the app shell */
-  if (!el) return;
+  const el = requireEl('simStatus');
   el.textContent = String(message);
 }
 
 /** Shows or hides the inline simulation error banner. */
 export function _setSimulationError(message) {
-  const el = document.getElementById('simulationError');
-  /* istanbul ignore next -- #simulationError is always present in the app shell */
-  if (!el) return;
+  const el = requireEl('simulationError');
   if (message) {
     el.textContent = message;
     el.removeAttribute('hidden');
@@ -211,22 +206,23 @@ export function _setSimulationError(message) {
  * Wrapped in try/catch: silently degrades in private-browsing or when quota is full.
  */
 export function savePrefs(selectedIds = new Set(), cache = null, unitSystem = 'metric') {
+  const sys = normalizeUnitSystem(unitSystem);
+  // Read the inputs outside the try below: a missing element must throw, not be swallowed as a storage failure.
+  const values = Object.keys(PREF_DEFAULTS).filter(k => k !== 'selectedIds').map(k => {
+    const el = requireEl(DOM_ID_FOR_PREF[k]);
+    const kind = UNIT_KIND_FOR_PREF[k];
+    const value = (kind && sys === 'imperial')
+      ? String(readMetricInputValue(el, kind, sys, PREF_DEFAULTS[k]))
+      : el.value;
+    return [PREF_KEYS[k], value];
+  });
   try {
-    const sys = normalizeUnitSystem(unitSystem);
     const selJson = JSON.stringify([...selectedIds]);
     if (!cache || cache.get(PREF_KEYS.selectedIds) !== selJson) {
       localStorage.setItem(PREF_KEYS.selectedIds, selJson);
       if (cache) cache.set(PREF_KEYS.selectedIds, selJson);
     }
-    for (const k of Object.keys(PREF_DEFAULTS).filter(k => k !== 'selectedIds')) {
-      const domId = DOM_ID_FOR_PREF[k];
-      /* istanbul ignore next -- null branch only reached when a pref has no DOM element */
-      const el = domId ? document.getElementById(domId) : null;
-      const kind = UNIT_KIND_FOR_PREF[k];
-      const value = (el && kind && sys === 'imperial')
-        ? String(readMetricInputValue(el, kind, sys, PREF_DEFAULTS[k]))
-        : (el?.value ?? String(PREF_DEFAULTS[k]));
-      const storageKey = PREF_KEYS[k];
+    for (const [storageKey, value] of values) {
       if (!cache || cache.get(storageKey) !== value) {
         localStorage.setItem(storageKey, value);
         if (cache) cache.set(storageKey, value);
@@ -268,8 +264,7 @@ export function loadPrefs() {
 
 /** Update the toggle button label and icon to reflect the current theme. */
 export function updateToggleLabel(theme) {
-  const btn = document.getElementById('themeToggle');
-  if (!btn) return;
+  const btn = requireEl('themeToggle');
   btn.setAttribute('aria-label', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
   btn.textContent = theme === 'dark' ? '\u{1F319}' : '☀️';
 }
@@ -332,8 +327,7 @@ export function initThemeToggle(onThemeChange = null, { signal } = {}) {
   const savedTheme = stored || (prefersLight ? 'light' : 'dark');
   applyTheme(savedTheme);
 
-  const btn = document.getElementById('themeToggle');
-  if (!btn) return;
+  const btn = requireEl('themeToggle');
   const opts = signal ? { signal } : undefined;
   btn.addEventListener('click', () => {
     const current = document.documentElement.getAttribute('data-theme') || 'dark';

@@ -116,11 +116,8 @@ describe('ENH-3: global Metric/Imperial unit system', () => {
     expect(getUnitSystem()).toBe('imperial');
   });
 
-  test('setUnitSystem handles missing DOM elements and empty bullets cleanly', async () => {
+  test('setUnitSystem leaves a measured range readout untouched and handles empty bullets cleanly', async () => {
     mod._resetState();
-    document.getElementById('unitToggle').remove();
-    document.getElementById('zeroRange').remove();
-    document.getElementById('bulletList').remove();
     document.getElementById('readoutRange').textContent = '100 m';
 
     await mod.setUnitSystem('imperial');
@@ -131,7 +128,6 @@ describe('ENH-3: global Metric/Imperial unit system', () => {
   test('init() restores imperial units from URL or localStorage and converts non-pref inputs cleanly', async () => {
     // 1. From URL ?units=imperial
     history.replaceState(null, '', '/?units=imperial');
-    document.getElementById('zeroRange').remove(); // covers missing pref element guard in init()
     mod.init();
     expect(getUnitSystem()).toBe('imperial');
     expect(document.getElementById('mpbrVitalCm').value).toBe('7.9');
@@ -191,9 +187,14 @@ describe('ENH-5: rifle profile bar save/load/delete and click settings', () => {
     expect(document.getElementById('clickValueCustom').value).toBe('0.3');
   });
 
-  test('S23-3: profile saved without a click select falls back and loads without click fields', async () => {
+  test('S23-3: profile saved with an empty click selection falls back and loads without click fields', async () => {
     mod.init();
-    document.getElementById('clickValue').remove();
+    // Select an empty option, as a select with no usable choice would report.
+    const clickSelect = document.getElementById('clickValue');
+    const empty = document.createElement('option');
+    empty.value = '';
+    clickSelect.appendChild(empty);
+    clickSelect.value = '';
     document.getElementById('profileNameInput').value = 'NoClick';
     document.getElementById('saveProfileBtn').click();
     expect(document.getElementById('toast').textContent).toBe('Profile saved');

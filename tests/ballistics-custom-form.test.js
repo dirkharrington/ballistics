@@ -648,7 +648,7 @@ describe('S26-8 & S26-9: custom bullet cloning/metric mode & prefill wiring', ()
     expect(document.getElementById('temperature').value).toBe(prevTemp);
 
     // Missing optional DOM controls do not throw
-    ['atmoActiveBadge', 'atmoAdvancedGroup', 'coriolisActiveBadge', 'coriolisAdvancedGroup',
+    ['atmoActiveBadge', 'coriolisActiveBadge', 'includeEotvos',
      'cbWeightUnit', 'cbDiamUnit', 'cbMvUnit', 'cbBulletWeightGrains',
      'cbTemplateWrap', 'cbTemplateSelect', 'atmoPreset', 'importNotice', 'cbDragPreview']
       .forEach(id => document.getElementById(id)?.remove());

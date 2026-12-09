@@ -7,24 +7,14 @@ const {
   savePrefs, loadPrefs, updateToggleLabel, applyTheme, initThemeToggle,
   pushRecentCombo, loadRecentCombos,
 } = require('../app/prefs.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 
+/** The real shell, with every preference input set to its documented default. */
 function buildPrefsDOM() {
-  document.body.innerHTML = `
-    <input id="zeroRange"     value="100" />
-    <input id="maxRange"      value="1000" />
-    <input id="windSpeed"     value="16" />
-    <select id="windDir"><option value="90" selected>E</option><option value="180">S</option></select>
-    <input id="altitude"      value="0" />
-    <input id="temperature"   value="15" />
-    <input id="step"          value="25" />
-    <input id="sightHeight"   value="38.1" />
-    <input id="shootingAngle" value="0" />
-    <select id="dragModel"><option value="G1" selected>G1</option><option value="G7">G7</option></select>
-    <button id="themeToggle" aria-label="Switch to light mode">&#x1F319;</button>
-    <div id="toast"></div>
-    <div id="simStatus" aria-live="polite" aria-atomic="true" class="sr-only"></div>
-    <div id="simulationError" hidden></div>
-  `;
+  mountAppDOM();
+  for (const [key, domId] of Object.entries(DOM_ID_FOR_PREF)) {
+    document.getElementById(domId).value = String(PREF_DEFAULTS[key]);
+  }
 }
 
 beforeEach(() => {
@@ -182,13 +172,6 @@ describe('savePrefs & loadPrefs', () => {
     savePrefs(new Set(['308-win-168gr']), cache);
     expect(setSpy).toHaveBeenCalledTimes(1);
     expect(setSpy).toHaveBeenCalledWith(PREF_KEYS.zero, '250');
-
-    // Absent DOM inputs fall back to PREF_DEFAULTS strings
-    ['zeroRange','maxRange','windSpeed','windDir','altitude','temperature','step','sightHeight','shootingAngle','dragModel']
-      .forEach(id => document.getElementById(id)?.remove());
-    savePrefs(new Set());
-    expect(localStorage.getItem(PREF_KEYS.zero)).toBe('100');
-    expect(localStorage.getItem(PREF_KEYS.dragModel)).toBe('G1');
   });
 
   test('savePrefs converts Imperial display inputs back to canonical Metric', () => {
@@ -235,7 +218,7 @@ describe('savePrefs & loadPrefs', () => {
 });
 
 describe('theme helpers (updateToggleLabel, applyTheme, initThemeToggle)', () => {
-  test('updateToggleLabel handles missing button and dark/light modes', () => {
+  test('updateToggleLabel sets the label and icon for dark and light modes', () => {
     updateToggleLabel('light');
     const btn = document.getElementById('themeToggle');
     expect(btn.getAttribute('aria-label')).toBe('Switch to dark mode');
@@ -243,9 +226,6 @@ describe('theme helpers (updateToggleLabel, applyTheme, initThemeToggle)', () =>
 
     updateToggleLabel('dark');
     expect(btn.getAttribute('aria-label')).toBe('Switch to light mode');
-
-    btn.remove();
-    expect(() => updateToggleLabel('dark')).not.toThrow();
   });
 
   test('applyTheme sets data-theme, updates theme-color meta when present, and invokes optional callback', () => {
@@ -282,7 +262,7 @@ describe('theme helpers (updateToggleLabel, applyTheme, initThemeToggle)', () =>
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
   });
 
-  test('initThemeToggle restores saved theme, handles click with AbortSignal, and handles absent button', () => {
+  test('initThemeToggle restores saved theme, handles click with AbortSignal', () => {
     localStorage.setItem(THEME_KEY, 'light');
     const onTheme = jest.fn();
     const ac = new AbortController();
@@ -306,10 +286,6 @@ describe('theme helpers (updateToggleLabel, applyTheme, initThemeToggle)', () =>
     document.documentElement.removeAttribute('data-theme');
     document.getElementById('themeToggle').click();
     expect(document.documentElement.getAttribute('data-theme')).toBe('light');
-
-    // Missing #themeToggle does not throw
-    document.getElementById('themeToggle').remove();
-    expect(() => initThemeToggle()).not.toThrow();
   });
 });
 

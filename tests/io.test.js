@@ -239,12 +239,9 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
     });
   });
 
-  test('exportPNG skips missing canvas and downloads dataURL when canvas exists', () => {
+  test('exportPNG downloads the chart canvas as a PNG data URL', () => {
     const toDataURL = jest.fn(() => 'data:image/png;base64,abc');
     HTMLCanvasElement.prototype.toDataURL = toDataURL;
-
-    io.exportPNG('missing-canvas');
-    expect(toDataURL).not.toHaveBeenCalled();
 
     const canvas = document.createElement('canvas');
     canvas.id = 'dropChart';

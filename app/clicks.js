@@ -1,4 +1,5 @@
 // ── Scope click values for DOPE (S23-3) ───────────────────────────────────────
+import { requireEl } from './dom.js';
 
 /** 1 MRAD expressed in MOA. */
 export const MOA_PER_MRAD = 3.43775;
@@ -59,15 +60,15 @@ export function formatWindClicks(value, decimals = 0) {
 
 /** Show the custom input only when "Custom…" is selected. */
 export function syncClickCustomVisibility() {
-  const sel = document.getElementById('clickValue');
-  const custom = document.getElementById('clickValueCustom');
-  if (sel && custom) custom.style.display = sel.value === 'custom' ? '' : 'none';
+  const sel = requireEl('clickValue');
+  const custom = requireEl('clickValueCustom');
+  custom.style.display = sel.value === 'custom' ? '' : 'none';
 }
 
 /** Read the active click size from the DOM: { id, moa, label }. */
 export function readClickValue() {
-  const id = document.getElementById('clickValue')?.value ?? CLICK_VALUE_DEFAULT;
-  const customRaw = document.getElementById('clickValueCustom')?.value;
-  const custom = customRaw === undefined || customRaw === '' ? NaN : Number(customRaw);
+  const id = requireEl('clickValue').value;
+  const customRaw = requireEl('clickValueCustom').value;
+  const custom = customRaw === '' ? NaN : Number(customRaw);
   return { id, moa: clickValueToMoa(id, custom), label: clickLabel(id, custom) };
 }

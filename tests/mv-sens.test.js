@@ -4,6 +4,7 @@ import {
 } from '../app/mv-sens.js';
 import { toDisplay, fromDisplay, unitLabel } from '../app/units.js';
 import { PREF_KEYS, PREF_DEFAULTS, DOM_ID_FOR_PREF, savePrefs, loadPrefs } from '../app/prefs.js';
+import { mountAppDOM } from './helpers/dom-fixture.js';
 import { saveProfile, loadProfiles, isValidProfile } from '../app/profiles.js';
 import { encodeState, decodeState } from '../app/url-state.js';
 
@@ -87,7 +88,7 @@ describe('applyMvSensitivity', () => {
 
 describe('showMvSensError', () => {
   beforeEach(() => {
-    document.body.innerHTML = '<input id="mvSens"><small id="mvSens-error"></small>';
+    mountAppDOM();
   });
   test('sets message and aria-invalid, then clears', () => {
     expect(showMvSensError('bad')).toBe(true);
@@ -97,10 +98,9 @@ describe('showMvSensError', () => {
     expect(document.getElementById('mvSens-error').textContent).toBe('');
     expect(document.getElementById('mvSens').hasAttribute('aria-invalid')).toBe(false);
   });
-  test('tolerates missing elements', () => {
-    document.body.innerHTML = '';
-    expect(showMvSensError('x')).toBe(true);
+  test('treats a missing message as no error', () => {
     expect(showMvSensError(undefined)).toBe(false);
+    expect(document.getElementById('mvSens-error').textContent).toBe('');
   });
 });
 
@@ -122,7 +122,8 @@ describe('unit conversion', () => {
 describe('preferences', () => {
   beforeEach(() => {
     localStorage.clear();
-    document.body.innerHTML = '<input id="mvSens" value="0">';
+    mountAppDOM();
+    document.getElementById('mvSens').value = '0';
   });
   test('key, default and DOM id', () => {
     expect(PREF_KEYS.mvSens).toBe('bv_mvSens');

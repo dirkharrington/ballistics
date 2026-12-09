@@ -1,5 +1,6 @@
 // ── Unit-system DOM input capture / apply / label sync ────────────────────────
 import { UNIT_SYSTEMS, unitLabel, readMetricInputValue, writeMetricInputValue } from './units.js';
+import { requireEl } from './dom.js';
 
 const UNIT_INPUT_CONFIG = Object.freeze({
   zeroRange:    { kind: 'range',       metric: { min: '25',  max: '500',  step: '25'   }, imperial: { min: '25',    max: '550',   step: '1'     } },
@@ -43,24 +44,21 @@ const PREF_UNIT_INPUT_IDS = new Set([
 
 /** Update toggle button text, unit labels, sweep options, and input min/max/step attributes. */
 export function syncUnitToggleUI(sys) {
-  const btn = document.getElementById('unitToggle');
-  if (btn) {
-    btn.textContent = sys === UNIT_SYSTEMS.IMPERIAL ? 'IMPERIAL' : 'METRIC';
-    btn.setAttribute('aria-pressed', sys === UNIT_SYSTEMS.IMPERIAL ? 'true' : 'false');
-  }
+  const btn = requireEl('unitToggle');
+  btn.textContent = sys === UNIT_SYSTEMS.IMPERIAL ? 'IMPERIAL' : 'METRIC';
+  btn.setAttribute('aria-pressed', sys === UNIT_SYSTEMS.IMPERIAL ? 'true' : 'false');
   document.querySelectorAll('[data-unit-kind]').forEach(el => {
     el.textContent = unitLabel(el.dataset.unitKind, sys);
   });
   document.querySelectorAll('#sweepParam option[data-unit-label]').forEach(opt => {
     opt.textContent = `${opt.dataset.labelPrefix} (${unitLabel(opt.dataset.unitLabel, sys)})`;
   });
-  const readoutRangeEl = document.getElementById('readoutRange');
-  if (readoutRangeEl && readoutRangeEl.textContent.startsWith('—')) {
+  const readoutRangeEl = requireEl('readoutRange');
+  if (readoutRangeEl.textContent.startsWith('—')) {
     readoutRangeEl.textContent = `— ${unitLabel('range', sys)}`;
   }
   for (const [id, cfg] of Object.entries(UNIT_INPUT_CONFIG)) {
-    const el = document.getElementById(id);
-    if (!el) continue;
+    const el = requireEl(id);
     const bounds = cfg[sys];
     el.setAttribute('min', bounds.min);
     el.setAttribute('max', bounds.max);
@@ -72,8 +70,8 @@ export function syncUnitToggleUI(sys) {
 export function captureUnitInputs(prevSys) {
   const captured = {};
   for (const [id, kind] of Object.entries(ALL_UNIT_INPUTS)) {
-    const el = document.getElementById(id);
-    if (el && el.value !== '') {
+    const el = requireEl(id);
+    if (el.value !== '') {
       captured[id] = { kind, val: readMetricInputValue(el, kind, prevSys) };
     }
   }
@@ -83,7 +81,7 @@ export function captureUnitInputs(prevSys) {
 /** Write previously captured metric values back into the DOM formatted for `nextSys`. */
 export function applyUnitInputs(captured, nextSys) {
   for (const [id, entry] of Object.entries(captured)) {
-    const el = document.getElementById(id);
+    const el = requireEl(id);
     writeMetricInputValue(el, entry.kind, entry.val, nextSys);
     el.dataset.unitApplied = nextSys;
   }
@@ -93,8 +91,8 @@ export function applyUnitInputs(captured, nextSys) {
 export function syncInitialNonPrefUnitInputs(unitSystem) {
   for (const [id, kind] of Object.entries(ALL_UNIT_INPUTS)) {
     if (PREF_UNIT_INPUT_IDS.has(id)) continue;
-    const el = document.getElementById(id);
-    if (!el || el.value === '') continue;
+    const el = requireEl(id);
+    if (el.value === '') continue;
     const prevSys = el.dataset.unitApplied || UNIT_SYSTEMS.METRIC;
     if (prevSys !== unitSystem) {
       const m = readMetricInputValue(el, kind, prevSys);
@@ -104,17 +102,14 @@ export function syncInitialNonPrefUnitInputs(unitSystem) {
   }
 }
 
-/** Set an input element's string value if present in the DOM. */
+/** Set an input element's string value. */
 export function setInputVal(id, val) {
-  const el = document.getElementById(id);
-  if (el) el.value = val;
+  requireEl(id).value = val;
 }
 
 /** Write a canonical metric value into a DOM input in the given unit system. */
 export function setMetricInputVal(id, kind, val, unitSystem) {
-  const el = document.getElementById(id);
-  if (el) {
-    writeMetricInputValue(el, kind, val, unitSystem);
-    el.dataset.unitApplied = unitSystem;
-  }
+  const el = requireEl(id);
+  writeMetricInputValue(el, kind, val, unitSystem);
+  el.dataset.unitApplied = unitSystem;
 }

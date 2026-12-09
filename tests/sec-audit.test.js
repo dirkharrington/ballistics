@@ -35,7 +35,7 @@ describe('SEC-2 & istanbul-ignore security audit invariants (S27-8)', () => {
     }
   });
 
-  test('every istanbul ignore directive carries an explicit rationale and total count is bounded <= 26', () => {
+  test('every istanbul ignore directive carries an explicit rationale and total count is bounded <= 19', () => {
     let total = 0;
     const missingRationale = [];
     for (const file of appFiles) {
@@ -52,7 +52,7 @@ describe('SEC-2 & istanbul-ignore security audit invariants (S27-8)', () => {
     }
     expect(missingRationale).toEqual([]);
     expect(total).toBeGreaterThan(0);
-    expect(total).toBeLessThanOrEqual(26);
+    expect(total).toBeLessThanOrEqual(19);
   });
 
   test('docs/sec2-innerHTML-audit.md matches the exact set of HTML sink modules in app/', () => {
