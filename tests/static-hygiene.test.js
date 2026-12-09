@@ -9,11 +9,6 @@ const { checkUnusedLocals } = require('../scripts/check-unused-locals.cjs');
 const ROOT = path.resolve(__dirname, '..');
 
 describe('S27-1: static hygiene & CI filter gates', () => {
-  test('app/mach.js removes dead FPS_PER_MPS binding', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'app/mach.js'), 'utf8');
-    expect(src).not.toContain('FPS_PER_MPS');
-  });
-
   test('app/*.js contains zero unused local bindings or parameters', () => {
     const res = checkUnusedLocals();
     expect(res).toEqual({ ok: true, diagnostics: [] });

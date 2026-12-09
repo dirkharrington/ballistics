@@ -4,6 +4,16 @@ setupPageErrors();
 
 describe('boot, catalog & initial simulation', () => {
   test('renders 37 bullet cards, activates first card on first visit, and renders 5 charts via Web Worker', async () => {
+    // Guarantee a true first visit without booting the app first: loadApp() skips its own
+    // storage clear while the page is on about:blank, and clearing from inside a
+    // half-booted app lets its pagehide handler re-save state after the clear (the next
+    // load then looks like a returning visit and shows the physics notice).
+    const cdp = await page.createCDPSession();
+    await cdp.send('Storage.clearDataForOrigin', {
+      origin: new URL(BASE_URL).origin,
+      storageTypes: 'local_storage',
+    });
+    await cdp.detach();
     await loadApp();
 
     expect(await page.title()).toBe('Ballistics Visualizer');
@@ -33,6 +43,12 @@ describe('boot, catalog & initial simulation', () => {
       expect(c.width).toBeGreaterThan(0);
       expect(c.height).toBeGreaterThan(0);
     }
+
+    // S25-1-4 (was physics.e2e): the physics notice is hidden on a first visit, and
+    // the acknowledgement key is written, proving the notice init code actually ran
+    // (a deleted #physicsNotice element would still pass the hidden check).
+    expect(await page.$eval('#physicsNotice', el => el.hidden)).toBe(true);
+    expect(await page.evaluate(() => localStorage.getItem('bv_physicsNotice'))).toBe('los1');
   });
 });
 
@@ -43,7 +59,7 @@ describe('bullet selection, lazy tabs & exports', () => {
     await loadApp();
   });
 
-  test('toggling second bullet card updates selection and recomputes 2 stat cards', async () => {
+  test('toggling second bullet card updates selection, recomputes 2 stat cards, and reverts to 1 on deselect', async () => {
     const secondInitiallyActive = await page.$eval(
       '.bullet-card:nth-of-type(2)',
       el => el.classList.contains('active'),
@@ -64,7 +80,32 @@ describe('bullet selection, lazy tabs & exports', () => {
 
     const statCount = await page.$$eval('.stat-card', cards => cards.length);
     expect(statCount).toBe(2);
-  });
+
+    // Was features.e2e "multi-bullet comparison": both active bullet names appear in
+    // the stats grid, and deselecting reverts to exactly one stat card.
+    const activeNames = await page.$$eval(
+      '.bullet-card.active',
+      cards => cards.map(c => c.querySelector('.bullet-name')?.textContent?.trim() ?? ''),
+    );
+    expect(activeNames).toHaveLength(2);
+    const statsText = await page.$eval('.stats-grid', el => el.textContent);
+    for (const name of activeNames) expect(statsText).toContain(name);
+
+    await page.click('.bullet-card:nth-of-type(2)');
+    await page.waitForFunction(
+      () => document.querySelectorAll('.bullet-card.active').length === 1,
+      { timeout: 5000 },
+    );
+    await page.waitForFunction(
+      () => document.querySelectorAll('.stat-card').length === 1,
+      { timeout: 10000 },
+    );
+    expect(await page.$$eval('.stat-card', cards => cards.length)).toBe(1);
+
+    // Restore two selected bullets for the tests below in this describe.
+    await page.click('.bullet-card:nth-of-type(2)');
+    await waitForResults(2);
+  }, 60000); // two former tests' 30 s budgets
 
   test('switching to Data Table lazily populates rows and sorts by range', async () => {
     await page.click('#tab-data');
@@ -174,11 +215,19 @@ describe('custom bullet catalog', () => {
     await page.click('#addCustomBulletBtn');
     await page.waitForSelector('#customBulletForm:not([hidden])', { timeout: 3000 });
 
-    // Submit empty form to confirm validation error rendering
+    // Submit empty form: the name error is shown, the form stays open, and nothing is
+    // saved (assertions from the former features.e2e "S23-5a: blocks save when name is empty").
+    const customBefore = await page.$$eval('.bullet-card--custom', cards => cards.length);
     await page.$eval('#customBulletSaveBtn', el => el.scrollIntoView({ block: 'center' }));
     await page.click('#customBulletSaveBtn');
-    const nameErr = await page.$eval('#cbName-error', el => el.textContent);
-    expect(nameErr).toMatch(/required/i);
+    const nameErr = await page.$eval('#cbName-error', el => ({
+      text: el.textContent,
+      visible: el.offsetParent !== null && getComputedStyle(el).display !== 'none',
+    }));
+    expect(nameErr.text).toMatch(/required/i);
+    expect(nameErr.visible).toBe(true);
+    expect(await page.$eval('#customBulletForm', el => el.hasAttribute('hidden'))).toBe(false);
+    expect(await page.$$eval('.bullet-card--custom', cards => cards.length)).toBe(customBefore);
 
     // Fill valid custom bullet inputs and save
     await setField('#cbName', 'E2E 175gr SMK');
@@ -216,7 +265,7 @@ describe('drag model switching', () => {
     await waitForResults(1);
   });
 
-  test('MODEL pill updates immediately when #dragModel changes to G7, G5, and back to G1', async () => {
+  test('MODEL pill updates immediately for G7, G5 and G1, and a G5 run completes with MODEL: G5 (S25-3)', async () => {
     // Switch to G7 — pill must reflect the change before simulation completes
     await page.select('#dragModel', 'G7');
     await page.waitForFunction(
@@ -244,9 +293,8 @@ describe('drag model switching', () => {
     const pillG1 = await page.$eval('#modelStatus', el => el.textContent);
     expect(pillG1).toBe('MODEL: G1');
     await waitForResults(1);
-  });
 
-  test('S25-3: G5 simulation on a catalog round completes with MODEL: G5 (no fallback)', async () => {
+    // S25-3: a G5 simulation on a catalog round completes with MODEL: G5 (no fallback)
     await page.$$eval('.stat-card', cs => cs.forEach(c => { c.dataset.stale = '1'; }));
     await page.select('#dragModel', 'G5');
     await page.waitForFunction(
@@ -262,7 +310,7 @@ describe('drag model switching', () => {
     // Reset to G1 so later describes see the default
     await page.select('#dragModel', 'G1');
     await waitForResults(1);
-  });
+  }, 60000); // two former tests' 30 s budgets
 });
 
 // ── Sweep mode full workflow (TEST-2) ─────────────────────────────────────────

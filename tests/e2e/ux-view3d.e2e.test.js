@@ -104,7 +104,7 @@ describe('app experience & mobile UX (Sprint 26)', () => {
     expect(toolsScroll.scrollHeight).toBeGreaterThanOrEqual(toolsScroll.clientHeight);
   });
 
-  it('toggling light mode updates Chart.js legend color away from dark-mode #c8dde8', async () => {
+  it('toggling light mode updates Chart.js legend color away from dark-mode #c8dde8, and the theme survives a reload', async () => {
     await loadApp(true);
     await waitForResults(1);
 
@@ -124,7 +124,14 @@ describe('app experience & mobile UX (Sprint 26)', () => {
     expect(afterLegend).toBe('#1a2a38');
     expect(afterLegend).not.toBe('#c8dde8');
     expect(afterDataUrl).not.toBe(beforeDataUrl);
-  });
+
+    // Was features.e2e "S23-5c: theme is persisted across reload". The next test's
+    // loadApp(true) clears storage, so the light theme does not leak into it.
+    expect(await page.evaluate(() => localStorage.getItem('bv_theme'))).toBe('light');
+    await page.reload({ waitUntil: 'load' });
+    await page.waitForSelector('.bullet-card', { timeout: 10000 });
+    expect(await page.$eval('html', el => el.getAttribute('data-theme'))).toBe('light');
+  }, 60000); // two former tests' 30 s budgets
 
   it('clicking a point on #dropChart pins #rangeReadout with MOA/MRAD elevation and matching columns', async () => {
     await loadApp(true);

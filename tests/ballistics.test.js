@@ -881,21 +881,13 @@ describe('MH-3: renderResults calls renderDopeCard', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MH-4: updateSweepButtonVisibility
+// MH-4: sweep wiring only. Sweep behaviour lives in app/sweep.js and is tested
+// in tests/sweep.test.js; run/clear interplay through these wrappers is tested
+// in the BUG-SWEEP-STATE block of tests/ballistics-selection.test.js. Showing and
+// hiding #sweepControls is covered by "MH-4: toggleBullet calls
+// updateSweepButtonVisibility" below.
 
 describe('MH-4: updateSweepButtonVisibility', () => {
-  test('hides sweepControls when no bullets selected', () => {
-    mod._setSelectedIds(new Set());
-    mod.updateSweepButtonVisibility();
-    expect(document.getElementById('sweepControls').style.display).toBe('none');
-  });
-
-  test('shows sweepControls when at least one bullet selected', () => {
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    mod.updateSweepButtonVisibility();
-    expect(document.getElementById('sweepControls').style.display).toBe('block');
-  });
-
   test('is a no-op when sweepControls element is absent', () => {
     document.getElementById('sweepControls').remove();
     mod._setSelectedIds(new Set(['308-win-168gr']));
@@ -907,12 +899,6 @@ describe('MH-4: updateSweepButtonVisibility', () => {
 // MH-4: runSweep (delegates to lazy-loaded app/sweep.js)
 
 describe('MH-4: runSweep', () => {
-  test('no-op when no bullets selected', async () => {
-    mod._setSelectedIds(new Set());
-    await mod.runSweep();
-    expect(document.getElementById('clearSweepBtn').style.display).not.toBe('block');
-  });
-
   test('runs sweep locally and shows results', async () => {
     mod._setSelectedIds(new Set(['308-win-168gr']));
     mod._setBullets(mod.getBuiltInBullets());
@@ -922,81 +908,6 @@ describe('MH-4: runSweep', () => {
     expect(document.getElementById('resultsContainer').style.display).toBe('flex');
     expect(document.getElementById('clearSweepBtn').style.display).toBe('block');
   });
-
-  test('no-op when bullet not found', async () => {
-    mod._setSelectedIds(new Set(['nonexistent-bullet']));
-    mod._setBullets([]);
-
-    await mod.runSweep();
-    // button text should be reset
-    const btn = document.getElementById('sweepBtn');
-    expect(btn.querySelector('span').textContent).toBe('SWEEP');
-  });
-
-  test('sweepParam defaults to wind when element absent (line 1256 ?? wind)', async () => {
-    document.getElementById('sweepParam').remove();
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    mod._setBullets(mod.getBuiltInBullets());
-    await mod.runSweep();
-    expect(document.getElementById('resultsContainer').style.display).toBe('flex');
-  });
-
-  test('sweepBtn absent: if(btn) false at spinner and final reset (lines 1258 and 1297)', async () => {
-    document.getElementById('sweepBtn').remove();
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    mod._setBullets(mod.getBuiltInBullets());
-    await mod.runSweep();
-    expect(document.getElementById('clearSweepBtn').style.display).toBe('block');
-  });
-
-  test('clearSweepBtn absent: if(clearBtn) false after sweep (line 1299)', async () => {
-    document.getElementById('clearSweepBtn').remove();
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    mod._setBullets(mod.getBuiltInBullets());
-    await mod.runSweep();
-    expect(document.getElementById('resultsContainer').style.display).toBe('flex');
-  });
-
-  test('bullet not found and sweepBtn absent: if(btn) false in !bullet branch (line 1289)', async () => {
-    document.getElementById('sweepBtn').remove();
-    mod._setSelectedIds(new Set(['nonexistent-bullet']));
-    mod._setBullets([]);
-    await mod.runSweep();
-    expect(document.getElementById('clearSweepBtn').style.display).not.toBe('block');
-  });
-
-  test('destroys existing charts before sweep renders (line 1322 forEach callback)', async () => {
-    const mockChart = { destroy: jest.fn() };
-    _setCharts({ trajectory: mockChart });
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    mod._setBullets(mod.getBuiltInBullets());
-    await mod.runSweep();
-    expect(mockChart.destroy).toHaveBeenCalled();
-  });
-
-  test('resets button text when simulateAsync throws TrajectoryInputError (lines 1170-1172)', async () => {
-    const { TrajectoryInputError } = require('../app/physics/engine.ts');
-    simulateAsync.mockRejectedValueOnce(new TrajectoryInputError('maxRangeMeters', 'too large'));
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    mod._setBullets(mod.getBuiltInBullets());
-
-    await mod.runSweep();
-
-    const btn = document.getElementById('sweepBtn');
-    expect(btn.querySelector('span').textContent).toBe('SWEEP');
-    expect(document.getElementById('resultsContainer').style.display).not.toBe('flex');
-  });
-
-  test('if(btn) false in error catch when sweepBtn absent (line 1173)', async () => {
-    document.getElementById('sweepBtn').remove();
-    const { TrajectoryInputError } = require('../app/physics/engine.ts');
-    simulateAsync.mockRejectedValueOnce(new TrajectoryInputError('maxRangeMeters', 'too large'));
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    mod._setBullets(mod.getBuiltInBullets());
-    await expect(mod.runSweep()).resolves.toBeUndefined();
-  });
-
-
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -1020,85 +931,6 @@ describe('MH-4: clearSweep', () => {
     mod._setLastResults([result]);
     await mod.clearSweep();
     expect(document.getElementById('clearSweepBtn').style.display).toBe('none');
-  });
-
-  test('re-renders last results', async () => {
-    const result = {
-      bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
-                muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89 },
-      request: {},
-      points: [{ rangeMeters: 0, dropCm: 0, velocityMps: 807, energyJoules: 3552, windDriftCm: 0, timeOfFlightSec: 0 }],
-      maxOrdinateCm: 3, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 820,
-    };
-    mod._setLastResults([result]);
-    MockChart.mockClear();
-    await mod.clearSweep();
-    // renderResults should have been called → new charts created
-    expect(MockChart).toHaveBeenCalled();
-  });
-
-  test('clearSweepBtn absent: if(clearBtn) false does not throw (line 1306)', async () => {
-    document.getElementById('clearSweepBtn').remove();
-    const result = {
-      bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807,
-                muzzleEnergyJoules: 3552, ballisticCoefficient: 0.475, bulletWeightGrams: 10.89 },
-      request: {},
-      points: [{ rangeMeters: 0, dropCm: 0, velocityMps: 807, energyJoules: 3552, windDriftCm: 0, timeOfFlightSec: 0 }],
-      maxOrdinateCm: 3, maxOrdinateRangeMeters: 50, supersonicLimitMeters: 820,
-    };
-    mod._setLastResults([result]);
-    await mod.clearSweep();
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// MH-4: renderSweepCharts
-
-describe('MH-4: renderSweepCharts', () => {
-  function makeSweepList() {
-    return [0, 1, 2, 3, 4].map(i => ({
-      bullet: { id: '308-win-168gr', name: '.308 Win', muzzleVelocityMps: 807, muzzleEnergyJoules: 3552,
-                ballisticCoefficient: 0.475, bulletWeightGrams: 10.89 },
-      request: {},
-      points: [
-        { rangeMeters: 0,   dropCm: 0,          velocityMps: 807, energyJoules: 3552, windDriftCm: i, timeOfFlightSec: 0 },
-        { rangeMeters: 100, dropCm: -(5 + i),   velocityMps: 760, energyJoules: 3150, windDriftCm: i + 2, timeOfFlightSec: 0.13 },
-      ],
-      supersonicLimitMeters: 820, maxOrdinateCm: 3, maxOrdinateRangeMeters: 50,
-    }));
-  }
-
-  test('creates 3 Chart instances (drop, wind, velocity)', async () => {
-    MockChart.mockClear();
-    await mod.renderSweepCharts(makeSweepList(), 'wind');
-    expect(MockChart).toHaveBeenCalledTimes(3);
-  });
-
-  test('shows resultsContainer', async () => {
-    await mod.renderSweepCharts(makeSweepList(), 'wind');
-    expect(document.getElementById('resultsContainer').style.display).toBe('flex');
-  });
-
-  test('uses SWEEP_COLORS for datasets', async () => {
-    const { SWEEP_COLORS } = require('../app/sweep.js');
-    MockChart.mockClear();
-    await mod.renderSweepCharts(makeSweepList(), 'wind');
-    const cfg = MockChart.mock.calls[0][1];
-    cfg.data.datasets.forEach((ds, i) => {
-      expect(ds.borderColor).toBe(SWEEP_COLORS[i % SWEEP_COLORS.length]);
-    });
-  });
-
-  test('renders altitude sweep without error', async () => {
-    await mod.renderSweepCharts(makeSweepList(), 'altitude');
-  });
-
-  test('renders temperature sweep without error', async () => {
-    await mod.renderSweepCharts(makeSweepList(), 'temperature');
-  });
-
-  test('falls back to wind unit for unknown sweepParam', async () => {
-    await mod.renderSweepCharts(makeSweepList(), 'unknown');
   });
 });
 
