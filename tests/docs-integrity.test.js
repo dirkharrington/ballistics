@@ -67,8 +67,13 @@ describe('Documentation links, contract references, and CI workflow invariants (
     const e2eSection = section('  e2e-smoke:', '  # ── CodeQL SAST');
     const deploySection = ci.slice(ci.indexOf('  deploy:'));
 
-    // E2E no longer waits for the unit-test job; it builds dist/ itself.
-    expect(e2eSection).toContain('needs: [changes]');
+    // Neither job waits for another: each runs the shared path filter itself,
+    // and E2E builds dist/ itself instead of waiting for the unit-test job.
+    for (const s of [buildSection, e2eSection]) {
+      expect(s).not.toMatch(/^    needs:/m);
+      expect(s).toMatch(/uses: dorny\/paths-filter@[0-9a-f]{40}[^\n]*\n\s+id: filter\n\s+with:\n\s+filters: \.github\/path-filters\.yml/);
+      expect(s).not.toContain('needs.changes.outputs');
+    }
     expect(e2eSection).not.toContain('frontend-build');
     const buildAt = e2eSection.indexOf('npm run build');
     const e2eAt = e2eSection.indexOf('npm run test:e2e');
@@ -93,6 +98,9 @@ describe('Documentation links, contract references, and CI workflow invariants (
       expect(cache).toContain('id: nm-cache');
       expect(cache).toContain('path: node_modules');
       expect(cache).toContain("hashFiles('package-lock.json')");
+      // The Node version in the key comes from setup-node, not a second hard-coded copy.
+      expect(cache).toContain('${{ steps.setup-node.outputs.node-version }}');
+      expect(s).toMatch(/name: Set up Node\n\s+id: setup-node/);
       expect(cache).not.toContain('restore-keys');
       expect(s).toMatch(/name: Install\n\s+if: [^\n]*steps\.nm-cache\.outputs\.cache-hit != 'true'\n\s+run: npm ci/);
     }

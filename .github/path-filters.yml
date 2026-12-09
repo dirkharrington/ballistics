@@ -1,0 +1,20 @@
+# Path filters for CI (dorny/paths-filter). Shared by the `changes` job and by
+# frontend-build / e2e-smoke, which run the filter themselves so they don't
+# wait for a separate job. A change to any listed path runs the frontend layer.
+frontend:
+  - 'app/**'
+  - 'tests/**'
+  - 'package.json'
+  - 'package-lock.json'
+  - 'babel.config.js'
+  - 'tsconfig.json'
+  - 'tsconfig.node.json'
+  - 'knip.config.ts'
+  - 'vite.config.mjs'
+  - 'catalog-projection.cjs'
+  - 'physics-tables-projection.cjs'
+  - 'scripts/**'
+  - 'jest.e2e.config.cjs'
+  - 'jest-puppeteer.config.cjs'
+  - '.github/workflows/ci.yml'
+  - '.github/path-filters.yml'

@@ -27,28 +27,11 @@ jobs:
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
-          filters: |
-            frontend:
-              - 'app/**'
-              - 'tests/**'
-              - 'package.json'
-              - 'package-lock.json'
-              - 'babel.config.js'
-              - 'tsconfig.json'
-              - 'tsconfig.node.json'
-              - 'knip.config.ts'
-              - 'vite.config.mjs'
-              - 'catalog-projection.cjs'
-              - 'physics-tables-projection.cjs'
-              - 'scripts/**'
-              - 'jest.e2e.config.cjs'
-              - 'jest-puppeteer.config.cjs'
-              - '.github/workflows/ci.yml'
+          filters: .github/path-filters.yml
 
   # ── Frontend build & test ────────────────────────────────────────────────────
   # Required status check — no job-level if:.  Work steps gate on frontend output.
   frontend-build:
-    needs: [changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -58,26 +41,35 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: needs.changes.outputs.frontend == 'true'
+
+      # Same filter as the `changes` job, run here so this job starts at once
+      # instead of waiting for `changes` (about 10 s of job start-up).
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: .github/path-filters.yml
 
       - name: Set up Node
-        if: needs.changes.outputs.frontend == 'true'
+        id: setup-node
+        if: steps.filter.outputs.frontend == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.3'
 
       # node_modules is restored only on an exact lockfile + Node version match
-      # (no restore-keys), so a hit is the same tree `npm ci` would produce.
+      # (no restore-keys, Node version taken from setup-node), so a hit is the tree
+      # `npm ci` produced for this lockfile, plus any tool caches written under
+      # node_modules/.cache by the run that saved it.
       - name: Cache node_modules
         id: nm-cache
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
-          key: ${{ runner.os }}-node-24.22.3-nm-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-nm-${{ hashFiles('package-lock.json') }}
 
       - name: Cache npm download cache
-        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        if: steps.filter.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -85,19 +77,19 @@ jobs:
           restore-keys: ${{ runner.os }}-npm-
 
       - name: Install
-        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        if: steps.filter.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: npm audit
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         run: npm audit --audit-level=high --omit=dev
 
       - name: Build
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         run: npm run build
 
       - name: Cache Jest transform cache
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .jest-cache
@@ -105,17 +97,17 @@ jobs:
           restore-keys: ${{ runner.os }}-jest-
 
       - name: Knip (unused exports / dead files / phantom deps)
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         run: npm run knip
 
       # The package.json default (70%) leaves headroom on developer machines; the
       # CI runner is dedicated, so use every core (70% of 4 cores is only 2 workers).
       - name: Test
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         run: npm test -- --ci --maxWorkers=100%
 
       - name: Upload JS coverage
-        if: always() && needs.changes.outputs.frontend == 'true'
+        if: always() && steps.filter.outputs.frontend == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: js-coverage
@@ -123,13 +115,12 @@ jobs:
 
   # ── E2E smoke tests (built dist/ via vite preview) ───────────────────────────
   # Required status check — no job-level if:.  Work steps gate on frontend output.
-  # Runs in parallel with frontend-build: it builds dist/ itself (about a second)
+  # Runs in parallel with frontend-build, without waiting for `changes`: it builds dist/ itself (about a second)
   # instead of waiting for the unit-test job. The Pages artifact is uploaded from
   # here, after the smoke suite passes, so the deployed files are exactly the
   # ones E2E tested. Deploy still requires frontend-build, CodeQL and Trivy.
   e2e-smoke:
     name: E2E Smoke
-    needs: [changes]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -140,24 +131,31 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: needs.changes.outputs.frontend == 'true'
+
+      # Same filter as the `changes` job, run here so this job starts at once
+      # instead of waiting for `changes` (about 10 s of job start-up).
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
+        id: filter
+        with:
+          filters: .github/path-filters.yml
 
       - name: Set up Node
-        if: needs.changes.outputs.frontend == 'true'
+        id: setup-node
+        if: steps.filter.outputs.frontend == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24.22.3'
 
       - name: Cache node_modules
         id: nm-cache
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
-          key: ${{ runner.os }}-node-24.22.3-nm-${{ hashFiles('package-lock.json') }}
+          key: ${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-nm-${{ hashFiles('package-lock.json') }}
 
       - name: Cache npm download cache
-        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        if: steps.filter.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.npm
@@ -165,23 +163,23 @@ jobs:
           restore-keys: ${{ runner.os }}-npm-
 
       - name: Install
-        if: needs.changes.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
+        if: steps.filter.outputs.frontend == 'true' && steps.nm-cache.outputs.cache-hit != 'true'
         run: npm ci
 
       - name: Build
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         run: npm run build
 
       - name: E2E smoke suite
-        if: needs.changes.outputs.frontend == 'true'
+        if: steps.filter.outputs.frontend == 'true'
         run: npm run test:e2e
 
       - name: Configure Pages
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.frontend == 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.filter.outputs.frontend == 'true'
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
 
       - name: Upload Pages artifact
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.frontend == 'true'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.filter.outputs.frontend == 'true'
         uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
