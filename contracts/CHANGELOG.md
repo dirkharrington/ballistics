@@ -3,6 +3,16 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-09: Required-DOM contract records TEST-3 Phase 5 (PR #285)
+
+Documentation only. No rule, API or classification reason changes; every correction records what Phase 5 shipped.
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `required-dom.md` | 1.0.2 | §3 registry example: `OPTIONAL.bulletList` (`boot-probe`) is live, not commented out; `MIGRATED` lists all 17 modules; counts are 17 `MIGRATED`, 9 `RUNTIME`, 2 `OPTIONAL`, 45 `DYNAMIC`. §4.3 `boot-probe` example is `ballistics.js` L1373 `optionalEl('bulletList')`; `focus-fallback` has no current use, because `#importJsonBtn` is static (`index.html` L388) and became `requireEl`. New §5.3 describes contract test 3 (end state: no pending file looks anything up, mentions `requireEl`/`optionalEl` or imports `dom.js`; `getElementById` only in `app/dom.js`). §6.3 and §7 record Phase 5 as done (3 deleted, 4 added, 7 segments rewritten; tests 2,699 → 2,700; ignores stay 17). §1 mentions the third contract test. | No |
+
+---
+
 ## 2026-12-09: Required-DOM contract catches up with TEST-3 Phases 1–4
 
 Documentation only. No rule, API or classification reason changes; every correction records what Phases 1–4 shipped in `tests/fixtures/dom-contract.js`.
