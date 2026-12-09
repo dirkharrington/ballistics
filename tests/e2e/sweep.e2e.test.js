@@ -52,8 +52,6 @@ describe('sweep mode', () => {
   });
 
   test('BUG-SWEEP-MULTI: a two-bullet sweep renders three charts with a series per bullet', async () => {
-    await loadApp();
-    await waitForResults(1);
     await page.click('.bullet-card:nth-of-type(2)');
     await waitForResults(2);
 

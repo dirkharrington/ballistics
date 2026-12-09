@@ -23,7 +23,30 @@ const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json',
 };
 
+function preloadDistFiles(dir, baseDir = dir, map = new Map()) {
+  if (!fs.existsSync(dir)) return map;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      preloadDistFiles(full, baseDir, map);
+    } else if (entry.isFile()) {
+      const relPosix = path.relative(baseDir, full).split(path.sep).join('/');
+      const ext = path.extname(entry.name).toLowerCase();
+      map.set(relPosix, {
+        buf: fs.readFileSync(full),
+        contentType: MIME_TYPES[ext] || 'application/octet-stream',
+        cacheControl: relPosix.startsWith('assets/')
+          ? 'public, max-age=3600, immutable'
+          : 'no-cache',
+      });
+    }
+  }
+  return map;
+}
+
 function startServer(port = PORT) {
+  const fileMap = preloadDistFiles(DIST_DIR);
+
   const server = http.createServer((req, res) => {
     const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
     if (urlPath === '/' || urlPath === '/ballistics') {
@@ -40,17 +63,19 @@ function startServer(port = PORT) {
       res.end('Forbidden');
       return;
     }
-    fs.stat(resolved, (err, stat) => {
-      if (err) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const target = stat.isDirectory() ? path.join(resolved, 'index.html') : resolved;
-      const ext = path.extname(target).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME_TYPES[ext] || 'application/octet-stream' });
-      fs.createReadStream(target).pipe(res);
+    const relPosix = path.relative(DIST_DIR, resolved).split(path.sep).join('/') || 'index.html';
+    const entry = fileMap.get(relPosix) || fileMap.get(`${relPosix}/index.html`);
+    if (!entry) {
+      res.writeHead(404);
+      res.end('Not found');
+      return;
+    }
+    res.writeHead(200, {
+      'Content-Type': entry.contentType,
+      'Cache-Control': entry.cacheControl,
+      'Content-Length': entry.buf.length,
     });
+    res.end(entry.buf);
   });
 
   return new Promise((resolve, reject) => {

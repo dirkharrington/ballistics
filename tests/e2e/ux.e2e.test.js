@@ -75,33 +75,87 @@ describe('app experience & mobile UX (Sprint 26)', () => {
     expect(await page.$eval('#paramsToggle', el => el.getAttribute('aria-expanded'))).toBe('false');
   });
 
-  it('keyboard WAI-ARIA tabs navigate Charts -> Data -> Tools with vertically scrollable #toolsPanel', async () => {
-    await loadApp(true);
-    await waitForResults(1);
+  describe('clean desktop UX checks', () => {
+    beforeAll(async () => {
+      await loadApp(true);
+      await waitForResults(1);
+    });
 
-    await page.focus('#tab-charts');
-    await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(
-      () => document.getElementById('tab-data')?.getAttribute('aria-selected') === 'true'
-        && document.getElementById('dataPanel')?.classList.contains('active'),
-      { timeout: 5000 },
-    );
+    it('quick-filter chips display Selected (1), filter to 1 visible card, and restore all 37 on All', async () => {
+      const selectedChipText = await page.$eval('#filterChipSelected', el => el.textContent.trim());
+      expect(selectedChipText).toBe('Selected (1)');
 
-    await page.keyboard.press('ArrowRight');
-    await page.waitForFunction(
-      () => document.getElementById('tab-tools')?.getAttribute('aria-selected') === 'true'
-        && document.getElementById('toolsPanel')?.classList.contains('active')
-        && document.querySelectorAll('#dopeTable tbody tr').length > 0,
-      { timeout: 10000 },
-    );
+      await page.click('#filterChipSelected');
+      await page.waitForFunction(
+        () => [...document.querySelectorAll('#bulletList .bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden).length === 1,
+        { timeout: 3000 },
+      );
+      const visibleSelected = await page.$$eval(
+        '#bulletList .bullet-card[data-builtin-bullet-id]',
+        cards => cards.filter(c => !c.hidden).length,
+      );
+      expect(visibleSelected).toBe(1);
 
-    const toolsScroll = await page.$eval('#toolsPanel', el => ({
-      overflowY: getComputedStyle(el).overflowY,
-      scrollHeight: el.scrollHeight,
-      clientHeight: el.clientHeight,
-    }));
-    expect(toolsScroll.overflowY).toBe('auto');
-    expect(toolsScroll.scrollHeight).toBeGreaterThanOrEqual(toolsScroll.clientHeight);
+      await page.click('#filterChipAll');
+      await page.waitForFunction(
+        () => [...document.querySelectorAll('#bulletList .bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden).length === 37,
+        { timeout: 3000 },
+      );
+    });
+
+    it('clicking a point on #dropChart pins #rangeReadout with MOA/MRAD elevation and matching columns', async () => {
+      await page.$eval('#dropChart', el => el.scrollIntoView({ block: 'center' }));
+      const chartEl = await page.$('#dropChart');
+      const box = await chartEl.boundingBox();
+      expect(box).not.toBeNull();
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+
+      await page.waitForFunction(
+        () => {
+          const panel = document.getElementById('rangeReadout');
+          const pin = document.getElementById('readoutPin');
+          return panel && getComputedStyle(panel).display !== 'none'
+            && pin?.getAttribute('aria-pressed') === 'true';
+        },
+        { timeout: 5000 },
+      );
+
+      const readoutInfo = await page.$eval('#rangeReadout', el => {
+        const visibleHeaders = [...el.querySelectorAll('thead th')].filter(th => !th.hidden).length;
+        const firstRowCells = el.querySelectorAll('tbody tr:first-child td').length;
+        const elevText = el.querySelector('tbody tr:first-child td:nth-child(3)')?.textContent ?? '';
+        return { visibleHeaders, firstRowCells, elevText };
+      });
+      expect(readoutInfo.visibleHeaders).toBeGreaterThanOrEqual(6);
+      expect(readoutInfo.firstRowCells).toBe(readoutInfo.visibleHeaders);
+      expect(readoutInfo.elevText).toMatch(/MOA.*MRAD/i);
+    });
+
+    it('keyboard WAI-ARIA tabs navigate Charts -> Data -> Tools with vertically scrollable #toolsPanel', async () => {
+      await page.focus('#tab-charts');
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(
+        () => document.getElementById('tab-data')?.getAttribute('aria-selected') === 'true'
+          && document.getElementById('dataPanel')?.classList.contains('active'),
+        { timeout: 5000 },
+      );
+
+      await page.keyboard.press('ArrowRight');
+      await page.waitForFunction(
+        () => document.getElementById('tab-tools')?.getAttribute('aria-selected') === 'true'
+          && document.getElementById('toolsPanel')?.classList.contains('active')
+          && document.querySelectorAll('#dopeTable tbody tr').length > 0,
+        { timeout: 10000 },
+      );
+
+      const toolsScroll = await page.$eval('#toolsPanel', el => ({
+        overflowY: getComputedStyle(el).overflowY,
+        scrollHeight: el.scrollHeight,
+        clientHeight: el.clientHeight,
+      }));
+      expect(toolsScroll.overflowY).toBe('auto');
+      expect(toolsScroll.scrollHeight).toBeGreaterThanOrEqual(toolsScroll.clientHeight);
+    });
   });
 
   it('toggling light mode updates Chart.js legend color away from dark-mode #c8dde8, and the theme survives a reload', async () => {
@@ -132,60 +186,4 @@ describe('app experience & mobile UX (Sprint 26)', () => {
     await page.waitForSelector('.bullet-card', { timeout: 10000 });
     expect(await page.$eval('html', el => el.getAttribute('data-theme'))).toBe('light');
   }, 60000); // two former tests' 30 s budgets
-
-  it('clicking a point on #dropChart pins #rangeReadout with MOA/MRAD elevation and matching columns', async () => {
-    await loadApp(true);
-    await waitForResults(1);
-
-    await page.$eval('#dropChart', el => el.scrollIntoView({ block: 'center' }));
-    const chartEl = await page.$('#dropChart');
-    const box = await chartEl.boundingBox();
-    expect(box).not.toBeNull();
-    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-
-    await page.waitForFunction(
-      () => {
-        const panel = document.getElementById('rangeReadout');
-        const pin = document.getElementById('readoutPin');
-        return panel && getComputedStyle(panel).display !== 'none'
-          && pin?.getAttribute('aria-pressed') === 'true';
-      },
-      { timeout: 5000 },
-    );
-
-    const readoutInfo = await page.$eval('#rangeReadout', el => {
-      const visibleHeaders = [...el.querySelectorAll('thead th')].filter(th => !th.hidden).length;
-      const firstRowCells = el.querySelectorAll('tbody tr:first-child td').length;
-      const elevText = el.querySelector('tbody tr:first-child td:nth-child(3)')?.textContent ?? '';
-      return { visibleHeaders, firstRowCells, elevText };
-    });
-    expect(readoutInfo.visibleHeaders).toBeGreaterThanOrEqual(6);
-    expect(readoutInfo.firstRowCells).toBe(readoutInfo.visibleHeaders);
-    expect(readoutInfo.elevText).toMatch(/MOA.*MRAD/i);
-  });
-
-  it('quick-filter chips display Selected (1), filter to 1 visible card, and restore all 37 on All', async () => {
-    await loadApp(true);
-    await waitForResults(1);
-
-    const selectedChipText = await page.$eval('#filterChipSelected', el => el.textContent.trim());
-    expect(selectedChipText).toBe('Selected (1)');
-
-    await page.click('#filterChipSelected');
-    await page.waitForFunction(
-      () => [...document.querySelectorAll('#bulletList .bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden).length === 1,
-      { timeout: 3000 },
-    );
-    const visibleSelected = await page.$$eval(
-      '#bulletList .bullet-card[data-builtin-bullet-id]',
-      cards => cards.filter(c => !c.hidden).length,
-    );
-    expect(visibleSelected).toBe(1);
-
-    await page.click('#filterChipAll');
-    await page.waitForFunction(
-      () => [...document.querySelectorAll('#bulletList .bullet-card[data-builtin-bullet-id]')].filter(c => !c.hidden).length === 37,
-      { timeout: 3000 },
-    );
-  });
 });

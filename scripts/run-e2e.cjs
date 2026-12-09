@@ -220,42 +220,49 @@ async function runE2eFile(filePath, helpersCode, browser) {
   };
 }
 
+function launchBrowser(executablePath) {
+  return puppeteer.launch({
+    headless: true,
+    ...(executablePath ? { executablePath } : {}),
+    args: [
+      '--no-sandbox',
+      '--disable-setuid-sandbox',
+      '--disable-extensions',
+      '--disable-background-networking',
+      '--disable-sync',
+      '--no-first-run',
+      '--disable-default-apps',
+      '--metrics-recording-only',
+      '--mute-audio',
+    ],
+  });
+}
+
 async function main() {
   const tStart = performance.now();
   const executablePath = resolveExecutablePath();
   const port = Number(process.env.E2E_PORT || 0);
 
-  const [serverResult, browserResult] = await Promise.allSettled([
+  const [serverResult, b1Result, b2Result] = await Promise.allSettled([
     startServer(port),
-    puppeteer.launch({
-      headless: true,
-      ...(executablePath ? { executablePath } : {}),
-      args: [
-        '--no-sandbox',
-        '--disable-setuid-sandbox',
-        '--disable-extensions',
-        '--disable-background-networking',
-        '--disable-sync',
-        '--no-first-run',
-        '--disable-default-apps',
-        '--metrics-recording-only',
-        '--mute-audio',
-      ],
-    }),
+    launchBrowser(executablePath),
+    launchBrowser(executablePath),
   ]);
 
-  if (serverResult.status === 'rejected' || browserResult.status === 'rejected') {
-    if (browserResult.status === 'fulfilled') {
-      await browserResult.value.close().catch(() => {});
-    }
+  const browsers = [];
+  if (b1Result.status === 'fulfilled') browsers.push(b1Result.value);
+  if (b2Result.status === 'fulfilled') browsers.push(b2Result.value);
+
+  if (serverResult.status === 'rejected' || browsers.length < 2) {
+    await Promise.all(browsers.map(b => b.close().catch(() => {})));
     if (serverResult.status === 'fulfilled') {
       await new Promise(resolve => serverResult.value.server.close(resolve));
     }
-    throw serverResult.status === 'rejected' ? serverResult.reason : browserResult.reason;
+    const errResult = [serverResult, b1Result, b2Result].find(r => r.status === 'rejected');
+    throw errResult.reason;
   }
 
   const { server, baseUrl } = serverResult.value;
-  const browser = browserResult.value;
 
   try {
     globalThis.__E2E_BASE_URL__ = baseUrl;
@@ -265,7 +272,9 @@ async function main() {
       .sort()
       .map(name => path.join(E2E_DIR, name));
 
-    const results = await Promise.all(files.map(f => runE2eFile(f, helpersCode, browser)));
+    const results = await Promise.all(
+      files.map((f, idx) => runE2eFile(f, helpersCode, browsers[idx % browsers.length])),
+    );
 
     let passedSuites = 0;
     let passedTests = 0;
@@ -294,7 +303,7 @@ async function main() {
       process.exitCode = 1;
     }
   } finally {
-    await browser.close().catch(() => {});
+    await Promise.all(browsers.map(b => b.close().catch(() => {})));
     await new Promise(resolve => server.close(resolve));
   }
 }
