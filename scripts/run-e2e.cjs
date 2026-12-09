@@ -235,21 +235,24 @@ function launchBrowser(executablePath) {
       '--disable-default-apps',
       '--metrics-recording-only',
       '--mute-audio',
+      '--disable-background-timer-throttling',
+      '--disable-backgrounding-occluded-windows',
+      '--disable-renderer-backgrounding',
     ],
   });
 }
 
 const E2E_WEIGHTS = [
-  'tabs.e2e.test.js',
-  'sweep.e2e.test.js',
-  'physics-los.e2e.test.js',
-  'ux.e2e.test.js',
-  'view3d.e2e.test.js',
-  'state.e2e.test.js',
   'physics.e2e.test.js',
+  'tabs.e2e.test.js',
+  'ux.e2e.test.js',
+  'state.e2e.test.js',
   'features.e2e.test.js',
-  'export-units.e2e.test.js',
+  'physics-los.e2e.test.js',
   'app.e2e.test.js',
+  'sweep.e2e.test.js',
+  'export-units.e2e.test.js',
+  'view3d.e2e.test.js',
 ];
 
 function e2eOrder(name) {

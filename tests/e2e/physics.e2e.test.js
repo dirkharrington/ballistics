@@ -79,8 +79,14 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
   });
 
   it('S25-1-3: BC truing solves a numeric G1 BC and apply saves a (trued-BC) custom bullet', async () => {
-    await loadApp(true);
-    await waitForResults(1);
+    await page.$$eval('.stat-card', cs => cs.forEach(c => { c.dataset.stale = '1'; }));
+    await page.select('#dragModel', 'G1');
+    await page.waitForFunction(
+      () => document.getElementById('modelStatus')?.textContent === 'MODEL: G1'
+        && document.querySelectorAll('.stat-card').length > 0
+        && !document.querySelector('.stat-card[data-stale]'),
+      { timeout: 20000 },
+    );
 
     // Open Tools tab and wait for it to load
     await page.click('#tab-tools');

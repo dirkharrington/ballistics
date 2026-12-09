@@ -56,8 +56,6 @@ describe('S24-3 Sprint 23 features', () => {
   });
 
   it('S24-3a: MV temperature sensitivity shows an Effective MV line', async () => {
-    await loadApp(true);
-    await waitForResults(1);
     expect(await page.$eval('.stats-grid', el => el.textContent)).not.toContain('Effective MV');
 
     await setField('#temperature', '30');
