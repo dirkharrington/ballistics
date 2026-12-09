@@ -109,11 +109,6 @@ describe('ENH-3: global Metric/Imperial unit system', () => {
     await flushMicrotasks();
     await mod.setUnitSystem('metric');
     expect(getUnitSystem()).toBe('metric');
-
-    // Fallback when #sweepParam is missing during sweep re-render
-    document.getElementById('sweepParam').remove();
-    await mod.setUnitSystem('imperial');
-    expect(getUnitSystem()).toBe('imperial');
   });
 
   test('setUnitSystem leaves a measured range readout untouched and handles empty bullets cleanly', async () => {

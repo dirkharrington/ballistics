@@ -646,14 +646,6 @@ describe('S26-8 & S26-9: custom bullet cloning/metric mode & prefill wiring', ()
     presetSel.value = '999';
     presetSel.dispatchEvent(new Event('change'));
     expect(document.getElementById('temperature').value).toBe(prevTemp);
-
-    // Controls owned by ballistics.js itself (not part of this phase) may be absent
-    ['atmoPreset', 'importNotice'].forEach(id => document.getElementById(id).remove());
-    expect(() => {
-      mod.init();
-      mod.resetParameters();
-    }).not.toThrow();
-    await mod.runSimulation();
   });
 
   test('initBcSolver receives _getBcPrefillContext and selection changes refresh truing state', async () => {

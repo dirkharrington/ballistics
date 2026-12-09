@@ -424,10 +424,6 @@ describe('openSidebar / closeSidebar', () => {
     mod.openSidebar();
     document.getElementById('sidebarBackdrop').click();
     expect(document.getElementById('sidebar').classList.contains('open')).toBe(false);
-
-    // Missing #sidebar on Escape does not throw
-    document.getElementById('sidebar').remove();
-    expect(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))).not.toThrow();
   });
 });
 
@@ -976,9 +972,8 @@ describe('S28-3: 3D View tab lazy loading, deferred flush & focal selector', () 
     await flushMicrotasks();
     expect(view3dMock.renderView3D).not.toHaveBeenCalled();
 
-    // Switch back to charts with optional 3D controls removed -> no throws
+    // Rendering results while the charts tab is active leaves it active
     await mod.switchTab('charts');
-    document.getElementById('view3dBulletSelect').remove();
     const resReq = {
       zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
       windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
