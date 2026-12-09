@@ -32,7 +32,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterAll(() => {
   jest.useRealTimers();
 });
 describe('ENH-3: global Metric/Imperial unit system', () => {

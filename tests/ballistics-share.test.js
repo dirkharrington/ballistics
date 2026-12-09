@@ -38,7 +38,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterAll(() => {
   jest.useRealTimers();
 });
 

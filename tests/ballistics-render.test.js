@@ -35,7 +35,7 @@ describe('shared render & tool card integration', () => {
     });
   });
 
-  afterEach(() => {
+  afterAll(() => {
     jest.useRealTimers();
   });
 
@@ -485,7 +485,7 @@ describe('S25-12: range card wiring', () => {
     history.replaceState(null, '', '/');
   });
 
-  afterEach(() => {
+  afterAll(() => {
     jest.useRealTimers();
   });
 

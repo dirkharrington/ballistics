@@ -32,7 +32,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterAll(() => {
   jest.useRealTimers();
 });
 describe('getBuiltInBullets', () => {

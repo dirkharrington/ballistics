@@ -80,7 +80,11 @@ function resetBallisticsTestState(mod, {
   mockChartDraw,
   simulateAsync,
 }) {
-  jest.useFakeTimers();
+  if (!Object.prototype.hasOwnProperty.call(setTimeout, 'clock')) {
+    jest.useFakeTimers();
+  } else {
+    jest.clearAllTimers();
+  }
   mountAppDOM();
   localStorage.clear();
   mod._resetState();

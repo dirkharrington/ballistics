@@ -32,7 +32,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterAll(() => {
   jest.useRealTimers();
 });
 describe('S23-4: MV truing wiring', () => {

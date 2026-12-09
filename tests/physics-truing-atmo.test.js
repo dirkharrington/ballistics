@@ -8,6 +8,7 @@ const {
   stationAirDensityRatio,
   integrateTrajectoryFps: _integrateWithExtras,
   soundSpeedFps,
+  findZeroAngleFps,
   solveTruedMV,
   solveTruedBC,
 } = require('../app/physics/engine.ts');
@@ -264,14 +265,18 @@ describe('S27-5: solveTruedMV & solveTruedBC worker solvers', () => {
     });
     expect(cliff === null || typeof cliff === 'number').toBe(true);
 
-    // zeroRangeMeters = 250 exceeds mvLow = 50 m/s reach so simulate throws and catch returns Infinity
+    // zeroRangeMeters = 160 at +45° exceeds mvLow = 50 m/s reach so simulate throws and catch returns Infinity
     const steepSolved = solveTruedMV({
       bullet,
-      req: { ...req, zeroRangeMeters: 250 },
-      rangeM: 250,
+      req: { ...req, zeroRangeMeters: 160, shootingAngleDegrees: 45 },
+      rangeM: 160,
       observedDropCm: 50000,
     });
     expect(steepSolved).toBeGreaterThan(50);
+
+    // Out-of-range hintAngle bypasses warm-start and exercises the fallback bracket path (line 481)
+    expect(findZeroAngleFps(2650, 0.475, 1.0, 328.084, 0.125, undefined, 0.6))
+      .toBeCloseTo(findZeroAngleFps(2650, 0.475, 1.0, 328.084, 0.125), 9);
   });
 
   test('solveTruedBC recovers known G1, G5, and G7 BCs cleanly even without catalog G7/G5 BC', () => {
