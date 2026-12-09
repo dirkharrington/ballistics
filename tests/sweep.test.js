@@ -13,6 +13,7 @@ jest.mock('../app/physics/engine-async.ts', () => ({
 }));
 
 const { simulateAsync } = require('../app/physics/engine-async.ts');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 const { TrajectoryInputError } = require('../app/physics/errors.ts');
 const { _resetChartState, _getChartMeta } = require('../app/charts.js');
 const {
@@ -22,37 +23,22 @@ const {
 } = require('../app/sweep.js');
 
 function buildSweepDOM() {
-  document.body.innerHTML = `
-    <input id="zeroRange" value="100" />
-    <input id="maxRange" value="500" />
-    <input id="windSpeed" value="10" />
-    <select id="windDir"><option value="90" selected>E</option></select>
-    <input id="altitude" value="0" />
-    <input id="temperature" value="15" />
-    <input id="step" value="25" />
-    <input id="sightHeight" value="38.1" />
-    <input id="shootingAngle" value="0" />
-    <select id="dragModel"><option value="G1" selected>G1</option></select>
-    <div id="sweepControls" style="display:none">
-      <select id="sweepParam">
-        <option value="wind" selected>Wind</option>
-        <option value="altitude">Altitude</option>
-        <option value="temperature">Temperature</option>
-      </select>
-      <button id="sweepBtn"><span>SWEEP</span></button>
-      <button id="clearSweepBtn" style="display:none"><span>CLEAR SWEEP</span></button>
-    </div>
-    <div id="simulationError" hidden></div>
-    <div id="emptyState" style="display:block"></div>
-    <div id="resultsContainer" style="display:none">
-      <div id="chartContainer"></div>
-      <div id="rangeReadout" style="display:none">
-        <span id="readoutRange"></span>
-        <button id="readoutPin">PIN</button>
-        <table><tbody id="readoutBody"></tbody></table>
-      </div>
-    </div>
-  `;
+  mountAppDOM();
+  const set = (id, value) => { document.getElementById(id).value = value; };
+  set('zeroRange', '100');
+  set('maxRange', '500');
+  set('windSpeed', '10');
+  set('windDir', '90');
+  set('altitude', '0');
+  set('temperature', '15');
+  set('step', '25');
+  set('sightHeight', '38.1');
+  set('shootingAngle', '0');
+  set('dragModel', 'G1');
+  set('sweepParam', 'wind');
+  document.getElementById('emptyState').style.display = 'block';
+  document.getElementById('resultsContainer').style.display = 'none';
+  document.getElementById('clearSweepBtn').style.display = 'none';
 }
 
 /** Create a test bullet. All params optional for backward compat. */
@@ -222,13 +208,11 @@ describe('runSweep & clearSweep', () => {
     await runSweep({ selectedIds: null, getBulletById: () => makeBullet() });
     expect(simulateAsync).not.toHaveBeenCalled();
 
-    // Missing bullet with button present and absent
+    // Missing bullet resets the button label
     await runSweep({ selectedIds: new Set(['missing']), getBulletById: () => null });
     expect(document.getElementById('sweepBtn').querySelector('span').textContent).toBe('SWEEP');
-    document.getElementById('sweepBtn').remove();
-    await runSweep({ selectedIds: new Set(['missing']), getBulletById: () => null });
 
-    // Success with #sweepBtn and #clearSweepBtn present resets button label and shows Clear button
+    // Success resets button label and shows Clear button
     buildSweepDOM();
     await runSweep({
       selectedIds: new Set(['308-win-168gr']),
@@ -236,16 +220,7 @@ describe('runSweep & clearSweep', () => {
     });
     expect(document.getElementById('sweepBtn').querySelector('span').textContent).toBe('SWEEP');
     expect(document.getElementById('clearSweepBtn').style.display).toBe('block');
-
-    // Success without sweepBtn / sweepParam / clearSweepBtn / nextSignal / onSweepStateChange
-    document.getElementById('sweepBtn').remove();
-    document.getElementById('sweepParam').remove();
-    document.getElementById('clearSweepBtn').remove();
-    await runSweep({
-      selectedIds: new Set(['308-win-168gr']),
-      getBulletById: () => makeBullet(),
-    });
-    expect(simulateAsync).toHaveBeenCalledTimes(10);
+    expect(simulateAsync).toHaveBeenCalledTimes(5);
 
     // AbortError is silently ignored; aborted signal after Promise.all returns early
     buildSweepDOM();
@@ -268,7 +243,7 @@ describe('runSweep & clearSweep', () => {
     });
     expect(stateSpy).not.toHaveBeenCalled();
 
-    // TrajectoryInputError resets button text and logs warning (with and without #sweepBtn)
+    // TrajectoryInputError resets button text and logs warning
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     simulateAsync.mockRejectedValueOnce(new TrajectoryInputError('maxRangeMeters', 'too big'));
     await runSweep({
@@ -277,13 +252,6 @@ describe('runSweep & clearSweep', () => {
     });
     expect(document.getElementById('sweepBtn').querySelector('span').textContent).toBe('SWEEP');
     expect(warnSpy).toHaveBeenCalled();
-
-    document.getElementById('sweepBtn').remove();
-    simulateAsync.mockRejectedValueOnce(new TrajectoryInputError('maxRangeMeters', 'too big'));
-    await runSweep({
-      selectedIds: new Set(['308-win-168gr']),
-      getBulletById: () => makeBullet(),
-    });
   });
 
   test('clearSweep updates state, hides clearSweepBtn, and calls renderResults', async () => {
@@ -302,7 +270,6 @@ describe('runSweep & clearSweep', () => {
     expect(document.getElementById('clearSweepBtn').style.display).toBe('none');
     expect(renderResults).toHaveBeenCalledWith([makeSweepResultList()[0]], {}, expect.any(AbortSignal));
 
-    document.getElementById('clearSweepBtn').remove();
     await clearSweep({
       lastResults: [makeSweepResultList()[0]],
       lastReq: { zeroRangeMeters: 200 },
@@ -744,16 +711,6 @@ describe('S: runSweep multi-bullet', () => {
       getBulletById: id => id === 'sa' ? bulA : bulB,
     });
     expect(simulateAsync).toHaveBeenCalledTimes(10); // 5 steps × 2 bullets
-
-    // Also run with no sweepBtn / no clearSweepBtn (covers null-btn branches in multi path)
-    document.getElementById('sweepBtn').remove();
-    document.getElementById('clearSweepBtn').remove();
-    simulateAsync.mockClear();
-    await runSweep({
-      selectedIds: new Set(['sa', 'sb']),
-      getBulletById: id => id === 'sa' ? bulA : bulB,
-    });
-    expect(simulateAsync).toHaveBeenCalledTimes(10);
   });
 
   test('S3: progressive rendering — partial snap renders before all settle; final order is bullet-major/step ascending', async () => {
@@ -1001,16 +958,6 @@ describe('S: runSweep multi-bullet', () => {
     expect(stateSpy).not.toHaveBeenCalled();
     expect(MockChart).not.toHaveBeenCalled();
     expect(document.getElementById('sweepBtn').querySelector('span').textContent).toBe('SWEEP');
-
-    // No sweepBtn — covers if (btn) false branch when final.length === 0
-    document.getElementById('sweepBtn').remove();
-    simulateAsync.mockClear();
-    simulateAsync.mockRejectedValue(new TrajectoryInputError('maxRangeMeters', 'all fail again'));
-    await runSweep({
-      selectedIds: new Set(['afa', 'afb']),
-      getBulletById: id => id === 'afa' ? bulA : bulB,
-    });
-    // No crash
   });
 
   test('S9: 1 of 2 missing → single path (5 calls, SWEEP_COLORS); both missing → reset label, 0 calls', async () => {
@@ -1328,9 +1275,7 @@ describe('clearSweep during a running sweep', () => {
   });
 
   test('a sweep started after clearing runs to completion', async () => {
-    document.getElementById('sweepBtn').remove();
-    await clearSweep(); // tolerates a missing Sweep button
-    buildSweepDOM();
+    await clearSweep();
     const stateSpy = jest.fn();
 
     await runSweep({
@@ -1449,12 +1394,6 @@ describe('BUG-SWEEP-STATE: sweep display and Clear', () => {
     await runSweep({ selectedIds: new Set(['a']), getBulletById: () => makeBullet('a', 'A') });
     await clearSweep({ lastResults: [makeSweepResultList()[0]] });
     expect(document.querySelectorAll('#chartContainer canvas')).toHaveLength(0);
-  });
-
-  test('coverage only: Clear Sweep tolerates a missing results container and empty state', async () => {
-    document.getElementById('resultsContainer').remove();
-    document.getElementById('emptyState').remove();
-    await expect(clearSweep()).resolves.toBeUndefined();
   });
 
   test('clearing hands its redraw a signal that a new sweep aborts', async () => {

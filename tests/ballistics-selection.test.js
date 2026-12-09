@@ -677,6 +677,8 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     document.getElementById('autoComputeToggle').checked = true;
     document.getElementById('clearSweepBtn').remove();
     document.getElementById('emptyState').remove();
+    // Keep the readout panel (a required element of charts.js) when its container goes away.
+    document.body.append(document.getElementById('rangeReadout'));
     document.getElementById('resultsContainer').remove();
     expect(() => mod.clearSelection()).not.toThrow();
     expect(mod._getState().lastResults).toHaveLength(0);

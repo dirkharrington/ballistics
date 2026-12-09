@@ -217,14 +217,7 @@ describe('D4: MPBR', () => {
 
 describe('D3 / D6: charts', () => {
   beforeEach(() => {
-    document.body.innerHTML = `
-      <span id="modelStatus"></span><div id="simulationError" hidden></div>
-      <div id="emptyState"></div>
-      <div id="resultsContainer">
-        <div id="chartContainer"></div>
-        <div id="rangeReadout"><span id="readoutRange"></span><button id="readoutPin"></button>
-          <table><tbody id="readoutBody"></tbody></table></div>
-      </div>`;
+    mountAppDOM();
   });
 
   const labels = id => _getChartState().charts[id].data.datasets.map(d => d.label);
