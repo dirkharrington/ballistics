@@ -154,7 +154,9 @@ describe('required-DOM contract (TEST-3)', () => {
   // document.getElementById appears only in app/dom.js.
   test('3. end state: no pending modules, and getElementById only in app/dom.js', () => {
     const lookingUp = pending.filter(f => /\bgetElementById\b/.test(source[f]) || hashSelectors(source[f]).length > 0
-      || [...source[f].matchAll(ANY_CALL)].length > 0);
+      || [...source[f].matchAll(ANY_CALL)].length > 0
+      || /\b(requireEl|optionalEl)\b/.test(source[f])
+      || /from\s*['"][^'"]*\/dom\.js['"]/.test(source[f]));
     expect(lookingUp).toEqual([]);
 
     const allSources = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
