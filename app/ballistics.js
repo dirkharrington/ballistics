@@ -1102,7 +1102,6 @@ function init() {
   });
   autoParamIds.forEach(id => {
     const el = document.getElementById(id);
-    if (!el) return;
     const onParamChange = () => {
       delete el.dataset.canonicalMetric;
       delete el.dataset.renderedDisplay;

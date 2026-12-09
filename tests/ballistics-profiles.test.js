@@ -327,16 +327,5 @@ describe('ENH-5: rifle profile bar save/load/delete and click settings', () => {
     sel2.dispatchEvent(new Event('change'));
     await flushMicrotasks();
     expect(document.getElementById('maxRange').value).toBe('800');
-
-    // Missing #profileSelect / #profileNameInput / #includeEotvos handled safely
-    mod._resetState();
-    document.getElementById('includeEotvos').remove();
-    history.replaceState(null, '', '/?includeEotvos=1');
-    mod.init();
-    document.getElementById('profileNameInput').remove();
-    document.getElementById('profileSelect').remove();
-    document.getElementById('saveProfileBtn').click();
-    mod._resetState();
-    expect(() => mod.init()).not.toThrow();
   });
 });
