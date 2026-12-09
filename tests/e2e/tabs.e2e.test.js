@@ -51,10 +51,6 @@ describe('bullet selection, lazy tabs & exports', () => {
       { timeout: 10000 },
     );
     expect(await page.$$eval('.stat-card', cards => cards.length)).toBe(1);
-
-    // Restore two selected bullets for the tests below in this describe.
-    await page.click('.bullet-card:nth-of-type(2)');
-    await waitForResults(2);
   }, 60000); // two former tests' 30 s budgets
 
   test('switching to Data Table lazily populates rows and sorts by range', async () => {

@@ -17,31 +17,25 @@ describe('drag model switching', () => {
       () => document.getElementById('modelStatus').textContent === 'MODEL: G7',
       { timeout: 2000 },
     );
-    const pillG7 = await page.$eval('#modelStatus', el => el.textContent);
-    expect(pillG7).toBe('MODEL: G7');
+    expect(await page.$eval('#modelStatus', el => el.textContent)).toBe('MODEL: G7');
 
-    // Switch to G5
-    await page.select('#dragModel', 'G5');
-    await page.waitForFunction(
-      () => document.getElementById('modelStatus').textContent === 'MODEL: G5',
-      { timeout: 2000 },
-    );
-    const pillG5 = await page.$eval('#modelStatus', el => el.textContent);
-    expect(pillG5).toBe('MODEL: G5');
-
-    // Switch back to G1 and wait for charts to finish
+    // Switch back to G1 — pill updates immediately
     await page.select('#dragModel', 'G1');
     await page.waitForFunction(
       () => document.getElementById('modelStatus').textContent === 'MODEL: G1',
       { timeout: 2000 },
     );
-    const pillG1 = await page.$eval('#modelStatus', el => el.textContent);
-    expect(pillG1).toBe('MODEL: G1');
-    await waitForResults(1);
+    expect(await page.$eval('#modelStatus', el => el.textContent)).toBe('MODEL: G1');
 
-    // S25-3: a G5 simulation on a catalog round completes with MODEL: G5 (no fallback)
+    // S25-3: switch to G5 — pill updates immediately and simulation completes with MODEL: G5 (no fallback)
     await page.$$eval('.stat-card', cs => cs.forEach(c => { c.dataset.stale = '1'; }));
     await page.select('#dragModel', 'G5');
+    await page.waitForFunction(
+      () => document.getElementById('modelStatus').textContent === 'MODEL: G5',
+      { timeout: 2000 },
+    );
+    expect(await page.$eval('#modelStatus', el => el.textContent)).toBe('MODEL: G5');
+
     await page.waitForFunction(
       () => document.querySelectorAll('.stat-card').length > 0 &&
             !document.querySelector('.stat-card[data-stale]'),
@@ -52,9 +46,6 @@ describe('drag model switching', () => {
     const pillTitle = await page.$eval('#modelStatus', el => el.title);
     expect(pillText).toBe('MODEL: G5');
     expect(pillTitle).toBe('');
-    // Reset to G1 so later describes see the default
-    await page.select('#dragModel', 'G1');
-    await waitForResults(1);
   }, 60000); // two former tests' 30 s budgets
 });
 
