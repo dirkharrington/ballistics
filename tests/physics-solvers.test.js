@@ -109,12 +109,13 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
     // Mirror §3.3: k = Cd*(CD_TO_RETARD*rho/bc)*v; ax = -vx*k; ay = -vy*k - 32.174
     // Uses vx < 50 stop (§3.4), fps G1 table at 15 °C, bracket [-0.05, 0.5]
     function refBisection(mvFps, bc, rho, zeroFt, sightHtFt) {
+      const { sqrt: _sqrt, cos: _cos, sin: _sin, abs: _abs } = Math;
       const CD_TO_RETARD = 2.08551e-4;
       const kDrag = CD_TO_RETARD * rho / bc;
       const last = G1_TABLE.length - 1;
       let dragIdx = last;
       function refInterpolateDrag(v) {
-        v = Math.abs(v);
+        v = _abs(v);
         if (v <= G1_TABLE[0][0]) return G1_TABLE[0][1];
         if (v >= G1_TABLE[last][0]) return G1_TABLE[last][1];
         while (dragIdx > 1 && G1_TABLE[dragIdx - 1][0] >= v) dragIdx--;
@@ -126,26 +127,26 @@ describe('PERF-16: findZeroAngleFps safeguarded secant solver', () => {
       let lo = -0.05, hi = 0.5;
       for (let i = 0; i < 50; i++) {
         const mid = (lo + hi) / 2;
-        let vx = mvFps * Math.cos(mid), vy = mvFps * Math.sin(mid), x = 0, y = 0;
+        let vx = mvFps * _cos(mid), vy = mvFps * _sin(mid), x = 0, y = 0;
         let prevX = 0, prevY = 0;
         dragIdx = last;
         while (x < zeroFt) {
-          const v1 = Math.sqrt(vx * vx + vy * vy);
+          const v1 = _sqrt(vx * vx + vy * vy);
           if (vx < 50) break;
           prevX = x;
           prevY = y;
           const k1 = refInterpolateDrag(v1) * kDrag * v1;
           const ax1 = -vx * k1, ay1 = -vy * k1 - 32.174;
           const vx2 = vx + 0.00025 * ax1, vy2 = vy + 0.00025 * ay1;
-          const v2 = Math.sqrt(vx2 * vx2 + vy2 * vy2);
+          const v2 = _sqrt(vx2 * vx2 + vy2 * vy2);
           const k2 = refInterpolateDrag(v2) * kDrag * v2;
           const ax2 = -vx2 * k2, ay2 = -vy2 * k2 - 32.174;
           const vx3 = vx + 0.00025 * ax2, vy3 = vy + 0.00025 * ay2;
-          const v3 = Math.sqrt(vx3 * vx3 + vy3 * vy3);
+          const v3 = _sqrt(vx3 * vx3 + vy3 * vy3);
           const k3 = refInterpolateDrag(v3) * kDrag * v3;
           const ax3 = -vx3 * k3, ay3 = -vy3 * k3 - 32.174;
           const vx4 = vx + 0.0005 * ax3, vy4 = vy + 0.0005 * ay3;
-          const v4 = Math.sqrt(vx4 * vx4 + vy4 * vy4);
+          const v4 = _sqrt(vx4 * vx4 + vy4 * vy4);
           const k4 = refInterpolateDrag(v4) * kDrag * v4;
           const ax4 = -vx4 * k4, ay4 = -vy4 * k4 - 32.174;
           x += (0.0005 / 6) * (vx + 2 * vx2 + 2 * vx3 + vx4);   // pre-update vx, vy (§2.2a)

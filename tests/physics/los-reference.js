@@ -17,6 +17,14 @@ const {
 } = require('../../app/physics/engine.ts');
 
 const FT_PER_M = 3.28084;
+const {
+  sqrt: _sqrt,
+  cos: _cos,
+  sin: _sin,
+  abs: _abs,
+  floor: _floor,
+  PI: _PI,
+} = Math;
 const CM_PER_FT = 30.48;
 const GRAVITY_FPS2 = 32.174;
 const EARTH_OMEGA_RADS = 7.2921e-5;
@@ -81,24 +89,24 @@ function losReference(bullet, params, rangesM, {
 
   const sightFt = (params.sightHeightMm ?? 38.1) / 25.4 / 12;
   const mvFps = bullet.muzzleVelocityMps * FT_PER_M;
-  const phi = (params.shootingAngleDegrees ?? 0) * Math.PI / 180;
-  const cosPhi = Math.cos(phi);
-  const sinPhi = Math.sin(phi);
+  const phi = (params.shootingAngleDegrees ?? 0) * _PI / 180;
+  const cosPhi = _cos(phi);
+  const sinPhi = _sin(phi);
   const kDrag = CD_TO_RETARD * rho / divisor;
-  const windDirRad = (params.windDirectionDeg ?? 90) * Math.PI / 180;
-  const crosswindFps = -params.windSpeedKph * 0.621371 * Math.sin(windDirRad) * 1.46667;
+  const windDirRad = (params.windDirectionDeg ?? 90) * _PI / 180;
+  const crosswindFps = -params.windSpeedKph * 0.621371 * _sin(windDirRad) * 1.46667;
 
   let startIdx = tblLast;
   while (startIdx > 1 && mvFps <= vArr[startIdx - 1]) startIdx--;
 
   function solveOwnZeroAngle() {
     const zeroFt = params.zeroRangeMeters * FT_PER_M;
-    const maxSteps = Math.floor(MAX_FLIGHT_SEC / dt);
+    const maxSteps = _floor(MAX_FLIGHT_SEC / dt);
     const halfDt = 0.5 * dt;
     const sixthDt = dt / 6;
 
     const evalZero = ang => {
-      let X = 0, Y = 0, vx = mvFps * Math.cos(ang), vy = mvFps * Math.sin(ang);
+      let X = 0, Y = 0, vx = mvFps * _cos(ang), vy = mvFps * _sin(ang);
       let prevX = 0, prevY = 0;
       let idx = startIdx;
       for (let s = 0; X < zeroFt && s < maxSteps; s++) {
@@ -106,7 +114,7 @@ function losReference(bullet, params, rangesM, {
         prevX = X;
         prevY = Y;
 
-        const v1 = Math.sqrt(vx * vx + vy * vy);
+        const v1 = _sqrt(vx * vx + vy * vy);
         let d1;
         if (v1 <= vMin) { idx = 1; d1 = cMin; }
         else if (v1 >= vMax) { idx = tblLast; d1 = cMax; }
@@ -119,7 +127,7 @@ function losReference(bullet, params, rangesM, {
         const ax1 = -k1 * vx, ay1 = -k1 * vy - GRAVITY_FPS2;
 
         const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
-        const v2 = Math.sqrt(vx2 * vx2 + vy2 * vy2);
+        const v2 = _sqrt(vx2 * vx2 + vy2 * vy2);
         let i2 = idx, d2;
         if (v2 <= vMin) d2 = cMin;
         else if (v2 >= vMax) d2 = cMax;
@@ -132,7 +140,7 @@ function losReference(bullet, params, rangesM, {
         const ax2 = -k2 * vx2, ay2 = -k2 * vy2 - GRAVITY_FPS2;
 
         const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
-        const v3 = Math.sqrt(vx3 * vx3 + vy3 * vy3);
+        const v3 = _sqrt(vx3 * vx3 + vy3 * vy3);
         let i3 = idx, d3;
         if (v3 <= vMin) d3 = cMin;
         else if (v3 >= vMax) d3 = cMax;
@@ -145,7 +153,7 @@ function losReference(bullet, params, rangesM, {
         const ax3 = -k3 * vx3, ay3 = -k3 * vy3 - GRAVITY_FPS2;
 
         const vx4 = vx + dt * ax3, vy4 = vy + dt * ay3;
-        const v4 = Math.sqrt(vx4 * vx4 + vy4 * vy4);
+        const v4 = _sqrt(vx4 * vx4 + vy4 * vy4);
         let i4 = idx, d4;
         if (v4 <= vMin) d4 = cMin;
         else if (v4 >= vMax) d4 = cMax;
@@ -193,7 +201,7 @@ function losReference(bullet, params, rangesM, {
   } else {
     zeroAngle = solveOwnZeroAngle();
   }
-  const muzzleAlongFps = mvFps * Math.cos(zeroAngle);
+  const muzzleAlongFps = mvFps * _cos(zeroAngle);
 
   // Gravity in earth axes. The along-path part is scaled by `alongGravity` for wrong variants.
   const along = GRAVITY_FPS2 * sinPhi;
@@ -206,17 +214,17 @@ function losReference(bullet, params, rangesM, {
 
   let omX = 0, omY = 0, omZ = 0;
   if (coriolis) {
-    const latRad = coriolis.latDeg * Math.PI / 180;
-    const azRad = coriolis.azDeg * Math.PI / 180;
+    const latRad = coriolis.latDeg * _PI / 180;
+    const azRad = coriolis.azDeg * _PI / 180;
     const alongFactor = coriolis.omegaAlongTrack ?? 1;
-    omX = alongFactor * EARTH_OMEGA_RADS * Math.cos(latRad) * Math.cos(azRad);
-    omY = EARTH_OMEGA_RADS * Math.sin(latRad);
-    omZ = -EARTH_OMEGA_RADS * Math.cos(latRad) * Math.sin(azRad);
+    omX = alongFactor * EARTH_OMEGA_RADS * _cos(latRad) * _cos(azRad);
+    omY = EARTH_OMEGA_RADS * _sin(latRad);
+    omZ = -EARTH_OMEGA_RADS * _cos(latRad) * _sin(azRad);
   }
 
   let X = 0, Y = 0, Z = 0;
-  let vx = mvFps * Math.cos(phi + zeroAngle);
-  let vy = mvFps * Math.sin(phi + zeroAngle);
+  let vx = mvFps * _cos(phi + zeroAngle);
+  let vy = mvFps * _sin(phi + zeroAngle);
   let vz = 0;
 
   let prevX = 0, prevY = 0, prevZ = 0, prevVx = vx, prevVy = vy, prevS = 0, prevT = 0;
@@ -237,7 +245,7 @@ function losReference(bullet, params, rangesM, {
   };
 
   for (let step = 1; step <= totalSteps && out.length < nRanges; step++) {
-    const sp1 = Math.sqrt(vx * vx + vy * vy);
+    const sp1 = _sqrt(vx * vx + vy * vy);
     if (sp1 <= vMin) idx = 1;
     else if (sp1 >= vMax) idx = tblLast;
     else {
@@ -251,21 +259,21 @@ function losReference(bullet, params, rangesM, {
     const az1 = -k1 * (vz - odeWindFps) - 2 * (omX * vy - omY * vx);
 
     const x2vx = vx + halfDt * ax1, x2vy = vy + halfDt * ay1, x2vz = vz + halfDt * az1;
-    const sp2 = Math.sqrt(x2vx * x2vx + x2vy * x2vy);
+    const sp2 = _sqrt(x2vx * x2vx + x2vy * x2vy);
     const k2 = kDrag * evalDrag(sp2, idx) * sp2;
     const ax2 = -k2 * x2vx + gx - 2 * (omY * x2vz - omZ * x2vy);
     const ay2 = -k2 * x2vy + gy - 2 * (omZ * x2vx - omX * x2vz);
     const az2 = -k2 * (x2vz - odeWindFps) - 2 * (omX * x2vy - omY * x2vx);
 
     const x3vx = vx + halfDt * ax2, x3vy = vy + halfDt * ay2, x3vz = vz + halfDt * az2;
-    const sp3 = Math.sqrt(x3vx * x3vx + x3vy * x3vy);
+    const sp3 = _sqrt(x3vx * x3vx + x3vy * x3vy);
     const k3 = kDrag * evalDrag(sp3, idx) * sp3;
     const ax3 = -k3 * x3vx + gx - 2 * (omY * x3vz - omZ * x3vy);
     const ay3 = -k3 * x3vy + gy - 2 * (omZ * x3vx - omX * x3vz);
     const az3 = -k3 * (x3vz - odeWindFps) - 2 * (omX * x3vy - omY * x3vx);
 
     const x4vx = vx + dt * ax3, x4vy = vy + dt * ay3, x4vz = vz + dt * az3;
-    const sp4 = Math.sqrt(x4vx * x4vx + x4vy * x4vy);
+    const sp4 = _sqrt(x4vx * x4vx + x4vy * x4vy);
     const k4 = kDrag * evalDrag(sp4, idx) * sp4;
     const ax4 = -k4 * x4vx + gx - 2 * (omY * x4vz - omZ * x4vy);
     const ay4 = -k4 * x4vy + gy - 2 * (omZ * x4vx - omX * x4vz);
@@ -294,8 +302,8 @@ function losReference(bullet, params, rangesM, {
     if (out.length < nRanges && rangesM[out.length] * FT_PER_M <= s) {
       const prevPathCm = (-prevX * sinPhi + prevY * cosPhi - sightFt) * CM_PER_FT;
       const nextPathCm = (-X * sinPhi + Y * cosPhi - sightFt) * CM_PER_FT;
-      const prevSpeedMps = Math.sqrt(prevVx * prevVx + prevVy * prevVy) / FT_PER_M;
-      const nextSpeedMps = Math.sqrt(vx * vx + vy * vy) / FT_PER_M;
+      const prevSpeedMps = _sqrt(prevVx * prevVx + prevVy * prevVy) / FT_PER_M;
+      const nextSpeedMps = _sqrt(vx * vx + vy * vy) / FT_PER_M;
       const prevAlongMps = (prevVx * cosPhi + prevVy * sinPhi) / FT_PER_M;
       const nextAlongMps = (vx * cosPhi + vy * sinPhi) / FT_PER_M;
       const prevLateralCm = prevZ * CM_PER_FT;
@@ -338,11 +346,11 @@ function losReference(bullet, params, rangesM, {
 
 /** Rounding-derived tolerances of §3.3a: output rounding plus 0.05 m of `rangeMeters` rounding. */
 const TOLERANCES = {
-  dropCm: { ref: 'pathCm', allowed: r => 0.06 + 5 * Math.abs(r.pathSlope) + 1e-5 * Math.abs(r.pathCm) },
-  velocityMps: { ref: 'speedMps', allowed: r => 0.06 + 0.05 * Math.abs(r.speedSlope) },
+  dropCm: { ref: 'pathCm', allowed: r => 0.06 + 5 * _abs(r.pathSlope) + 1e-5 * _abs(r.pathCm) },
+  velocityMps: { ref: 'speedMps', allowed: r => 0.06 + 0.05 * _abs(r.speedSlope) },
   timeOfFlightSec: { ref: 'tofSec', allowed: r => 0.00006 + 0.05 / r.speedMps },
-  windDriftCm: { ref: 'windCm', allowed: r => 0.06 + 5 * Math.abs(r.windSlope) },
-  coriolisDeflectionCm: { ref: 'lateralCm', allowed: r => 0.06 + 5 * Math.abs(r.lateralSlope) },
+  windDriftCm: { ref: 'windCm', allowed: r => 0.06 + 5 * _abs(r.windSlope) },
+  coriolisDeflectionCm: { ref: 'lateralCm', allowed: r => 0.06 + 5 * _abs(r.lateralSlope) },
 };
 
 const MAIN_FIELDS = ['dropCm', 'velocityMps', 'timeOfFlightSec', 'windDriftCm'];
@@ -355,7 +363,7 @@ function referenceMisses(points, reference, fields = MAIN_FIELDS) {
       const { ref, allowed } = TOLERANCES[field];
       const r = reference[i];
       // `!(<=)` also reports a range the reference never reached
-      if (!(r !== undefined && Math.abs(point[field] - r[ref]) <= allowed(r))) {
+      if (!(r !== undefined && _abs(point[field] - r[ref]) <= allowed(r))) {
         misses.push({
           range: point.rangeMeters, field, engine: point[field],
           reference: r?.[ref], allowed: r && allowed(r),
