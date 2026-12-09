@@ -25,6 +25,13 @@ const SUITE_WEIGHTS = {
   'charts.test.js': 900,
   'packed-points.test.ts': 800,
   'table.test.js': 750,
+  'static-hygiene.test.js': 720,
+  'view3d.test.js': 700,
+  'custom-bullets.test.js': 680,
+  'sweep.test.js': 660,
+  'wind-direction.test.js': 640,
+  'sweep-chartjs.test.js': 620,
+  'bullet-catalog.test.js': 600,
 };
 
 function suiteWeight(test) {
