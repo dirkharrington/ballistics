@@ -11,8 +11,8 @@ const ROOT = path.resolve(__dirname, '..');
 const APP_DIR = path.join(ROOT, 'app');
 const REASONS = ['boot-probe', 'state-dependent', 'focus-fallback', 'optional-ui'];
 
-const LITERAL_CALL = /\b(requireEl|optionalEl|getElementById)\(\s*(['"`])([A-Za-z][\w:.-]*)\2\s*\)/g;
-const ANY_CALL = /\b(requireEl|optionalEl|getElementById)\(/g;
+const LITERAL_CALL = /\b(requireEl|optionalEl|getElementById)\s*\(\s*(['"`])([A-Za-z][\w:.-]*)\2\s*\)/g;
+const ANY_CALL = /\b(requireEl|optionalEl|getElementById)\s*\(/g;
 const HASH_SELECTOR = /querySelector(?:All)?\(\s*(['"`])#([A-Za-z][\w-]*)/g;
 
 function walk(dir) {
@@ -76,7 +76,11 @@ describe('required-DOM contract (TEST-3)', () => {
       const src = source[f];
       const literal = [...src.matchAll(LITERAL_CALL)];
       if (/\bgetElementById\b/.test(src)) problems.push(`${f}: contains a getElementById token`);
-      const noImport = src.replace(/^import\s*\{[^}]*\}\s*from\s*['"][^'"]*dom\.js['"];?/m, '');
+      const importRe = /^import\s*\{([^}]*)\}\s*from\s*['"][^'"]*dom\.js['"];?/m;
+      const noImport = src.replace(importRe, '');
+      if (/\bas\b/.test(src.match(importRe)?.[1] ?? '')) {
+        problems.push(`${f}: renames an import from app/dom.js (aliases are forbidden)`);
+      }
       if (/\b(requireEl|optionalEl)\b(?!\s*\()/.test(noImport)) {
         problems.push(`${f}: references requireEl/optionalEl without calling it (aliases are forbidden)`);
       }
@@ -103,7 +107,7 @@ describe('required-DOM contract (TEST-3)', () => {
       if (dynamicSites !== declared) {
         problems.push(`${f}: ${dynamicSites} dynamic lookups in source, ${declared} declared in DYNAMIC`);
       }
-      if (/\brequireEl\([^)]*\)\s*\?\./.test(src)) problems.push(`${f}: uses ?. on a requireEl result`);
+      if (/\brequireEl\s*\([^)]*\)\s*\?\./.test(src)) problems.push(`${f}: uses ?. on a requireEl result`);
       for (const id of hashSelectors(src)) {
         if (!knownElsewhere(id)) problems.push(`${f}: selector #${id} is not in index.html, RUNTIME or OPTIONAL`);
       }

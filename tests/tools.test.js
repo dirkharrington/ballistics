@@ -835,7 +835,7 @@ describe('renderDopeCard', () => {
     });
 
     test('uses the simulated speed, not a changed live input', () => {
-      document.body.insertAdjacentHTML('beforeend', '<input id="windSpeed" value="12">');
+      document.getElementById('windSpeed').value = '12';
       renderDopeCard([windy(12)], { windSpeedKph: 40 }, 'metric');
       document.getElementById('windSpeed').value = '40';
       const sel = document.getElementById('clickValue');
@@ -1337,15 +1337,11 @@ describe('initMpbrTool and renderMpbrTool', () => {
     }));
 
     // MOA / MRAD calculator in imperial
-    document.body.insertAdjacentHTML('beforeend', `
-      <input id="toolDrop" value="-10" />
-      <input id="toolRange" value="100" />
-      <button id="toolCalcBtn"></button>
-      <div id="toolResults"></div>
-    `);
+    document.getElementById('toolDrop').value = '-10';
+    document.getElementById('toolRange').value = '100';
     initTools();
     document.getElementById('toolCalcBtn').click();
-    expect(document.getElementById('toolResults').textContent).toContain('MOA');
+    expect(document.getElementById('toolResults').textContent).toBe('MOA9.55MRAD2.78');
 
     // Default reset back to metric
     setToolsUnitSystem();
