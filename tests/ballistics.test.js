@@ -887,14 +887,6 @@ describe('MH-3: renderResults calls renderDopeCard', () => {
 // hiding #sweepControls is covered by "MH-4: toggleBullet calls
 // updateSweepButtonVisibility" below.
 
-describe('MH-4: updateSweepButtonVisibility', () => {
-  test('is a no-op when sweepControls element is absent', () => {
-    document.getElementById('sweepControls').remove();
-    mod._setSelectedIds(new Set(['308-win-168gr']));
-    expect(() => mod.updateSweepButtonVisibility()).not.toThrow();
-  });
-});
-
 // ─────────────────────────────────────────────────────────────────────────────
 // MH-4: runSweep (delegates to lazy-loaded app/sweep.js)
 
@@ -1295,7 +1287,7 @@ describe('S26-6: non-blocking busy progress indicator', () => {
     expect(emptyP.textContent).toBe('Select rounds to compute trajectories');
   });
 
-  test('clears busy state cleanly when simulation throws TrajectoryInputError or missing optional DOM', async () => {
+  test('clears busy state cleanly when simulation throws TrajectoryInputError and then runs cleanly again', async () => {
     const { TrajectoryInputError } = require('../app/physics/errors.ts');
     mod.init();
     mod._setSelectedIds(new Set(['308-win-168gr']));
@@ -1306,9 +1298,7 @@ describe('S26-6: non-blocking busy progress indicator', () => {
     const bar = document.getElementById('computeProgress');
     expect(bar.classList.contains('active')).toBe(false);
 
-    // Works cleanly when optional #computeProgress and #emptyState p are absent
-    bar.remove();
-    document.querySelector('#emptyState p').remove();
+    // A later successful run leaves the busy state cleared
     simulateAsync.mockImplementationOnce(() => Promise.resolve(simulate(mod.getBuiltInBullets()[0], validSimParams)));
     await mod.runSimulation();
     jest.runAllTimers();
@@ -1412,13 +1402,6 @@ describe('ELEV-2: import notice', () => {
     expect(notice().hidden).toBe(true);
     expect(notice().childElementCount).toBe(0);
     expect(document.activeElement).toBe(document.getElementById('importJsonBtn'));
-  });
-
-  test('Got it falls back to the body without an import button', async () => {
-    await importPayload([legacy()]);
-    document.getElementById('importJsonBtn').remove();
-    expect(() => document.getElementById('importNoticeDismiss').click()).not.toThrow();
-    expect(notice().hidden).toBe(true);
   });
 
   test('is cleared at the start of the next simulation', async () => {

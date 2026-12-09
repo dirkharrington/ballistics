@@ -666,7 +666,7 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     expect(JSON.parse(localStorage.getItem(PREF_KEYS.selectedIds))).toEqual([]);
   });
 
-  test('clearSelection handles missing optional DOM elements cleanly and preserves results when autoCompute off', () => {
+  test('clearSelection preserves results when autoCompute is off and empties them when it is on', () => {
     mod._setBullets(mod.getBuiltInBullets());
     mod._setSelectedIds(new Set(['308-win-168gr']));
     mod._setLastResults([{ bullet: mod.getBuiltInBullets()[0], points: [] }]);
@@ -674,15 +674,10 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     mod.clearSelection();
     expect(mod._getState().lastResults).toHaveLength(1);
 
-    // With autoCompute on and missing clearSweepBtn / emptyState / resultsContainer
+    // With autoCompute on, clearing the selection empties the results
     mod._setSelectedIds(new Set(['308-win-168gr']));
     document.getElementById('autoComputeToggle').checked = true;
-    document.getElementById('clearSweepBtn').remove();
-    document.getElementById('emptyState').remove();
-    // Keep the readout panel (a required element of charts.js) when its container goes away.
-    document.body.append(document.getElementById('rangeReadout'));
-    document.getElementById('resultsContainer').remove();
-    expect(() => mod.clearSelection()).not.toThrow();
+    mod.clearSelection();
     expect(mod._getState().lastResults).toHaveLength(0);
   });
 
@@ -815,6 +810,15 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     expect(cards[5].getAttribute('tabindex')).toBe('0');
   });
 
+  test('selecting a bullet does not schedule a simulation while auto-compute is off', () => {
+    localStorage.setItem(AUTO_COMPUTE_KEY, 'false');
+    mod.init();
+    simulateAsync.mockClear();
+    mod.toggleBullet('308-win-168gr');
+    jest.advanceTimersByTime(300);
+    expect(simulateAsync).not.toHaveBeenCalled();
+  });
+
   test('debounced auto-compute runs after 250ms on param/selection changes and respects toggle', async () => {
     // Saved preference 'false' disables auto-compute
     localStorage.setItem(AUTO_COMPUTE_KEY, 'false');
@@ -896,10 +900,7 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
       Object.defineProperty(window, 'localStorage', { value: origLS, configurable: true, writable: true });
     }
     mod._resetState();
-    ['autoComputeToggle'].forEach(id => {
-      document.getElementById(id)?.remove();
-    });
-    expect(() => mod.init()).not.toThrow();
+    mod.init();
 
     // Card with empty DOM elements handles _syncBuiltInRovingTabindex and limit timer cleanup in _resetState
     mod._setBullets([]);
@@ -1178,14 +1179,6 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     await settle();
     expect(sweepCanvases()).toBe(0);
     expect(document.getElementById('dropChart')).not.toBeNull();
-  });
-
-  test('coverage only (passes without the fix): a normal run tolerates a missing Sweep button', async () => {
-    startWith([ID_A]);
-    document.getElementById('sweepBtn').remove();
-    await mod.runSimulation();
-    await settle();
-    expect(mod._getState().lastResults).toHaveLength(1);
   });
 
   test("Clear's redraw is cancelled by a new sweep", async () => {

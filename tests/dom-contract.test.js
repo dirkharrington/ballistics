@@ -149,4 +149,22 @@ describe('required-DOM contract (TEST-3)', () => {
 
     expect(problems).toEqual([]);
   });
+
+  // Phase 5 end state (section 5.2): every module that looks anything up is migrated, so
+  // document.getElementById appears only in app/dom.js.
+  test('3. end state: no pending modules, and getElementById only in app/dom.js', () => {
+    const lookingUp = pending.filter(f => /\bgetElementById\b/.test(source[f]) || hashSelectors(source[f]).length > 0
+      || [...source[f].matchAll(ANY_CALL)].length > 0);
+    expect(lookingUp).toEqual([]);
+
+    const allSources = (dir) => fs.readdirSync(dir, { withFileTypes: true }).flatMap(entry => {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) return allSources(full);
+      return /\.(js|ts|mjs|cjs)$/.test(entry.name) ? [full] : [];
+    });
+    const offenders = allSources(APP_DIR)
+      .map(full => path.relative(ROOT, full).split(path.sep).join('/'))
+      .filter(rel => rel !== 'app/dom.js' && /\bgetElementById\b/.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
+    expect(offenders).toEqual([]);
+  });
 });
