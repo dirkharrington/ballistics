@@ -6,6 +6,33 @@ const { CUSTOM_BULLETS_KEY } = require('../../app/custom-bullets.js');
 
 let _cachedBodyHtml = null;
 let _cachedBodyNode = null;
+let _templateEls = null;
+let _templateHuge = null;
+let _templateAttrs = null;
+let _templateAttrMaps = null;
+let _tmplFormDefaults = null;
+
+let _liveBody = null;
+let _liveToIdx = null;
+let _liveFormCtrls = [];
+let _observer = null;
+let _pendingRecords = [];
+let _listenerHooked = false;
+let _trackingListeners = false;
+let _bodyListenerDirty = false;
+const _listenerDirty = new Set();
+
+const OBSERVER_OPTS = {
+  subtree: true,
+  childList: true,
+  attributes: true,
+  characterData: true,
+};
+
+function _isFormTag(el) {
+  const tag = el.tagName;
+  return tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+}
 
 function _stripInertWhitespaceAndComments(root) {
   const stack = [root];
@@ -43,7 +70,238 @@ function _ensureAppBody() {
     _stripInertWhitespaceAndComments(doc.body);
     _cachedBodyNode = doc.body;
     _cachedBodyHtml = doc.body.innerHTML;
+
+    const els = [];
+    function collect(el) {
+      const idx = els.length;
+      els.push(el);
+      for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
+        collect(c);
+      }
+      return idx;
+    }
+    collect(_cachedBodyNode);
+
+    const n = els.length;
+    _templateEls = els;
+    _templateHuge = new Uint8Array(n);
+    _templateAttrs = new Array(n);
+    _templateAttrMaps = new Array(n);
+
+    for (let i = 0; i < n; i++) {
+      const el = els[i];
+      _templateHuge[i] = (
+        i === 0 || el.children.length > 15 || el.id === 'sidebar' || el.tagName === 'MAIN'
+      ) ? 1 : 0;
+      const pairs = [];
+      const map = new Map();
+      for (let j = 0; j < el.attributes.length; j++) {
+        const { name, value } = el.attributes[j];
+        pairs.push([name, value]);
+        map.set(name, value);
+      }
+      _templateAttrs[i] = pairs;
+      _templateAttrMaps[i] = map;
+    }
   }
+}
+
+function _installListenerHook() {
+  if (_listenerHooked) return;
+  _listenerHooked = true;
+  const origAdd = Element.prototype.addEventListener;
+  Element.prototype.addEventListener = function addEventListenerHook(type, listener, options) {
+    if (_trackingListeners && _liveBody) {
+      const hasSignal = options && typeof options === 'object' && options.signal;
+      if (!hasSignal) {
+        if (this === _liveBody) {
+          _bodyListenerDirty = true;
+        } else if (this.isConnected && _liveBody.contains(this)) {
+          _listenerDirty.add(this);
+        }
+      }
+    }
+    return origAdd.call(this, type, listener, options);
+  };
+}
+
+function _indexLiveSubtree(rootEl, startIdx, addedFormCtrls) {
+  let offset = 0;
+  function walk(el) {
+    const idx = startIdx + offset++;
+    _liveToIdx.set(el, idx);
+    if (_isFormTag(el)) {
+      if (_tmplFormDefaults === null) {
+        _liveFormCtrls.push({ el, idx });
+      } else {
+        addedFormCtrls.push({ el, idx });
+      }
+    }
+    for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
+      walk(c);
+    }
+  }
+  walk(rootEl);
+}
+
+function _snapshotFormDefaults() {
+  if (_tmplFormDefaults !== null) return;
+  _tmplFormDefaults = new Map();
+  for (const { el, idx } of _liveFormCtrls) {
+    const isCheck = el.tagName === 'INPUT' && (el.type === 'checkbox' || el.type === 'radio');
+    _tmplFormDefaults.set(idx, {
+      isCheck,
+      value: el.value,
+      checked: el.checked,
+      selectedIndex: el.tagName === 'SELECT' ? el.selectedIndex : -1,
+      disabled: el.disabled,
+    });
+  }
+}
+
+function _resetFormCtrls() {
+  for (let i = 0; i < _liveFormCtrls.length; i++) {
+    const { el, idx } = _liveFormCtrls[i];
+    const def = _tmplFormDefaults.get(idx);
+    if (!def) continue;
+    if (el.tagName === 'INPUT' && el.type === 'file' && Object.prototype.hasOwnProperty.call(el, 'files')) {
+      const desc = Object.getOwnPropertyDescriptor(el, 'files');
+      if (!desc || !desc.configurable) return false;
+      delete el.files;
+    }
+    if (el.disabled !== def.disabled) el.disabled = def.disabled;
+    if (def.isCheck) {
+      if (el.checked !== def.checked) el.checked = def.checked;
+    } else if (el.tagName === 'SELECT') {
+      if (el.value !== def.value) el.value = def.value;
+      if (el.selectedIndex !== def.selectedIndex) el.selectedIndex = def.selectedIndex;
+    } else if (el.value !== def.value) {
+      el.value = def.value;
+    }
+  }
+  return true;
+}
+
+function _fullMount() {
+  _trackingListeners = false;
+  if (_observer) _observer.disconnect();
+  _pendingRecords.length = 0;
+  const clone = _cachedBodyNode.cloneNode(true);
+  document.body.replaceWith(clone);
+  _liveBody = document.body;
+  _liveToIdx = new WeakMap();
+  _liveFormCtrls = [];
+  const added = [];
+  _indexLiveSubtree(_liveBody, 0, added);
+  if (_tmplFormDefaults === null) {
+    _snapshotFormDefaults();
+  } else {
+    _liveFormCtrls = added;
+  }
+  _listenerDirty.clear();
+  _bodyListenerDirty = false;
+  _installListenerHook();
+  _trackingListeners = true;
+  if (!_observer) {
+    _observer = new MutationObserver(recs => {
+      for (let i = 0; i < recs.length; i++) _pendingRecords.push(recs[i]);
+    });
+  }
+  _observer.observe(_liveBody, OBSERVER_OPTS);
+}
+
+function _syncAttributes(el, idx) {
+  const expectedMap = _templateAttrMaps[idx];
+  const expectedPairs = _templateAttrs[idx];
+  for (let i = el.attributes.length - 1; i >= 0; i--) {
+    const attrName = el.attributes[i].name;
+    if (!expectedMap.has(attrName)) {
+      el.removeAttribute(attrName);
+    }
+  }
+  for (let i = 0; i < expectedPairs.length; i++) {
+    const [name, val] = expectedPairs[i];
+    if (el.getAttribute(name) !== val) {
+      el.setAttribute(name, val);
+    }
+  }
+}
+
+function _mountTargeted() {
+  if (!_liveBody || document.body !== _liveBody || !_observer) return false;
+  if (_bodyListenerDirty) return false;
+
+  const tail = _observer.takeRecords();
+  const records = _pendingRecords.length > 0 ? _pendingRecords.splice(0).concat(tail) : tail;
+  const childDirty = new Set();
+  const attrDirty = new Set();
+
+  for (const el of _listenerDirty) {
+    if (!el.isConnected) continue;
+    let anc = el;
+    while (anc && !_liveToIdx.has(anc)) anc = anc.parentElement;
+    if (!anc || anc === _liveBody) return false;
+    childDirty.add(anc);
+  }
+
+  for (let i = 0; i < records.length; i++) {
+    const rec = records[i];
+    const t = rec.target;
+    if (t === _liveBody) return false;
+    if (!t.isConnected) continue;
+    let anc = t.nodeType === 1 ? t : t.parentElement;
+    while (anc && !_liveToIdx.has(anc)) anc = anc.parentElement;
+    if (!anc || anc === _liveBody) return false;
+    if (rec.type === 'attributes' && anc === t) {
+      attrDirty.add(anc);
+    } else {
+      childDirty.add(anc);
+    }
+  }
+
+  if (childDirty.size > 40) return false;
+  for (const el of childDirty) {
+    const idx = _liveToIdx.get(el);
+    if (idx === undefined || _templateHuge[idx]) return false;
+  }
+
+  _trackingListeners = false;
+  _observer.disconnect();
+
+  const addedFormCtrls = [];
+  let replacedAny = false;
+  for (const el of childDirty) {
+    if (!el.isConnected) continue;
+    const idx = _liveToIdx.get(el);
+    const fresh = _templateEls[idx].cloneNode(true);
+    el.replaceWith(fresh);
+    _indexLiveSubtree(fresh, idx, addedFormCtrls);
+    replacedAny = true;
+  }
+
+  if (replacedAny && addedFormCtrls.length > 0) {
+    _liveFormCtrls = _liveFormCtrls
+      .filter(entry => entry.el.isConnected)
+      .concat(addedFormCtrls.filter(entry => entry.el.isConnected));
+  } else if (replacedAny) {
+    _liveFormCtrls = _liveFormCtrls.filter(entry => entry.el.isConnected);
+  }
+
+  for (const el of attrDirty) {
+    if (!el.isConnected || childDirty.has(el)) continue;
+    const idx = _liveToIdx.get(el);
+    if (idx !== undefined) _syncAttributes(el, idx);
+  }
+
+  if (!_resetFormCtrls()) {
+    return false;
+  }
+
+  _listenerDirty.clear();
+  _bodyListenerDirty = false;
+  _trackingListeners = true;
+  _observer.observe(_liveBody, OBSERVER_OPTS);
+  return true;
 }
 
 function getAppBodyHtml() {
@@ -54,7 +312,9 @@ function getAppBodyHtml() {
 /** Populate `document.body` with the real `app/index.html` application markup. */
 function mountAppDOM() {
   _ensureAppBody();
-  document.body.replaceWith(_cachedBodyNode.cloneNode(true));
+  if (!_mountTargeted()) {
+    _fullMount();
+  }
 }
 
 /** Apply standard jsdom globals needed by ballistics test suites and return async flush helper. */

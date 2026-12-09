@@ -11,6 +11,7 @@
   },
   "jest": {
     "maxWorkers": "70%",
+    "testSequencer": "<rootDir>/scripts/jest-sequencer.cjs",
     "globalSetup": "<rootDir>/scripts/jest-run-precompile.cjs",
     "globalTeardown": "<rootDir>/scripts/jest-run-cleanup.cjs",
     "testEnvironment": "jsdom",
@@ -29,6 +30,10 @@
     ],
     "cacheDirectory": ".jest-cache",
     "coverageDirectory": "coverage",
+    "coverageReporters": [
+      "text-summary",
+      "lcovonly"
+    ],
     "collectCoverageFrom": [
       "app/sw.js",
       "app/drag-csv.js",
