@@ -19,8 +19,8 @@ let _observer = null;
 let _pendingRecords = [];
 let _listenerHooked = false;
 let _trackingListeners = false;
-let _bodyListenerDirty = false;
-const _listenerDirty = new Set();
+let _origRemoveListener = null;
+const _trackedListeners = [];
 
 const OBSERVER_OPTS = {
   subtree: true,
@@ -110,19 +110,25 @@ function _installListenerHook() {
   if (_listenerHooked) return;
   _listenerHooked = true;
   const origAdd = Element.prototype.addEventListener;
+  _origRemoveListener = Element.prototype.removeEventListener;
   Element.prototype.addEventListener = function addEventListenerHook(type, listener, options) {
     if (_trackingListeners && _liveBody) {
       const hasSignal = options && typeof options === 'object' && options.signal;
-      if (!hasSignal) {
-        if (this === _liveBody) {
-          _bodyListenerDirty = true;
-        } else if (this.isConnected && _liveBody.contains(this)) {
-          _listenerDirty.add(this);
-        }
+      if (!hasSignal && (this === _liveBody || (this.isConnected && _liveBody.contains(this)))) {
+        _trackedListeners.push([this, type, listener, options]);
       }
     }
     return origAdd.call(this, type, listener, options);
   };
+}
+
+function _clearTrackedListeners() {
+  if (!_origRemoveListener || _trackedListeners.length === 0) return;
+  for (let i = 0; i < _trackedListeners.length; i++) {
+    const [el, type, listener, options] = _trackedListeners[i];
+    _origRemoveListener.call(el, type, listener, options);
+  }
+  _trackedListeners.length = 0;
 }
 
 function _indexLiveSubtree(rootEl, startIdx, addedFormCtrls) {
@@ -186,6 +192,7 @@ function _fullMount() {
   _trackingListeners = false;
   if (_observer) _observer.disconnect();
   _pendingRecords.length = 0;
+  _clearTrackedListeners();
   const clone = _cachedBodyNode.cloneNode(true);
   document.body.replaceWith(clone);
   _liveBody = document.body;
@@ -198,8 +205,6 @@ function _fullMount() {
   } else {
     _liveFormCtrls = added;
   }
-  _listenerDirty.clear();
-  _bodyListenerDirty = false;
   _installListenerHook();
   _trackingListeners = true;
   if (!_observer) {
@@ -229,20 +234,11 @@ function _syncAttributes(el, idx) {
 
 function _mountTargeted() {
   if (!_liveBody || document.body !== _liveBody || !_observer) return false;
-  if (_bodyListenerDirty) return false;
 
   const tail = _observer.takeRecords();
   const records = _pendingRecords.length > 0 ? _pendingRecords.splice(0).concat(tail) : tail;
   const childDirty = new Set();
   const attrDirty = new Set();
-
-  for (const el of _listenerDirty) {
-    if (!el.isConnected) continue;
-    let anc = el;
-    while (anc && !_liveToIdx.has(anc)) anc = anc.parentElement;
-    if (!anc || anc === _liveBody) return false;
-    childDirty.add(anc);
-  }
 
   for (let i = 0; i < records.length; i++) {
     const rec = records[i];
@@ -267,6 +263,7 @@ function _mountTargeted() {
 
   _trackingListeners = false;
   _observer.disconnect();
+  _clearTrackedListeners();
 
   const addedFormCtrls = [];
   let replacedAny = false;
@@ -297,8 +294,6 @@ function _mountTargeted() {
     return false;
   }
 
-  _listenerDirty.clear();
-  _bodyListenerDirty = false;
   _trackingListeners = true;
   _observer.observe(_liveBody, OBSERVER_OPTS);
   return true;
