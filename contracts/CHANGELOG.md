@@ -3,6 +3,16 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-09: Required-DOM contract catches up with TEST-3 Phases 1–4
+
+Documentation only. No rule, API or classification reason changes; every correction records what Phases 1–4 shipped in `tests/fixtures/dom-contract.js`.
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `required-dom.md` | 1.0.1 | §3 registry example lists `customBulletGroup` in `OPTIONAL` (`app/bullet-selector.js`, `state-dependent`) as well as `RUNTIME`, matching the registry and §4.2; the `DYNAMIC` example uses the registry's `expr`. §3 adds the current registry counts (9 `RUNTIME`, 1 `OPTIONAL`, 38 `DYNAMIC`). Source line references updated (`charts.js` L1031, L1140, L1164; `ballistics.js` L1390; `tools.js` ignores L274, L319). §6.3 and §7 record the shipped test and `istanbul ignore` counts (28 → 26 → 19 → 19 → 17) and note that Phase 4, not Phase 5, classified the `bullet-selector.js` `card-<id>` lookups. | No |
+
+---
+
 ## 2026-12-08: TEST-3 Required-DOM contract (`required-dom.md`, ADR 014)
 
 | Contract | Version | Change | Breaking |

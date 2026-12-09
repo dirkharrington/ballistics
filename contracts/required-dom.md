@@ -1,6 +1,6 @@
 # Contract: Required-DOM contract (TEST-3)
 
-Version: 1.0.0 · Date: 2026-12-08 · Status: **Accepted** (user review 2026-12-08; §9 questions resolved)
+Version: 1.0.1 · Date: 2026-12-09 · Status: **Accepted** (user review 2026-12-08; §9 questions resolved)
 Story: `BACKLOG.md` "TEST-3 · Required-DOM contract, without lowering any coverage threshold"
 Background: `docs/test-suite-audit-2026-12.md` (strategy 7; the "Missing-element and coverage only" row, about 75 tests)
 ADR: [`docs/adr/014-required-dom-elements-throw.md`](../docs/adr/014-required-dom-elements-throw.md)
@@ -96,11 +96,12 @@ const RUNTIME = {
 /** Lookups that may legitimately return null. The guard stays. Reasons are listed in §4.3. */
 const OPTIONAL = {
   // bulletList: { in: ['app/ballistics.js'], reason: 'boot-probe', note: 'module imported without the shell must not boot' },
+  customBulletGroup: { in: ['app/bullet-selector.js'], reason: 'state-dependent', note: 'the custom group exists only while custom bullets are rendered into #bulletList, so it is absent before the first render and when none are saved' },
 };
 
 /** Non-literal lookups in migrated modules, one entry per call site. */
 const DYNAMIC = {
-  // 'app/unit-dom.js': [{ kind: 'required', expr: 'id of UNIT_INPUT_CONFIG', ids: ['altitude', /* … */] }],
+  // 'app/unit-dom.js': [{ kind: 'required', expr: 'id of UNIT_INPUT_CONFIG in syncUnitToggleUI', ids: ['zeroRange', /* … */] }],
 };
 
 module.exports = { MIGRATED, REQUIRED, RUNTIME, OPTIONAL, DYNAMIC };
@@ -112,7 +113,9 @@ Field rules:
 - `OPTIONAL[id]`: `in` is an array of module paths (migrated or not), `reason` comes from the §4.3 enum, and `note` is non-empty and names the condition under which the element is absent.
 - `DYNAMIC[file][i]`: `kind` is `'required'` or `'optional'`. `expr` names the source of the ID. `ids` lists every possible ID when the set is closed (lookups in loops over literal tables). A `prefix` replaces `ids` for open sets such as `'card-'`. An optional entry also carries `reason` and `note`.
 
-Phase 1 seeds `RUNTIME` with every literal ID that any module in `app/` looks up but `index.html` does not contain. The two known today are the ones shown above. The §5.2 pending check lists any others when it first runs; add each one with its creator, or with an `OPTIONAL` reason.
+Phase 1 seeds `RUNTIME` with every literal ID that any module in `app/` looks up but `index.html` does not contain. The two known at design time were `adjustChart` and `customBulletGroup`, shown above. The §5.2 pending check lists any others when it first runs; add each one with its creator, or with an `OPTIONAL` reason.
+
+An ID can be in both `RUNTIME` and `OPTIONAL`: `RUNTIME` records where it is created, `OPTIONAL` records a lookup that can run before it exists (§4.2). `customBulletGroup` is the example: `custom-bullets.js` creates it, and `bullet-selector.js` looks it up with `optionalEl` (`state-dependent`). After Phases 1–4 the registry holds nine `RUNTIME` IDs (the eight chart canvases and `customBulletGroup`), one `OPTIONAL` ID (`customBulletGroup`) and 38 `DYNAMIC` entries.
 
 ## 4. Classification rules
 
@@ -125,8 +128,8 @@ The ID is in `app/index.html` and the code runs only after the shell is mounted.
 ### 4.2 (b) Runtime-created: `requireEl('id')` after the creator, or `optionalEl` when the order isn't guaranteed
 
 The element is created by app code (`innerHTML` templates, `createElement` plus `.id =`).
-- If the lookup can **only** happen after the creating code has run, use `requireEl`. That holds when it's in the same synchronous function after the write, or in a function reachable only from the render that created it (document the caller in the `RUNTIME` note). Example: `charts.js` L1146 and L1170 look up a canvas right after writing `<canvas id="${def.id}">`.
-- If the lookup can happen before the creator runs or after a re-render removed the element, it's state-dependent. Use `optionalEl` and keep the guard (§4.3). Example: `charts.js` L1037, where `canReuse` probes whether the chart canvases still exist.
+- If the lookup can **only** happen after the creating code has run, use `requireEl`. That holds when it's in the same synchronous function after the write, or in a function reachable only from the render that created it (document the caller in the `RUNTIME` note). Example: `charts.js` L1140 and L1164 look up a canvas right after writing `<canvas id="${def.id}">` and `<canvas id="adjustChart">`.
+- If the lookup can happen before the creator runs or after a re-render removed the element, it's state-dependent. Use `optionalEl` and keep the guard (§4.3). Examples: `charts.js` L1031, where `canReuse` probes whether the chart canvases still exist; `bullet-selector.js` `optionalEl('customBulletGroup')`, which can run before `custom-bullets.js` has created the group.
 - Add a literal ID to `RUNTIME`. Declare computed IDs (`def.id`, `'card-' + id`) in `DYNAMIC`.
 
 ### 4.3 (c) Genuinely optional: `optionalEl('id')`, the guard stays
@@ -135,12 +138,12 @@ Only these reasons are allowed (`reason` enum):
 
 | `reason` | When | Examples |
 |---|---|---|
-| `boot-probe` | Detecting whether the app shell is present at module scope, so importing a module without the shell does nothing. | `ballistics.js` L1391 `if (document.getElementById('bulletList')) init()` |
-| `state-dependent` | The element exists only in some UI states (runtime-created and not yet created, filtered out, or removed by a re-render). | `charts.js` L1037 reuse probe; `card-<id>` bullet cards, absent when filtered out of `#bulletList` |
+| `boot-probe` | Detecting whether the app shell is present at module scope, so importing a module without the shell does nothing. | `ballistics.js` L1390 `if (document.getElementById('bulletList')) init()` |
+| `state-dependent` | The element exists only in some UI states (runtime-created and not yet created, filtered out, or removed by a re-render). | `charts.js` L1031 reuse probe; `#customBulletGroup`, absent before the first render and when no custom bullets are saved; `card-<id>` bullet cards, absent when filtered out of `#bulletList` |
 | `focus-fallback` | Restoring focus where the target may be absent or detached at that moment. The fallback (`?? document.body`) stays. | `ballistics.js` L703 `importJsonBtn ?? document.body` (Phase 5 checks whether the target can really be absent; if not, it becomes `requireEl`) |
 | `optional-ui` | UI that is deliberately missing from the shell in some build or page variant. There is none today; any use needs a note naming the variant. | none |
 
-These are **not DOM lookups**. They stay untouched and are outside this contract: `try/catch` around `localStorage`, `history` and URL parsing (storage failure); capability checks (`navigator.clipboard?.writeText`, `typeof window.matchMedia === 'function'`); data guards (`r.request?.windSpeedKph`, `_lastDopeResults` null checks); and the two existing `istanbul ignore` directives on disabled buttons in `tools.js` (L278, L324), which guard state, not existence.
+These are **not DOM lookups**. They stay untouched and are outside this contract: `try/catch` around `localStorage`, `history` and URL parsing (storage failure); capability checks (`navigator.clipboard?.writeText`, `typeof window.matchMedia === 'function'`); data guards (`r.request?.windSpeedKph`, `_lastDopeResults` null checks); and the two existing `istanbul ignore` directives on disabled buttons in `tools.js` (L274, L319), which guard state, not existence.
 
 ### 4.4 Rule of thumb for the other modules
 
@@ -206,22 +209,22 @@ Once a module uses `requireEl`, its tests mount the real shell:
 ### 6.3 Coverage without new ignores
 
 - Removing a guard removes both of its branches, so no new uncovered branch appears. The only branch added in any phase is the `requireEl` throw, which `tests/dom.test.js` covers.
-- No new `istanbul ignore` in any phase. The `sec-audit` count goes down: 28 now, 26 after Phase 1 (`tools.js` L463, L479), and lower still in Phases 2 and 4 (§7).
-- Each phase also lowers the ceiling in `tests/sec-audit.test.js` (now `≤ 40`) to the new actual count, so a removed ignore can't come back unnoticed (Q1).
+- No new `istanbul ignore` in any phase. The `sec-audit` count goes down: 28 before Phase 1, 26 after Phase 1 (`tools.js` L463, L479), 19 after Phase 2, 19 after Phase 3 and 17 after Phase 4 (§7).
+- Each phase also lowers the ceiling in `tests/sec-audit.test.js` (`≤ 40` before Phase 1, `≤ 17` after Phase 4) to the new actual count, so a removed ignore can't come back unnoticed (Q1).
 - If deleting a test leaves a branch uncovered, that branch is either a state guard, which needs a real-state test (§6.2 rewrite), or a dead guard the PR missed, which should be removed. It must never be ignored.
 - Coverage, knip, the random-order Jest run and E2E all pass in every PR.
 
 ## 7. Phase plan (one PR per row, each through devsecops)
 
-| Phase | Modules | Lookups (`getElementById` + alias calls) | Test files touched | Tests deleted (approx.) | Ignores removed |
-|---|---|---|---|---|---|
-| **1** | `tools.js`, plus `app/dom.js`, the registry, `tests/dom.test.js`, `tests/dom-contract.test.js`, `mountAppFragment` | 64 + 30 | `tools`, `effective-range-card`, `mv-truing`, `wind-direction`, and the DOPE (D2) and MPBR (D4) blocks of `elev-display` | 25 | 2 |
-| 2 | Leaf helpers: `range-card.js`, `clicks.js`, `prefs.js`, `table.js`, `mv-sens.js`, `unit-dom.js`, `io.js` | 30 | `range-card`, `clicks`, `prefs`, `table`, `mv-sens`, `io`, and the table block of `elev-display` | ~10 | 6–7 (`prefs` L169, L188, L196, maybe L223; `table` L94, L99, L104) |
-| 3 | Charts and lazy panels: `charts.js`, `sweep.js`, `drag-preview.js`, `view3d.js` | 64 + 21 | `charts`, `sweep`, `sweep-chartjs`, `drag-preview`, `view3d`, and the chart blocks of `elev-display` | ~12 | 0 |
-| 4 | Sidebar controllers: `bullet-selector.js`, `custom-bullet-form.js`, `profile-bar.js`, `params-form.js` | 108 + 24 | `custom-bullets`, `ballistics-custom-form`, `ballistics-profiles`, `ballistics-selection` | ~15 | 2 (`bullet-selector` L31, `params-form` L129) |
-| 5 | `ballistics.js`, then the final scan flip (§5.2) | 74 + 10 | `ballistics*.test.js` (already on `mountAppDOM`) | ~15 | 0 |
+| Phase | Modules | Lookups (`getElementById` + alias calls) | Test files touched | Tests deleted (planned, approx.) | Ignores removed (planned) | Shipped (`BACKLOG.md` TEST-3) |
+|---|---|---|---|---|---|---|
+| **1** | `tools.js`, plus `app/dom.js`, the registry, `tests/dom.test.js`, `tests/dom-contract.test.js`, `mountAppFragment` | 64 + 30 | `tools`, `effective-range-card`, `mv-truing`, `wind-direction`, and the DOPE (D2) and MPBR (D4) blocks of `elev-display` | 25 | 2 | Done: 70 required IDs; 25 deleted, 5 added; ignores 28 → 26 |
+| 2 | Leaf helpers: `range-card.js`, `clicks.js`, `prefs.js`, `table.js`, `mv-sens.js`, `unit-dom.js`, `io.js` | 30 | `range-card`, `clicks`, `prefs`, `table`, `mv-sens`, `io`, and the table block of `elev-display` | ~10 | 6–7 (`prefs` L169, L188, L196, maybe L223; `table` L94, L99, L104) | Done: 9 deleted, 4 rewritten; ignores 26 → 19 (7) |
+| 3 | Charts and lazy panels: `charts.js`, `sweep.js`, `drag-preview.js`, `view3d.js` | 64 + 21 | `charts`, `sweep`, `sweep-chartjs`, `drag-preview`, `view3d`, and the chart blocks of `elev-display` | ~12 | 0 | Done: 4 deleted, 1 added; 8 chart canvases in `RUNTIME`; ignores stay 19 |
+| 4 | Sidebar controllers: `bullet-selector.js`, `custom-bullet-form.js`, `profile-bar.js`, `params-form.js` | 108 + 24 | `custom-bullets`, `ballistics-custom-form`, `ballistics-profiles`, `ballistics-selection` | ~15 | 2 (`bullet-selector` L31, `params-form` L129) | Done: 5 deleted, 1 added, 4 segments rewritten; ignores 19 → 17 |
+| 5 | `ballistics.js`, then the final scan flip (§5.2) | 74 + 10 | `ballistics*.test.js` (already on `mountAppDOM`) | ~15 | 0 | Pending |
 
-The order goes from leaves to the orchestrator. Each phase's lookups depend only on markup, so phases are independent, but later phases share test files with earlier ones (`elev-display`). Phase 3 introduces most of the `RUNTIME` and `DYNAMIC` entries (chart canvases). Phase 5 holds the only expected `boot-probe` and the `card-<id>` state-dependent lookups.
+The order goes from leaves to the orchestrator. Each phase's lookups depend only on markup, so phases are independent, but later phases share test files with earlier ones (`elev-display`). Phase 3 modules own eight of the nine `RUNTIME` entries (the chart canvases) and 11 of the 38 `DYNAMIC` entries. Phase 4 modules own the most `DYNAMIC` entries (19, 15 of them in `custom-bullet-form.js`), and Phase 4 already classified the `bullet-selector.js` `card-<id>` lookups and `#customBulletGroup` as `state-dependent`. Phase 5 holds the only expected `boot-probe` and the remaining `card-<id>` lookups in `ballistics.js`.
 
 ### 7.1 Phase 1: classification of `tools.js` (all 70 IDs are required static)
 
