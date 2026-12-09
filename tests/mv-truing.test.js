@@ -1,7 +1,7 @@
-import {
+const {
   validateTruingInput, truedBulletName, truedBulletFields,
   initMvTruing, setToolsUnitSystem,
-} from '../app/tools.js';
+} = require('../app/tools.js');
 
 describe('validateTruingInput', () => {
   test('accepts metric cm', () => {

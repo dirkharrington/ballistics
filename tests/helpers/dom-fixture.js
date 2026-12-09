@@ -7,6 +7,24 @@ const { CUSTOM_BULLETS_KEY } = require('../../app/custom-bullets.js');
 let _cachedBodyHtml = null;
 let _cachedBodyNode = null;
 
+function _stripInertWhitespaceAndComments(root) {
+  const stack = [root];
+  while (stack.length > 0) {
+    const node = stack.pop();
+    const tag = node.nodeName;
+    if (tag === 'PRE' || tag === 'CODE' || tag === 'TEXTAREA') continue;
+    for (let child = node.firstChild; child;) {
+      const next = child.nextSibling;
+      if (child.nodeType === 8 || (child.nodeType === 3 && !child.nodeValue.trim())) {
+        child.remove();
+      } else if (child.nodeType === 1) {
+        stack.push(child);
+      }
+      child = next;
+    }
+  }
+}
+
 /**
  * Return the `<body>` inner markup of `app/index.html` with module scripts stripped,
  * cached once per Jest worker process so all UI test suites mount the real HTML shell.
@@ -22,6 +40,7 @@ function _ensureAppBody() {
     for (const script of doc.body.querySelectorAll('script')) {
       script.remove();
     }
+    _stripInertWhitespaceAndComments(doc.body);
     _cachedBodyNode = doc.body;
     _cachedBodyHtml = doc.body.innerHTML;
   }

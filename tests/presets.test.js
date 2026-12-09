@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { ATMOSPHERIC_PRESETS } from '../app/presets.js';
+const { ATMOSPHERIC_PRESETS } = require('../app/presets.js');
 
 describe('ATMOSPHERIC_PRESETS', () => {
   test('has exactly 5 entries', () => {

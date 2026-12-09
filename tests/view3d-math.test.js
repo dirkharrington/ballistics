@@ -1,7 +1,7 @@
 /** @jest-environment node */
 'use strict';
 
-import {
+const {
   SCALE_STEPS,
   CAMERA_PRESETS,
   classifyMachRegime,
@@ -13,7 +13,7 @@ import {
   computeWindVector3D,
   windCompassLabel,
   buildView3dPngFilename,
-} from '../app/view3d-math.js';
+} = require('../app/view3d-math.js');
 
 function makeResult(points, requestOverrides = {}, extra = {}) {
   return {

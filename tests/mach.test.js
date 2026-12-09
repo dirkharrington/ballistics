@@ -1,11 +1,11 @@
-import {
+const {
   speedOfSound, findMachCrossing, resultSpeedOfSound,
   formatMach, machRangeText, TRANSONIC_MACH, SUBSONIC_MACH,
-} from '../app/mach.js';
-import { renderStatCards } from '../app/charts.js';
-import { exportCSV, exportJSON, exportMarkdown } from '../app/io.js';
-import { renderTable } from '../app/table.js';
-import { computeAdjustments, escapeHtml } from '../app/prefs.js';
+} = require('../app/mach.js');
+const { renderStatCards } = require('../app/charts.js');
+const { exportCSV, exportJSON, exportMarkdown } = require('../app/io.js');
+const { renderTable } = require('../app/table.js');
+const { computeAdjustments, escapeHtml } = require('../app/prefs.js');
 
 const mkResult = (velocities, temp = 15, step = 100) => ({
   bullet: { id: 'b', name: 'B', muzzleVelocityMps: velocities[0], muzzleEnergyJoules: 1, bulletWeightGrams: 10, ballisticCoefficient: 0.4 },
