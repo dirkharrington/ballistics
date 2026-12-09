@@ -1,6 +1,6 @@
 'use strict';
 
-const BASE_URL = 'http://127.0.0.1:4173/ballistics/';
+const BASE_URL = globalThis.__E2E_BASE_URL__ || 'http://127.0.0.1:4173/ballistics/';
 
 /** Attach per-suite pageerror/console.error tracking and assert zero errors after each test. */
 function setupPageErrors() {

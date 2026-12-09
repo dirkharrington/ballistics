@@ -42,7 +42,6 @@ jobs:
               - 'physics-tables-projection.cjs'
               - 'scripts/**'
               - 'jest.e2e.config.cjs'
-              - 'jest-puppeteer.config.cjs'
               - '.github/workflows/ci.yml'
 
   # ── Frontend build & test ────────────────────────────────────────────────────
