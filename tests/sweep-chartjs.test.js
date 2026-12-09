@@ -10,6 +10,7 @@ jest.mock('../app/physics/engine-async.ts', () => ({ simulateAsync: jest.fn() })
 const { Chart } = require('chart.js');
 const { _getChartState, destroyCharts, _resetChartState } = require('../app/charts.js');
 const { SWEEP_CHART_IDS, renderSweepCharts } = require('../app/sweep.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 
 /** A 2D context that accepts every drawing call and records the fill color of each text. */
 function fakeContext(canvas, textFills) {
@@ -50,9 +51,7 @@ let textFills;
 const { getContext } = HTMLCanvasElement.prototype;
 
 beforeEach(() => {
-  document.body.innerHTML = `
-    <div id="emptyState"></div>
-    <div id="resultsContainer"><div id="chartContainer"></div></div>`;
+  mountAppDOM();
   textFills = new Map();
   const contexts = new WeakMap();
   HTMLCanvasElement.prototype.getContext = function () {

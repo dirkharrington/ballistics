@@ -40,6 +40,7 @@ import {
   windCompassLabel,
   buildView3dPngFilename,
 } from './view3d-math.js';
+import { requireEl } from './dom.js';
 import { colorFor } from './charts.js';
 import { toDisplay, unitLabel } from './units.js';
 import { safeGetItem, safeSetItem } from './prefs.js';
@@ -133,10 +134,6 @@ let _tweenRaf = null;
 let _lastFrameTs = 0;
 let _lastRenderArgs = null;
 
-function _el(id) {
-  return document.getElementById(id);
-}
-
 function _resolveTheme(theme) {
   return theme === 'light' ? 'light' : 'dark';
 }
@@ -174,10 +171,8 @@ export function isWebGLAvailable() {
 
 function _showFallback() {
   _webglUnavailable = true;
-  const fallback = _el('view3dFallback');
-  if (fallback) fallback.hidden = false;
-  const empty = _el('view3dEmpty');
-  if (empty) empty.hidden = true;
+  requireEl('view3dFallback').hidden = false;
+  requireEl('view3dEmpty').hidden = true;
 }
 
 function _disposeTrajectoryGroup() {
@@ -213,8 +208,7 @@ function _applyControlsTarget(x, y, z) {
 }
 
 function _syncCameraButtons() {
-  const bar = _el('view3dCameraBar');
-  if (!bar) return;
+  const bar = requireEl('view3dCameraBar');
   for (const btn of bar.querySelectorAll('[data-camera-preset]')) {
     const active = btn.dataset.cameraPreset === _activePreset;
     btn.setAttribute('aria-pressed', String(active));
@@ -222,15 +216,13 @@ function _syncCameraButtons() {
 }
 
 function _syncPlayButton() {
-  const btn = _el('view3dPlayBtn');
-  if (!btn) return;
+  const btn = requireEl('view3dPlayBtn');
   btn.textContent = _playing ? '❚❚ Pause' : '▶ Play';
   btn.setAttribute('aria-pressed', String(_playing));
 }
 
 function _syncScaleSelect(mode) {
-  const select = _el('view3dScaleSelect');
-  if (!select) return;
+  const select = requireEl('view3dScaleSelect');
   const val = String(mode);
   for (const opt of select.options) {
     if (opt.value === val) {
@@ -241,20 +233,15 @@ function _syncScaleSelect(mode) {
 }
 
 function _syncScrubber(rangeMeters, maxRangeMeters) {
-  const scrubber = _el('view3dScrubber');
-  const label = _el('view3dScrubLabel');
-  if (scrubber) {
-    scrubber.max = String(Math.round(maxRangeMeters));
-    scrubber.value = String(Math.round(rangeMeters));
-  }
-  if (label) {
-    label.textContent = `${Math.round(toDisplay('range', rangeMeters, _unitSystem))} ${unitLabel('range', _unitSystem)}`;
-  }
+  const scrubber = requireEl('view3dScrubber');
+  const label = requireEl('view3dScrubLabel');
+  scrubber.max = String(Math.round(maxRangeMeters));
+  scrubber.value = String(Math.round(rangeMeters));
+  label.textContent = `${Math.round(toDisplay('range', rangeMeters, _unitSystem))} ${unitLabel('range', _unitSystem)}`;
 }
 
 function _updateHud(state) {
-  const hud = _el('view3dHud');
-  if (!hud) return;
+  const hud = requireEl('view3dHud');
   if (!state) {
     hud.hidden = true;
     hud.replaceChildren();
@@ -306,8 +293,8 @@ function _applyScrubState(rangeMeters) {
 }
 
 function _handleResize() {
-  const viewport = _el('view3dViewport');
-  if (!viewport || !_renderer || !_camera) return;
+  if (!_renderer || !_camera) return;
+  const viewport = requireEl('view3dViewport');
   const width = viewport.clientWidth || DEFAULT_WIDTH;
   const height = viewport.clientHeight || DEFAULT_HEIGHT;
   _camera.aspect = width / height;
@@ -498,16 +485,16 @@ function _wireDomListeners(viewport, signal) {
     }
   }, { signal });
 
-  _el('view3dCameraBar')?.addEventListener('click', e => {
+  requireEl('view3dCameraBar').addEventListener('click', e => {
     const btn = e.target.closest('[data-camera-preset]');
     if (btn) setCameraPreset(btn.dataset.cameraPreset);
   }, { signal });
 
-  _el('view3dResetCamBtn')?.addEventListener('click', () => {
+  requireEl('view3dResetCamBtn').addEventListener('click', () => {
     setCameraPreset('isometric');
   }, { signal });
 
-  _el('view3dScaleSelect')?.addEventListener('change', e => {
+  requireEl('view3dScaleSelect').addEventListener('change', e => {
     const mode = _parseScaleOption(e.target.value);
     safeSetItem(VIEW3D_SCALE_KEY, String(mode));
     if (_lastRenderArgs) {
@@ -519,20 +506,20 @@ function _wireDomListeners(viewport, signal) {
     }
   }, { signal });
 
-  _el('view3dPlayBtn')?.addEventListener('click', () => {
+  requireEl('view3dPlayBtn').addEventListener('click', () => {
     togglePlayback();
   }, { signal });
 
-  _el('view3dSpeedSelect')?.addEventListener('change', e => {
+  requireEl('view3dSpeedSelect').addEventListener('change', e => {
     const rate = Number(e.target.value);
     if (Number.isFinite(rate) && rate > 0) _playbackRate = rate;
   }, { signal });
 
-  _el('view3dScrubber')?.addEventListener('input', e => {
+  requireEl('view3dScrubber').addEventListener('input', e => {
     scrubToRange(Number(e.target.value));
   }, { signal });
 
-  _el('view3dExportPngBtn')?.addEventListener('click', () => {
+  requireEl('view3dExportPngBtn').addEventListener('click', () => {
     exportView3DPng();
   }, { signal });
 }
@@ -540,8 +527,7 @@ function _wireDomListeners(viewport, signal) {
 /** Initialize the WebGL renderer and 3D scene lazily inside #view3dViewport. */
 export function initView3D() {
   if (_renderer) return true;
-  const viewport = _el('view3dViewport');
-  if (!viewport) return false;
+  const viewport = requireEl('view3dViewport');
   if (!isWebGLAvailable()) {
     _showFallback();
     return false;
@@ -558,8 +544,7 @@ export function initView3D() {
   _webglUnavailable = false;
   _renderer = renderer;
   _theme = _resolveTheme(document.documentElement.dataset.theme);
-  const fallback = _el('view3dFallback');
-  if (fallback) fallback.hidden = true;
+  requireEl('view3dFallback').hidden = true;
 
   const width = viewport.clientWidth || DEFAULT_WIDTH;
   const height = viewport.clientHeight || DEFAULT_HEIGHT;
@@ -587,11 +572,8 @@ export function initView3D() {
 
   const storedScale = _parseScaleOption(safeGetItem(VIEW3D_SCALE_KEY));
   _syncScaleSelect(storedScale);
-  const speedSelect = _el('view3dSpeedSelect');
-  if (speedSelect) {
-    const rate = Number(speedSelect.value);
-    if (Number.isFinite(rate) && rate > 0) _playbackRate = rate;
-  }
+  const rate = Number(requireEl('view3dSpeedSelect').value);
+  if (Number.isFinite(rate) && rate > 0) _playbackRate = rate;
   _syncCameraButtons();
   _syncPlayButton();
 
@@ -740,8 +722,8 @@ export function renderView3D(results, req = {}, opts = {}) {
 
   _disposeTrajectoryGroup();
 
-  const scaleBadge = _el('view3dScaleBadge');
-  const emptyEl = _el('view3dEmpty');
+  const scaleBadge = requireEl('view3dScaleBadge');
+  const emptyEl = requireEl('view3dEmpty');
   _unitSystem = opts.unitSystem ?? _unitSystem;
   const palette = _palette();
 
@@ -755,8 +737,8 @@ export function renderView3D(results, req = {}, opts = {}) {
     _maxRangeMeters = 0;
     _scrubRangeMeters = 0;
     _applyScrubState(0);
-    if (scaleBadge) scaleBadge.textContent = 'Scale: Auto';
-    if (emptyEl) emptyEl.hidden = false;
+    scaleBadge.textContent = 'Scale: Auto';
+    emptyEl.hidden = false;
     _renderOnce();
     return true;
   }
@@ -842,10 +824,8 @@ export function renderView3D(results, req = {}, opts = {}) {
     setCameraPreset(opts.cameraPreset ?? _activePreset, { instant: true });
   }
 
-  if (emptyEl) emptyEl.hidden = true;
-  if (scaleBadge) {
-    scaleBadge.textContent = projected.scale === 1 ? 'Scale: 1× True' : `Scale: ${projected.scale}× V/L`;
-  }
+  emptyEl.hidden = true;
+  scaleBadge.textContent = projected.scale === 1 ? 'Scale: 1× True' : `Scale: ${projected.scale}× V/L`;
   return true;
 }
 

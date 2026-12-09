@@ -1,4 +1,5 @@
 import BULLET_CATALOG from 'virtual:bullet-catalog';
+import { requireEl, optionalEl } from './dom.js';
 import { escapeHtml, formatNumber, computeAdjustments, _setSimulationError } from './prefs.js';
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { TRANSONIC_MACH, SUBSONIC_MACH, resultSpeedOfSound, machRangeText } from './mach.js';
@@ -368,8 +369,7 @@ function _buildReadoutRow(r) {
 
 /** Populate the range readout panel below the charts for a given data point index. */
 export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem) {
-  const panel = document.getElementById('rangeReadout');
-  if (!panel) return;
+  const panel = requireEl('rangeReadout');
   const first = results[0];
   if (!first?.points[dataIndex]) return;
 
@@ -381,16 +381,14 @@ export function updateReadout(results, dataIndex, unitSystem = _activeUnitSystem
   const drUnit = unitLabel('drift', sys);
 
   const range = toDisplay('range', first.points[dataIndex].rangeMeters, sys);
-  document.getElementById('readoutRange').textContent = `${range} ${rUnit}`;
+  requireEl('readoutRange').textContent = `${range} ${rUnit}`;
 
   const anySpin = results.some(r => r.points[dataIndex]?.spinDriftCm > 0);
   const anyCor  = results.some(r => r.points[dataIndex]?.coriolisDeflectionCm != null);
-  const spinHdr = document.getElementById('readoutSpinHeader');
-  if (spinHdr) spinHdr.hidden = !anySpin;
-  const corHdr  = document.getElementById('readoutCorHeader');
-  if (corHdr) corHdr.hidden = !anyCor;
+  requireEl('readoutSpinHeader').hidden = !anySpin;
+  requireEl('readoutCorHeader').hidden = !anyCor;
 
-  const tbody = document.getElementById('readoutBody');
+  const tbody = requireEl('readoutBody');
   if (!_readoutCache || _readoutCache.results !== results || _readoutCache.tbody !== tbody) {
     const frag = document.createDocumentFragment();
     const rows = results.map(r => {
@@ -503,7 +501,7 @@ export function _observeChartCanvases(ids) {
     }
   });
   for (const id of ids) {
-    const el = document.getElementById(id);
+    const el = requireEl(id);
     _visibleChartIds.add(id);
     _chartObserver.observe(el);
   }
@@ -530,7 +528,7 @@ export function scheduleCrosshairSync(nextIndex, sourceChartId, results, unitSys
       if (index !== null) {
         updateReadout(res, index, sys);
       } else {
-        document.getElementById('rangeReadout').style.display = 'none';
+        requireEl('rangeReadout').style.display = 'none';
       }
       _redrawSiblingCharts(srcId);
     });
@@ -541,7 +539,7 @@ function _handleChartClick(elements, results, unitSystem) {
   if (elements.length === 0) return;
   _cancelCrosshairRaf();
   crosshairPinned = !crosshairPinned;
-  const btn = document.getElementById('readoutPin');
+  const btn = requireEl('readoutPin');
   btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
   btn.classList.toggle('pinned', crosshairPinned);
   btn.setAttribute('aria-pressed', String(crosshairPinned));
@@ -550,7 +548,7 @@ function _handleChartClick(elements, results, unitSystem) {
     updateReadout(results, crosshairIndex, unitSystem);
   } else {
     crosshairIndex = null;
-    document.getElementById('rangeReadout').style.display = 'none';
+    requireEl('rangeReadout').style.display = 'none';
   }
   _redrawSiblingCharts(null);
 }
@@ -558,13 +556,13 @@ function _handleChartClick(elements, results, unitSystem) {
 /** Click handler for #readoutPin button. */
 export function toggleReadoutPin() {
   crosshairPinned = !crosshairPinned;
-  const btn = document.getElementById('readoutPin');
+  const btn = requireEl('readoutPin');
   btn.textContent = crosshairPinned ? 'UNPIN' : 'PIN';
   btn.classList.toggle('pinned', crosshairPinned);
   btn.setAttribute('aria-pressed', String(crosshairPinned));
   if (!crosshairPinned) {
     crosshairIndex = null;
-    document.getElementById('rangeReadout').style.display = 'none';
+    requireEl('rangeReadout').style.display = 'none';
     _redrawSiblingCharts(null);
   }
 }
@@ -575,14 +573,11 @@ export function resetCrosshairState() {
   _dirtyCrosshairCharts.clear();
   crosshairIndex  = null;
   crosshairPinned = false;
-  const pinBtn = document.getElementById('readoutPin');
-  if (pinBtn) {
-    pinBtn.textContent = 'PIN';
-    pinBtn.classList.remove('pinned');
-    pinBtn.setAttribute('aria-pressed', 'false');
-  }
-  const readout = document.getElementById('rangeReadout');
-  if (readout) readout.style.display = 'none';
+  const pinBtn = requireEl('readoutPin');
+  pinBtn.textContent = 'PIN';
+  pinBtn.classList.remove('pinned');
+  pinBtn.setAttribute('aria-pressed', 'false');
+  requireEl('rangeReadout').style.display = 'none';
 }
 
 // ── Chart performance helpers (PERF-21) ───────────────────────────────────────
@@ -917,7 +912,7 @@ export function _applyChartTheme(theme) {
     const plugins = opts.plugins;
     if (plugins?.legend?.labels) {
       plugins.legend.labels.color = palette.legendColor;
-      const canvasEl = document.getElementById(id);
+      const canvasEl = optionalEl(id);
       if (canvasEl) canvasEl.dataset.legendColor = palette.legendColor;
     }
     if (plugins?.tooltip) {
@@ -949,8 +944,7 @@ export function _applyChartTheme(theme) {
  * Pass `results` and `req` to detect G5/G7 fallback to G1.
  */
 export function syncModelPill(dragModel = 'G1', isCustom = false, results = null, req = null) {
-  const modelEl = document.getElementById('modelStatus');
-  if (!modelEl) return;
+  const modelEl = requireEl('modelStatus');
   if (isCustom) {
     modelEl.textContent = 'MODEL: CUSTOM';
     modelEl.title = '';
@@ -983,10 +977,10 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   const drUnit  = unitLabel('drift', sys);
 
   const results = rawResults.filter(r => r?.bullet);
-  document.getElementById('emptyState').style.display = 'none';
-  const rc = document.getElementById('resultsContainer');
+  requireEl('emptyState').style.display = 'none';
+  const rc = requireEl('resultsContainer');
   rc.style.display = 'flex';
-  const cc = document.getElementById('chartContainer');
+  const cc = requireEl('chartContainer');
   const isCustomModel = Boolean(req.customDragTable?.length || results.some(r => r.dragModel === 'custom'));
   syncModelPill(req.dragModel ?? 'G1', isCustomModel, results, req);
 
@@ -1034,7 +1028,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
   if (signal?.aborted) return results;
 
   if (ChartCtor) {
-    const canReuse = TRAJECTORY_CHART_IDS.every(id => charts[id] && _chartMeta[id] && document.getElementById(id));
+    const canReuse = TRAJECTORY_CHART_IDS.every(id => charts[id] && _chartMeta[id] && optionalEl(id));
 
     if (canReuse) {
       cc.querySelector('.stats-grid').outerHTML = _statCardsHtml(results, sys);
@@ -1052,7 +1046,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         );
 
         chartDefs.forEach(def => {
-          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
+          requireEl(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const meta = _chartMeta[def.id];
           meta.results = results;
           meta.annotations.splice(0, meta.annotations.length, ...def.annotations);
@@ -1082,7 +1076,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         charts.adjustChart.update('none');
       } else if (mode === 'full') {
         chartDefs.forEach(def => {
-          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
+          requireEl(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const datasets = _buildTrajectoryDatasets(def, results, sys);
           const meta = _chartMeta[def.id];
           meta.results = results;
@@ -1110,7 +1104,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
         // noop: no dataset rebuild, but refresh meta and annotations then redraw so annotation
         // values (supersonic limit, max ordinate) are current if result order changed.
         chartDefs.forEach(def => {
-          document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
+          requireEl(def.id).closest('.chart-panel').querySelector('.chart-subtitle').textContent = def.subtitle;
           const meta = _chartMeta[def.id];
           meta.results = results;
           meta.annotations.splice(0, meta.annotations.length, ...def.annotations);
@@ -1143,7 +1137,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
 
         const datasets = _buildTrajectoryDatasets(def, results, sys);
         _chartMeta[def.id] = { results, annotations: def.annotations, unitSystem: sys };
-        const canvas = document.getElementById(def.id);
+        const canvas = requireEl(def.id);
         charts[def.id] = new ChartCtor(canvas.getContext('2d'), buildChartConfig(def, datasets, results, { unitSystem: sys }));
         canvas.dataset.legendColor = palette.legendColor;
         _attachTouchForwarder(canvas);
@@ -1167,7 +1161,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
       const adjDatasets = _buildAdjustmentDatasets(results, sys);
       const adjAnns = [...sonicAnn];
       _chartMeta.adjustChart = { results, annotations: adjAnns, unitSystem: sys };
-      const adjCanvas = document.getElementById('adjustChart');
+      const adjCanvas = requireEl('adjustChart');
       const adjDef = {
         id: 'adjustChart',
         annotations: adjAnns,
@@ -1186,7 +1180,7 @@ export async function renderCharts(rawResults, req = {}, { onExportPNG, unitSyst
 
     // Compare-mode legends wrap on small screens; extra height leaves room for "Trans." labels
     for (const id of ['dropChart', 'velocityChart']) {
-      document.getElementById(id).parentElement.classList.toggle('chart-wrap-compare', results.length > 1);
+      requireEl(id).parentElement.classList.toggle('chart-wrap-compare', results.length > 1);
     }
   }
 

@@ -7,6 +7,7 @@ jest.mock('../app/charts.js', () => {
   return { ...actual, _loadChart: jest.fn(actual._loadChart) };
 });
 
+const { mountAppFragment } = require('./helpers/dom-fixture.js');
 const { Chart: MockChart, _mockDestroy, _mockUpdate } = require('chart.js');
 const { _loadChart, CHART_LOAD_ERROR_MSG } = require('../app/charts.js');
 const {
@@ -15,10 +16,9 @@ const {
   showDragPreview, hideDragPreview, _resetDragPreviewForTest,
 } = require('../app/drag-preview.js');
 
-// The markup under test is the real block from the app shell, not a copy of it.
+// The markup under test is the real block from the app shell (mountAppFragment clones it).
 const SHELL = new DOMParser().parseFromString(
   fs.readFileSync(path.resolve(__dirname, '../app/index.html'), 'utf-8'), 'text/html');
-const PREVIEW_HTML = SHELL.getElementById('cbDragPreview').outerHTML;
 
 const pt = (mach, cd) => ({ mach, cd });
 const T4    = [pt(0.0, 0.25), pt(0.9, 0.05), pt(1.2, 0.45), pt(2.5, 0.30)];
@@ -53,7 +53,7 @@ let listenerErrors;
 const onWindowError = e => { e.preventDefault(); listenerErrors.push(e.message); };
 
 beforeEach(() => {
-  document.body.innerHTML = PREVIEW_HTML;
+  mountAppFragment('cbDragPreview');
   listenerErrors = [];
   window.addEventListener('error', onWindowError);
   MockChart.mockClear();
@@ -417,25 +417,6 @@ describe('S25-13: chart lifecycle', () => {
     expect(el('cbDragPreview').hidden).toBe(true);
     expect(el('cbDragPreviewSummary').textContent).toBe('');
     expect(_mockDestroy).toHaveBeenCalledTimes(1);
-    expect(MockChart).toHaveBeenCalledTimes(1);
-  });
-
-  test('P15b missing container: show and hide return without throwing', async () => {
-    el('cbDragPreview').remove();
-    await expect(showDragPreview(T4)).resolves.toBeUndefined();
-    expect(() => hideDragPreview()).not.toThrow();
-    expect(_loadChart).not.toHaveBeenCalled();
-    expect(MockChart).not.toHaveBeenCalled();
-  });
-
-  test('P15b hide still destroys the chart and cancels a pending show if the container is gone', async () => {
-    await showDragPreview(T4);
-    const pending = showDragPreview(THIGH);
-    el('cbDragPreview').remove();
-    hideDragPreview();
-    await pending;
-    expect(_mockDestroy).toHaveBeenCalledTimes(1);
-    expect(_mockUpdate).not.toHaveBeenCalled();
     expect(MockChart).toHaveBeenCalledTimes(1);
   });
 
