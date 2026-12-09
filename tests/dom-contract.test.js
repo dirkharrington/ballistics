@@ -63,6 +63,16 @@ describe('required-DOM contract (TEST-3)', () => {
       if (!REASONS.includes(entry.reason)) problems.push(`OPTIONAL #${id} has unknown reason "${entry.reason}"`);
       if (!entry.note || !String(entry.note).trim()) problems.push(`OPTIONAL #${id} has no note`);
     }
+    for (const [file, entries] of Object.entries(DYNAMIC)) {
+      entries.forEach((d, i) => {
+        const where = `DYNAMIC ${file}[${i}]`;
+        if (d.kind !== 'required' && d.kind !== 'optional') problems.push(`${where} has unknown kind "${d.kind}"`);
+        if (d.kind === 'optional') {
+          if (!REASONS.includes(d.reason)) problems.push(`${where} has unknown reason "${d.reason}"`);
+          if (!d.note || !String(d.note).trim()) problems.push(`${where} has no note`);
+        }
+      });
+    }
     for (const [name, obj] of [['REQUIRED', REQUIRED], ['RUNTIME', RUNTIME], ['OPTIONAL', OPTIONAL]]) {
       if (!sorted(Object.keys(obj))) problems.push(`${name} keys are not sorted`);
     }
