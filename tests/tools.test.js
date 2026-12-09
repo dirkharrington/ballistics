@@ -7,6 +7,7 @@ const {
   truedBcBulletName, truedBcBulletFields, initBcTruing, refreshBcTruing,
   initFrhpTool, renderFrhpTool, _resetToolsState,
 } = require('../app/tools.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 
 // Every test starts from load-time module state and a clean URL, whatever ran before it.
 beforeEach(() => {
@@ -173,16 +174,13 @@ describe('convertUnit', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('initTools', () => {
   beforeEach(() => {
-    document.body.innerHTML = `
-      <input id="toolDrop"  value="-100" />
-      <input id="toolRange" value="500"  />
-      <button id="toolCalcBtn">Calculate</button>
-      <div id="toolResults"></div>
-      <input id="unitValue" value="1"   />
-      <select id="unitFrom"><option value="mps" selected>m/s</option></select>
-      <select id="unitTo"><option value="fps" selected>ft/s</option></select>
-      <button id="unitCalcBtn">Convert</button>
-      <div id="unitResults"></div>`;
+    mountAppDOM();
+    // Pin the inputs the assertions depend on rather than relying on the shell defaults.
+    document.getElementById('toolDrop').value = '-100';
+    document.getElementById('toolRange').value = '500';
+    document.getElementById('unitValue').value = '1';
+    document.getElementById('unitFrom').value = 'mps';
+    document.getElementById('unitTo').value = 'fps';
   });
 
   test('toolCalcBtn click populates toolResults with MOA and MRAD', () => {
@@ -218,11 +216,6 @@ describe('initTools', () => {
     const html = document.getElementById('toolResults').innerHTML;
     expect(html).toContain('MOA');
     expect(html).toContain('MRAD');
-  });
-
-  test('initTools is a no-op when buttons are absent', () => {
-    document.body.innerHTML = '';
-    expect(() => initTools()).not.toThrow();
   });
 });
 
@@ -311,45 +304,9 @@ describe('interpolateAt', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 // initDopeCard / renderDopeCard
 // ─────────────────────────────────────────────────────────────────────────────
-function buildDopeDOM() {
-  document.body.innerHTML = `
-    <div id="toast"></div>
-    <div id="dopeCard">
-      <select id="clickValue">
-        <option value="0.25moa">¼ MOA</option><option value="0.5moa">½ MOA</option><option value="1moa">1 MOA</option>
-        <option value="0.1mrad">0.1 MRAD</option><option value="0.05mrad">0.05 MRAD</option><option value="custom">Custom…</option>
-      </select>
-      <input type="number" id="clickValueCustom" style="display:none" value="0.25">
-      <div id="dopeClickNote"></div>
-      <div id="dopeSignNote"></div>
-      <div id="dopeDistanceRow"></div>
-      <button id="dopeAddDistBtn" type="button">+ Add distance</button>
-      <button id="dopeResetDistBtn" type="button">Reset distances</button>
-      <table id="dopeTable"></table>
-      <button id="dopeCopyBtn">COPY TEXT</button>
-      <button id="dopePrintBtn" type="button">PRINT DOPE</button>
-    </div>
-    <div id="mpbrCard">
-      <label for="mpbrVitalCm">Vital Zone (<span data-unit-kind="vitalZone">cm</span>)</label>
-      <input id="mpbrVitalCm" value="20" />
-      <div id="mpbrResults" class="tool-results"></div>
-    </div>
-    <div id="bcCalcCard">
-      <button type="button" id="bcCalcPrefillBtn">Use active round &amp; atmosphere</button>
-      <input id="bcCalcWeightG" value="" />
-      <input id="bcCalcMvMps"   value="" />
-      <input id="bcCalcDropCm"  value="" />
-      <input id="bcCalcRangeM"  value="" />
-      <input id="bcCalcAltM"    value="0" />
-      <input id="bcCalcTempC"   value="15" />
-      <button id="bcCalcBtn">CALCULATE</button>
-      <div id="bcCalcResult" class="tool-results"></div>
-    </div>`;
-}
-
 describe('initDopeCard', () => {
   beforeEach(() => {
-    buildDopeDOM();
+    mountAppDOM();
     history.replaceState(null, '', '/');
   });
 
@@ -457,12 +414,6 @@ describe('initDopeCard', () => {
     expect(writeText).toHaveBeenCalled();
   });
 
-  test('copy button with no dopeTable is a no-op', () => {
-    initDopeCard();
-    document.getElementById('dopeTable').remove();
-    expect(() => document.getElementById('dopeCopyBtn').click()).not.toThrow();
-  });
-
   test('copy button handles clipboard rejection silently', async () => {
     const writeText = jest.fn().mockRejectedValue(new Error('denied'));
     Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
@@ -476,16 +427,11 @@ describe('initDopeCard', () => {
     await Promise.resolve();
     expect(writeText).toHaveBeenCalled();
   });
-
-  test('is a no-op when DOPE DOM elements are absent', () => {
-    document.body.innerHTML = '';
-    expect(() => initDopeCard()).not.toThrow();
-  });
 });
 
 describe('renderDopeCard', () => {
   beforeEach(() => {
-    buildDopeDOM();
+    mountAppDOM();
     history.replaceState(null, '', '/');
   });
 
@@ -889,7 +835,7 @@ describe('renderDopeCard', () => {
     });
 
     test('uses the simulated speed, not a changed live input', () => {
-      document.body.insertAdjacentHTML('beforeend', '<input id="windSpeed" value="12">');
+      document.getElementById('windSpeed').value = '12';
       renderDopeCard([windy(12)], { windSpeedKph: 40 }, 'metric');
       document.getElementById('windSpeed').value = '40';
       const sel = document.getElementById('clickValue');
@@ -963,14 +909,6 @@ describe('renderDopeCard', () => {
       renderDopeCard([], {}, 'metric');
       expect(document.getElementById('dopeSignNote').textContent).toBe('');
     });
-
-    test('UX-DOPE-WIND-SIGN: a missing #dopeSignNote is tolerated', () => {
-      document.getElementById('dopeSignNote').remove();
-      renderDopeCard([windy(12)], {}, 'metric');
-      expect(copyText()).not.toContain('bullet drifts right');
-      renderDopeCard([], {}, 'metric');
-      expect(document.getElementById('dopeTable').textContent).toBe('');
-    });
   });
 
   describe('S23-3: scope click values', () => {
@@ -1034,11 +972,10 @@ describe('renderDopeCard', () => {
       expect(() => sel.dispatchEvent(new Event('change'))).not.toThrow();
     });
 
-    test('copy text omits the note line when #dopeClickNote is absent', () => {
+    test('COPY TEXT before any results omits the click-note line', () => {
       const writeText = jest.fn(() => Promise.resolve());
       Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
-      document.getElementById('dopeClickNote').remove();
-      renderDopeCard(results, {});
+      expect(document.getElementById('dopeClickNote').textContent).toBe('');
       document.getElementById('dopeCopyBtn').click();
       expect(writeText.mock.calls[0][0]).not.toContain('clicks');
     });
@@ -1068,7 +1005,7 @@ describe('renderDopeCard', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('initBcSolver', () => {
   beforeEach(() => {
-    buildDopeDOM();
+    mountAppDOM();
   });
 
   test('CALCULATE with missing inputs shows error message', () => {
@@ -1142,22 +1079,6 @@ describe('initBcSolver', () => {
     expect(document.getElementById('bcCalcResult').textContent).toContain('Could not converge');
   });
 
-  test('is a no-op when bcCalcBtn is absent', () => {
-    document.body.innerHTML = '';
-    expect(() => initBcSolver(jest.fn())).not.toThrow();
-  });
-
-  test('bcCalcResult absent → no throw', async () => {
-    document.getElementById('bcCalcResult').remove();
-    initBcSolver(jest.fn().mockResolvedValue(0.5));
-    document.getElementById('bcCalcWeightG').value = '10.89';
-    document.getElementById('bcCalcMvMps').value   = '807';
-    document.getElementById('bcCalcDropCm').value  = '-45';
-    document.getElementById('bcCalcRangeM').value  = '500';
-    document.getElementById('bcCalcBtn').click();
-    await flushPromises();
-  });
-
   test('empty altM string uses 0 via || 0 branch', async () => {
     const solveBCFn = jest.fn().mockResolvedValue(0.45);
     initBcSolver(solveBCFn);
@@ -1166,22 +1087,6 @@ describe('initBcSolver', () => {
     document.getElementById('bcCalcDropCm').value  = '-45';
     document.getElementById('bcCalcRangeM').value  = '500';
     document.getElementById('bcCalcAltM').value    = '';
-    document.getElementById('bcCalcBtn').click();
-    await flushPromises();
-    expect(document.getElementById('bcCalcResult').innerHTML).toContain('G1 BC');
-  });
-
-  test('non-input tempC element covers ?? 15 fallback branch', async () => {
-    const div = document.createElement('div');
-    div.id = 'bcCalcTempC';
-    document.getElementById('bcCalcTempC').replaceWith(div);
-    const solveBCFn = jest.fn().mockResolvedValue(0.45);
-    initBcSolver(solveBCFn);
-    document.getElementById('bcCalcWeightG').value = '10.89';
-    document.getElementById('bcCalcMvMps').value   = '807';
-    document.getElementById('bcCalcDropCm').value  = '-45';
-    document.getElementById('bcCalcRangeM').value  = '500';
-    document.getElementById('bcCalcAltM').value    = '0';
     document.getElementById('bcCalcBtn').click();
     await flushPromises();
     expect(document.getElementById('bcCalcResult').innerHTML).toContain('G1 BC');
@@ -1213,19 +1118,6 @@ describe('initBcSolver', () => {
     document.getElementById('bcCalcBtn').click();
     await flushPromises();
     expect(document.getElementById('bcCalcResult').textContent).toContain('Could not converge');
-  });
-
-  test('btn absent when click handler runs → no crash', async () => {
-    const solveBCFn = jest.fn().mockResolvedValue(0.45);
-    const btn = document.getElementById('bcCalcBtn');
-    initBcSolver(solveBCFn);
-    document.getElementById('bcCalcWeightG').value = '10.89';
-    document.getElementById('bcCalcMvMps').value   = '807';
-    document.getElementById('bcCalcDropCm').value  = '-45';
-    document.getElementById('bcCalcRangeM').value  = '500';
-    btn.remove();
-    btn.click();
-    await flushPromises();
   });
 });
 
@@ -1330,14 +1222,8 @@ describe('calcMpbr', () => {
 
 describe('initMpbrTool and renderMpbrTool', () => {
   beforeEach(() => {
-    buildDopeDOM();
+    mountAppDOM();
     renderMpbrTool(null);
-  });
-
-  test('missing DOM elements are handled safely without throwing', () => {
-    document.body.innerHTML = '';
-    expect(() => initMpbrTool()).not.toThrow();
-    expect(() => renderMpbrTool([{ bullet: { name: 'A' }, points: [{ rangeMeters: 0, dropCm: 0 }] }])).not.toThrow();
   });
 
   test('input and change events are no-ops before any results are rendered', () => {
@@ -1403,11 +1289,6 @@ describe('initMpbrTool and renderMpbrTool', () => {
     inp.value = '0';
     inp.dispatchEvent(new Event('change'));
     expect(container.textContent).toContain('Exceeds ±10 cm vital zone');
-
-    // Missing #mpbrVitalCm falls back to 20 cm
-    inp.remove();
-    renderMpbrTool(results);
-    expect(container.textContent).toContain('Exceeds ±10 cm vital zone');
   });
 
   test('ENH-3: setToolsUnitSystem converts DOPE, MPBR, BC solver, and MOA/MRAD inputs in imperial mode', async () => {
@@ -1456,15 +1337,11 @@ describe('initMpbrTool and renderMpbrTool', () => {
     }));
 
     // MOA / MRAD calculator in imperial
-    document.body.insertAdjacentHTML('beforeend', `
-      <input id="toolDrop" value="-10" />
-      <input id="toolRange" value="100" />
-      <button id="toolCalcBtn"></button>
-      <div id="toolResults"></div>
-    `);
+    document.getElementById('toolDrop').value = '-10';
+    document.getElementById('toolRange').value = '100';
     initTools();
     document.getElementById('toolCalcBtn').click();
-    expect(document.getElementById('toolResults').textContent).toContain('MOA');
+    expect(document.getElementById('toolResults').textContent).toBe('MOA9.55MRAD2.78');
 
     // Default reset back to metric
     setToolsUnitSystem();
@@ -1546,14 +1423,7 @@ describe('initBcTruing UI', () => {
   const solve = async () => { document.getElementById('solveBcBtn').click(); await flush(); };
 
   beforeEach(() => {
-    document.body.innerHTML = `
-      <section id="bcTruingCard">
-        <input id="bcTruingRange"><input id="bcTruingDrop">
-        <select id="bcTruingDropUnit"><option value="cm">cm</option><option value="moa">MOA</option></select>
-        <button id="solveBcBtn" disabled></button><small id="bcTruingError"></small>
-        <div id="bcTruingResult" style="display:none"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span>
-          <span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>
-      </section>`;
+    mountAppDOM();
     setToolsUnitSystem('metric');
     ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', temperatureC: 15 } };
     deps = {
@@ -1571,11 +1441,6 @@ describe('initBcTruing UI', () => {
     ctx = { baseBullet, bullet: baseBullet, req: { dragModel: 'G1', temperatureC: 15 } };
     refreshBcTruing();
     expect(document.getElementById('solveBcBtn').disabled).toBe(false);
-  });
-
-  test('refreshBcTruing is a no-op without the button', () => {
-    document.body.innerHTML = '';
-    expect(() => refreshBcTruing()).not.toThrow();
   });
 
   test('validation errors are shown', async () => {
@@ -1698,8 +1563,8 @@ describe('initBcTruing UI', () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe('S26-9: Tools UX polish', () => {
   beforeEach(() => {
+    mountAppDOM();
     setToolsUnitSystem('metric');
-    buildDopeDOM();
     history.replaceState(null, '', '/');
   });
 
@@ -1734,7 +1599,7 @@ describe('S26-9: Tools UX polish', () => {
     // _dopeResetDistBtn and remove chip work cleanly before results exist too
     renderDopeCard(null, {});
     history.replaceState(null, '', '/?dopeDistances=[100,200]');
-    buildDopeDOM();
+    mountAppDOM();
     initDopeCard();
     document.querySelector('.dope-dist-remove[data-idx="0"]').click();
     expect(document.querySelectorAll('.dope-dist-input')).toHaveLength(1);
@@ -1800,17 +1665,7 @@ describe('S26-9: Tools UX polish', () => {
 
   test('Truing cards update #mvTruingTarget and #bcTruingTarget with active bullet name', () => {
     const { initMvTruing: mvInit } = require('../app/tools.js');
-    document.body.innerHTML = `
-      <section id="mvTruingCard">
-        <div id="mvTruingTarget">Select a round first</div>
-        <button id="truingCalc"></button><small id="truingError"></small>
-        <div id="truingResult"><span id="truingMV"></span><span id="truingDelta"></span><button id="truingApply"></button><span id="truingApplyMsg"></span></div>
-      </section>
-      <section id="bcTruingCard">
-        <div id="bcTruingTarget">Select a round first</div>
-        <button id="solveBcBtn"></button><small id="bcTruingError"></small>
-        <div id="bcTruingResult"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span><span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>
-      </section>`;
+    mountAppDOM();
     let ctx = { baseBullet: { name: '.308 Win 168gr BTHP' }, bullet: {}, req: { dragModel: 'G1' } };
     mvInit({ getContext: () => ctx, solveTruedMV: jest.fn(), saveTrued: jest.fn() });
     expect(document.getElementById('mvTruingTarget').textContent).toBe('Active round: .308 Win 168gr BTHP');
@@ -1836,22 +1691,10 @@ describe('S26-9: Tools UX polish', () => {
     expect(convertUnit(1000, 'j', 'ftlb')).toBeCloseTo(737.561, 2);
     expect(convertUnit(737.561, 'ftlb', 'j')).toBeCloseTo(1000, 1);
 
-    document.body.innerHTML = `
-      <input id="toolDrop" value="-50" /><input id="toolRange" value="500" />
-      <button id="toolCalcBtn"></button><div id="toolResults"></div>
-      <input id="unitValue" value="10" />
-      <select id="unitFrom">
-        <option value="mps" selected>m/s</option><option value="fps">ft/s</option>
-        <option value="g">g</option><option value="gr">gr</option>
-        <option value="j">J</option><option value="ftlb">ft·lb</option>
-      </select>
-      <button type="button" id="unitSwapBtn">⇄</button>
-      <select id="unitTo">
-        <option value="fps" selected>ft/s</option><option value="mps">m/s</option>
-        <option value="gr">gr</option><option value="g">g</option>
-        <option value="ftlb">ft·lb</option><option value="j">J</option>
-      </select>
-      <button id="unitCalcBtn"></button><div id="unitResults"></div>`;
+    mountAppDOM();
+    document.getElementById('toolDrop').value = '-50';
+    document.getElementById('toolRange').value = '500';
+    document.getElementById('unitValue').value = '10';
 
     initTools();
     document.getElementById('toolDrop').dispatchEvent(new Event('input'));
@@ -1892,34 +1735,6 @@ describe('S26-9: Tools UX polish', () => {
 // initFrhpTool / renderFrhpTool (S25-14, Variant B)
 // ─────────────────────────────────────────────────────────────────────────────
 
-function buildFrhpDOM() {
-  document.body.innerHTML = `
-    <section id="frhpCard" aria-labelledby="frhpTitle">
-      <h3 id="frhpTitle">FIRST-ROUND HIT PROBABILITY
-        <span id="frhpInfo" title="tooltip" aria-label="tooltip">ℹ</span></h3>
-      <div class="tool-row">
-        <label for="frhpTargetCm">Target dia. (<span data-unit-kind="vitalZone">cm</span>)</label>
-        <input type="number" id="frhpTargetCm" value="25" min="2.5" max="250" step="0.5" aria-describedby="frhpError">
-      </div>
-      <div class="tool-row">
-        <label for="frhpDispersionMoa">Dispersion (1σ, MOA)</label>
-        <input type="number" id="frhpDispersionMoa" value="1.0" min="0.1" max="10" step="0.1" aria-describedby="frhpError">
-      </div>
-      <small class="field-error" id="frhpError" role="alert"></small>
-      <div class="tool-results" id="frhpSummary" aria-live="polite"></div>
-      <p class="tool-note" id="frhpAssumption">Normal dispersion only. Excludes wind &amp; ranging error.</p>
-      <div id="frhpCompare" hidden>
-        <table id="frhpCompareTable" class="frhp-table"></table>
-      </div>
-      <details id="frhpTableDetails">
-        <summary>Per-range table: <span id="frhpTableBullet"></span></summary>
-        <div id="frhpTableWrap" class="frhp-table-wrap">
-          <table id="frhpTable" class="frhp-table"></table>
-        </div>
-      </details>
-    </section>`;
-}
-
 /** Build 11 trajectory points (0–1000 m, step 100) with optional extra fields */
 function makeResults(maxRange = 1000, step = 100, bulletName = 'Test Bullet') {
   const points = [];
@@ -1931,18 +1746,13 @@ function makeResults(maxRange = 1000, step = 100, bulletName = 'Test Bullet') {
 
 describe('initFrhpTool and renderFrhpTool (S25-14, Variant B)', () => {
   beforeEach(() => {
-    buildFrhpDOM();
+    mountAppDOM();
     setToolsUnitSystem('metric');
     // Reset module-level cache so tests don't bleed into each other
     renderFrhpTool(null, {}, 'metric');
   });
 
   // ── Empty / null states ──────────────────────────────────────────────────────
-  test('missing #frhpTargetCm makes initFrhpTool return without throwing', () => {
-    document.body.innerHTML = '';
-    expect(() => initFrhpTool()).not.toThrow();
-  });
-
   test('renderFrhpTool(null) shows empty state without throwing', () => {
     expect(() => renderFrhpTool(null, {})).not.toThrow();
     expect(document.getElementById('frhpSummary').textContent).toBe('Run a simulation to see hit probability.');
@@ -2146,82 +1956,6 @@ describe('initFrhpTool and renderFrhpTool (S25-14, Variant B)', () => {
     initFrhpTool();
     expect(document.getElementById('frhpTableDetails').open).toBe(false);
   });
-
-  // ── Missing summary element ───────────────────────────────────────────────────
-  test('renderFrhpTool returns early when #frhpSummary is missing', () => {
-    document.getElementById('frhpSummary').remove();
-    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
-  });
-
-  // ── Missing input elements ────────────────────────────────────────────────────
-  test('renderFrhpTool shows empty when #frhpTargetCm is missing', () => {
-    document.getElementById('frhpTargetCm').remove();
-    renderFrhpTool(makeResults(), {}, 'metric');
-    expect(document.getElementById('frhpSummary').textContent).toBe('');
-  });
-
-  test('renderFrhpTool shows empty when #frhpDispersionMoa is missing', () => {
-    document.getElementById('frhpDispersionMoa').remove();
-    renderFrhpTool(makeResults(), {}, 'metric');
-    expect(document.getElementById('frhpSummary').textContent).toBe('');
-  });
-
-  // ── Missing optional elements (showEmpty null guards) ────────────────────────
-  test('showEmpty runs without throwing when optional table elements are absent', () => {
-    document.getElementById('frhpTable').remove();
-    document.getElementById('frhpCompare').remove();
-    document.getElementById('frhpTableBullet').remove();
-    // frhpCompareTable is inside frhpCompare which is now removed
-    renderFrhpTool(null, {}, 'metric');
-    expect(document.getElementById('frhpSummary').textContent).toBe('Run a simulation to see hit probability.');
-  });
-
-  test('showEmpty with valid results but missing errorEl does not throw', () => {
-    document.getElementById('frhpError').remove();
-    // Trigger an invalid state (e.g., out-of-bounds target)
-    document.getElementById('frhpTargetCm').value = '999';
-    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
-  });
-
-  test('showEmpty with valid results and missing errorEl in success path', () => {
-    document.getElementById('frhpError').remove();
-    // Valid inputs — success path without errorEl
-    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
-    expect(document.getElementById('frhpR95')).not.toBeNull();
-  });
-
-  // ── initFrhpTool with missing optional elements ───────────────────────────────
-  test('initFrhpTool with no #frhpTableDetails: open state skipped without throwing', () => {
-    document.getElementById('frhpTableDetails').remove();
-    expect(() => initFrhpTool()).not.toThrow();
-  });
-
-  test('initFrhpTool with no #frhpDispersionMoa: target still wired', () => {
-    document.getElementById('frhpDispersionMoa').remove();
-    expect(() => initFrhpTool()).not.toThrow();
-  });
-
-  // ── Missing optional elements in success path ────────────────────────────────
-  test('renderFrhpTool with valid results but no compare elements does not throw', () => {
-    // Removes #frhpCompare (and child #frhpCompareTable) — covers line 886 false branch
-    document.getElementById('frhpCompare').remove();
-    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
-    expect(document.getElementById('frhpR95')).not.toBeNull();
-  });
-
-  test('renderFrhpTool with valid results but no #frhpTable does not throw', () => {
-    // Covers line 931 false branch
-    document.getElementById('frhpTable').remove();
-    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
-    expect(document.getElementById('frhpR95')).not.toBeNull();
-  });
-
-  test('renderFrhpTool with valid results but no #frhpTableBullet does not throw', () => {
-    // Covers line 933 false branch
-    document.getElementById('frhpTableBullet').remove();
-    expect(() => renderFrhpTool(makeResults(), {}, 'metric')).not.toThrow();
-    expect(document.querySelector('#frhpTable tbody')).not.toBeNull();
-  });
 });
 
 describe('UX-DOPE-PRINT: one print table per bullet', () => {
@@ -2238,7 +1972,7 @@ describe('UX-DOPE-PRINT: one print table per bullet', () => {
     .map(tr => [...tr.children].slice(from, to).map(td => td.textContent));
 
   beforeEach(() => {
-    document.body.innerHTML = '<div id="dopePrintStack"></div><table id="dopeTable"></table>';
+    mountAppDOM();
   });
 
   test('each stacked table holds the range column and exactly one bullet\'s cells', () => {
@@ -2282,22 +2016,12 @@ describe('UX-DOPE-PRINT: one print table per bullet', () => {
 describe('BUG-STALE-TOOLS: emptying the DOPE card', () => {
   const { renderDopeCard } = require('../app/tools.js');
 
-  test('renderDopeCard without a table does nothing', () => {
-    document.body.innerHTML = '';
-    expect(() => renderDopeCard(null, {}, 'metric')).not.toThrow();
-  });
-
   test.each([[null], [[]]])('renderDopeCard(%p) empties the table and the click note', results => {
-    document.body.innerHTML = '<table id="dopeTable"><tbody><tr><td>old</td></tr></tbody></table>'
-      + '<div id="dopeClickNote">old clicks</div>';
+    mountAppDOM();
+    document.getElementById('dopeTable').innerHTML = '<tbody><tr><td>old</td></tr></tbody>';
+    document.getElementById('dopeClickNote').textContent = 'old clicks';
     renderDopeCard(results, {}, 'metric');
     expect(document.getElementById('dopeTable').textContent).toBe('');
     expect(document.getElementById('dopeClickNote').textContent).toBe('');
-  });
-
-  test('renderDopeCard(null) works without a click note', () => {
-    document.body.innerHTML = '<table id="dopeTable"><tbody><tr><td>old</td></tr></tbody></table>';
-    renderDopeCard(null, {}, 'metric');
-    expect(document.getElementById('dopeTable').textContent).toBe('');
   });
 });

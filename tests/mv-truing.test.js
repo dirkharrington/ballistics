@@ -2,6 +2,7 @@ import {
   validateTruingInput, truedBulletName, truedBulletFields,
   initMvTruing, setToolsUnitSystem,
 } from '../app/tools.js';
+import { mountAppDOM } from './helpers/dom-fixture.js';
 
 describe('validateTruingInput', () => {
   test('accepts metric cm', () => {
@@ -83,14 +84,7 @@ describe('initMvTruing UI', () => {
   };
 
   beforeEach(() => {
-    document.body.innerHTML = `
-      <section id="mvTruingCard">
-        <input id="truingRange"><input id="truingDrop">
-        <select id="truingDropUnit"><option value="cm">cm</option><option value="moa">MOA</option></select>
-        <button id="truingCalc"></button><small id="truingError"></small>
-        <div id="truingResult" style="display:none"><span id="truingMV"></span><span id="truingDelta"></span>
-          <button id="truingApply"></button><span id="truingApplyMsg"></span></div>
-      </section>`;
+    mountAppDOM();
     setToolsUnitSystem('metric');
     deps = {
       getContext: jest.fn(() => ({ bullet, baseBullet: bullet, req })),
@@ -98,6 +92,7 @@ describe('initMvTruing UI', () => {
       saveTrued: jest.fn(() => ({ ok: true, name: 'Base (trued)' })),
     };
     initMvTruing(deps);
+    deps.getContext.mockClear(); // init reads the context once to label the target
   });
 
   test('validation errors are shown and nothing is computed', async () => {

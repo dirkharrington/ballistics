@@ -3,6 +3,7 @@ import {
   M_PER_YARD, CM_PER_INCH, M_PER_FOOT, FPS_PER_MPS,
   KPH_PER_MPH, J_PER_FTLB, G_PER_GRAIN, MM_PER_INCH,
 } from './units.js';
+import { requireEl } from './dom.js';
 import { escapeHtml, computeAdjustments, showToast } from './prefs.js';
 import { applyMvSensitivity } from './mv-sens.js';
 import { toClicks, formatElevClicks, formatWindClicks, readClickValue, syncClickCustomVisibility } from './clicks.js';
@@ -136,16 +137,15 @@ const dopeSignNote = hasHold =>
   `Drift MOA and Drift MRAD: + = bullet drifts right. ${hasHold ? 'Wind Clicks and Hold show' : 'Wind Clicks show'} the correction to dial.`;
 
 function _buildDopeTable(results, unitSystem) {
-  const table = document.getElementById('dopeTable');
-  if (!table) return;
-  const note = document.getElementById('dopeClickNote');
-  const signNote = document.getElementById('dopeSignNote');
-  const stack = document.getElementById('dopePrintStack');
+  const table = requireEl('dopeTable');
+  const note = requireEl('dopeClickNote');
+  const signNote = requireEl('dopeSignNote');
+  const stack = requireEl('dopePrintStack');
   if (!results || results.length === 0) {
     table.replaceChildren();
-    stack?.replaceChildren();
-    if (note) note.textContent = '';
-    if (signNote) signNote.textContent = '';
+    stack.replaceChildren();
+    note.textContent = '';
+    signNote.textContent = '';
     return;
   }
 
@@ -239,20 +239,16 @@ function _buildDopeTable(results, unitSystem) {
 
   table.innerHTML = tableHtml(results.map((_, i) => i));
   // Side-by-side bullets are too wide for a printed page, so print gets one table each.
-  if (stack) {
-    stack.innerHTML = results.length > 1
-      ? results.map((_, i) => `<table>${tableHtml([i])}</table>`).join('')
-      : '';
-  }
-  if (note) note.textContent = `${click.label} clicks`;
-  if (signNote) signNote.textContent = hasWind ? dopeSignNote(hasHold) : '';
+  stack.innerHTML = results.length > 1
+    ? results.map((_, i) => `<table>${tableHtml([i])}</table>`).join('')
+    : '';
+  note.textContent = `${click.label} clicks`;
+  signNote.textContent = hasWind ? dopeSignNote(hasHold) : '';
 }
 
 function _renderDopeDistanceInputs() {
-  const row = document.getElementById('dopeDistanceRow');
-  const addBtn = document.getElementById('dopeAddDistBtn');
-  if (addBtn) addBtn.disabled = _dopeDistances.length >= 10;
-  if (!row) return;
+  const row = requireEl('dopeDistanceRow');
+  requireEl('dopeAddDistBtn').disabled = _dopeDistances.length >= 10;
   const canRemove = _dopeDistances.length > 1;
   row.innerHTML = _dopeDistances.map((d, i) => `
     <span class="dope-dist-chip">
@@ -287,10 +283,9 @@ function _renderDopeDistanceInputs() {
 }
 
 function _copyDopeText() {
-  const table = document.getElementById('dopeTable');
-  if (!table) return;
-  const note = document.getElementById('dopeClickNote')?.textContent;
-  const signNote = document.getElementById('dopeSignNote')?.textContent;
+  const table = requireEl('dopeTable');
+  const note = requireEl('dopeClickNote').textContent;
+  const signNote = requireEl('dopeSignNote').textContent;
   const text = Array.from(table.querySelectorAll('tr'))
     .map(tr => Array.from(tr.querySelectorAll('th,td')).map(c => c.textContent.trim()).join('\t'))
     .join('\n') + (note ? `\n${note}` : '') + (signNote ? `\n${signNote}` : '');
@@ -320,7 +315,7 @@ function initDopeCard() {
 
   _renderDopeDistanceInputs();
 
-  document.getElementById('dopeAddDistBtn')?.addEventListener('click', () => {
+  requireEl('dopeAddDistBtn').addEventListener('click', () => {
     /* istanbul ignore if -- add button is disabled when 10 distances exist */
     if (_dopeDistances.length >= 10) return;
     _dopeDistances.push((_dopeDistances[_dopeDistances.length - 1] ?? 500) + 100);
@@ -329,7 +324,7 @@ function initDopeCard() {
     if (_lastDopeResults) _buildDopeTable(_lastDopeResults, _toolsUnitSystem);
   });
 
-  document.getElementById('dopeResetDistBtn')?.addEventListener('click', () => {
+  requireEl('dopeResetDistBtn').addEventListener('click', () => {
     _dopeDistances = DEFAULT_DOPE_DISTANCES.map(d => toDisplay('range', d, _toolsUnitSystem));
     _renderDopeDistanceInputs();
     _saveDopeDistances();
@@ -340,12 +335,12 @@ function initDopeCard() {
     syncClickCustomVisibility();
     _buildDopeTable(_lastDopeResults, _toolsUnitSystem); // stays empty until results exist
   };
-  document.getElementById('clickValue')?.addEventListener('change', onClickValueChange);
-  document.getElementById('clickValueCustom')?.addEventListener('input', onClickValueChange);
+  requireEl('clickValue').addEventListener('change', onClickValueChange);
+  requireEl('clickValueCustom').addEventListener('input', onClickValueChange);
   syncClickCustomVisibility();
 
-  document.getElementById('dopeCopyBtn')?.addEventListener('click', _copyDopeText);
-  document.getElementById('dopePrintBtn')?.addEventListener('click', () => window.print());
+  requireEl('dopeCopyBtn').addEventListener('click', _copyDopeText);
+  requireEl('dopePrintBtn').addEventListener('click', () => window.print());
 }
 
 /**
@@ -373,7 +368,7 @@ const BC_CALC_ZERO_M = 100;
 function initBcSolver(solveBCFn = null, getPrefillContext = null) {
   _bcSolveFn = solveBCFn;
 
-  document.getElementById('bcCalcPrefillBtn')?.addEventListener('click', () => {
+  requireEl('bcCalcPrefillBtn').addEventListener('click', () => {
     const ctx = typeof getPrefillContext === 'function' ? getPrefillContext() : null;
     if (!ctx?.bullet) {
       showToast('Select a round first');
@@ -381,25 +376,23 @@ function initBcSolver(solveBCFn = null, getPrefillContext = null) {
     }
     const sys = _toolsUnitSystem;
     const mvMps = ctx.bullet.nominalMuzzleVelocityMps ?? ctx.bullet.muzzleVelocityMps;
-    document.getElementById('bcCalcWeightG').value = String(toDisplay('weight', ctx.bullet.bulletWeightGrams, sys));
-    document.getElementById('bcCalcMvMps').value   = String(toDisplay('velocity', mvMps, sys));
-    document.getElementById('bcCalcAltM').value    = String(toDisplay('altitude', ctx.altitudeMeters ?? 0, sys));
-    document.getElementById('bcCalcTempC').value   = String(toDisplay('temp', ctx.temperatureC ?? 15, sys));
+    requireEl('bcCalcWeightG').value = String(toDisplay('weight', ctx.bullet.bulletWeightGrams, sys));
+    requireEl('bcCalcMvMps').value   = String(toDisplay('velocity', mvMps, sys));
+    requireEl('bcCalcAltM').value    = String(toDisplay('altitude', ctx.altitudeMeters ?? 0, sys));
+    requireEl('bcCalcTempC').value   = String(toDisplay('temp', ctx.temperatureC ?? 15, sys));
     showToast('Filled from active round');
   });
 
-  document.getElementById('bcCalcBtn')?.addEventListener('click', async () => {
+  requireEl('bcCalcBtn').addEventListener('click', async () => {
     const sys     = _toolsUnitSystem;
-    const weightG = fromDisplay('weight', +document.getElementById('bcCalcWeightG').value, sys);
-    const mvMps   = fromDisplay('velocity', +document.getElementById('bcCalcMvMps').value, sys);
-    const dropCm  = fromDisplay('drop', +document.getElementById('bcCalcDropCm').value, sys);
-    const rangeM  = fromDisplay('range', +document.getElementById('bcCalcRangeM').value, sys);
-    const altM    = fromDisplay('altitude', +(document.getElementById('bcCalcAltM').value || 0), sys);
-    const rawTemp = document.getElementById('bcCalcTempC').value;
-    const tempC   = rawTemp == null ? 15 : fromDisplay('temp', +rawTemp, sys);
-    const result  = document.getElementById('bcCalcResult');
-    const btn     = document.getElementById('bcCalcBtn');
-    if (!result) return;
+    const weightG = fromDisplay('weight', +requireEl('bcCalcWeightG').value, sys);
+    const mvMps   = fromDisplay('velocity', +requireEl('bcCalcMvMps').value, sys);
+    const dropCm  = fromDisplay('drop', +requireEl('bcCalcDropCm').value, sys);
+    const rangeM  = fromDisplay('range', +requireEl('bcCalcRangeM').value, sys);
+    const altM    = fromDisplay('altitude', +(requireEl('bcCalcAltM').value || 0), sys);
+    const tempC   = fromDisplay('temp', +requireEl('bcCalcTempC').value, sys);
+    const result  = requireEl('bcCalcResult');
+    const btn     = requireEl('bcCalcBtn');
 
     if (!(weightG > 0) || !(mvMps > 0) || dropCm === 0 || !(rangeM > 0)) {
       result.textContent = 'Fill all fields.';
@@ -411,7 +404,8 @@ function initBcSolver(solveBCFn = null, getPrefillContext = null) {
       return;
     }
 
-    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true'); }
+    btn.disabled = true;
+    btn.setAttribute('aria-busy', 'true');
     try {
       const bc = typeof _bcSolveFn === 'function'
         ? await _bcSolveFn({ weightG, mvMps, measuredDropCm: -Math.abs(dropCm), rangeM, altM, tempC })
@@ -426,7 +420,8 @@ function initBcSolver(solveBCFn = null, getPrefillContext = null) {
     } catch (_) {
       result.textContent = 'Could not converge. Check inputs.';
     } finally {
-      if (btn) { btn.disabled = false; btn.removeAttribute('aria-busy'); }
+      btn.disabled = false;
+      btn.removeAttribute('aria-busy');
     }
   });
 }
@@ -449,19 +444,17 @@ function _syncCompatibleUnitTargets(fromEl, toEl) {
 }
 
 function initTools() {
-  const calcBtn = document.getElementById('toolCalcBtn');
-  const unitBtn = document.getElementById('unitCalcBtn');
-  const dropEl  = document.getElementById('toolDrop');
-  const rangeEl = document.getElementById('toolRange');
-  const valEl   = document.getElementById('unitValue');
-  const fromEl  = document.getElementById('unitFrom');
-  const toEl    = document.getElementById('unitTo');
-  const swapBtn = document.getElementById('unitSwapBtn');
+  const calcBtn = requireEl('toolCalcBtn');
+  const unitBtn = requireEl('unitCalcBtn');
+  const dropEl  = requireEl('toolDrop');
+  const rangeEl = requireEl('toolRange');
+  const valEl   = requireEl('unitValue');
+  const fromEl  = requireEl('unitFrom');
+  const toEl    = requireEl('unitTo');
+  const swapBtn = requireEl('unitSwapBtn');
 
   const runMoaCalc = () => {
-    const resultsEl = document.getElementById('toolResults');
-    /* istanbul ignore if -- #toolResults always exists alongside #toolCalcBtn */
-    if (!resultsEl) return;
+    const resultsEl = requireEl('toolResults');
     const sys      = _toolsUnitSystem;
     const drop     = fromDisplay('drop', parseFloat(dropEl.value) || 0, sys);
     const rawRange = parseFloat(rangeEl.value);
@@ -475,9 +468,7 @@ function initTools() {
   };
 
   const runUnitCalc = () => {
-    const container = document.getElementById('unitResults');
-    /* istanbul ignore if -- #unitResults always exists alongside #unitCalcBtn */
-    if (!container) return;
+    const container = requireEl('unitResults');
     const value  = parseFloat(valEl.value);
     const from   = fromEl.value;
     const to     = toEl.value;
@@ -495,32 +486,28 @@ function initTools() {
     }
   };
 
-  if (calcBtn && dropEl && rangeEl) {
-    calcBtn.addEventListener('click', runMoaCalc);
-    dropEl.addEventListener('input', runMoaCalc);
-    dropEl.addEventListener('change', runMoaCalc);
-    rangeEl.addEventListener('input', runMoaCalc);
-    rangeEl.addEventListener('change', runMoaCalc);
-  }
+  calcBtn.addEventListener('click', runMoaCalc);
+  dropEl.addEventListener('input', runMoaCalc);
+  dropEl.addEventListener('change', runMoaCalc);
+  rangeEl.addEventListener('input', runMoaCalc);
+  rangeEl.addEventListener('change', runMoaCalc);
 
-  if (unitBtn && valEl && fromEl && toEl) {
+  _syncCompatibleUnitTargets(fromEl, toEl);
+  unitBtn.addEventListener('click', runUnitCalc);
+  valEl.addEventListener('input', runUnitCalc);
+  valEl.addEventListener('change', runUnitCalc);
+  fromEl.addEventListener('change', () => {
     _syncCompatibleUnitTargets(fromEl, toEl);
-    unitBtn.addEventListener('click', runUnitCalc);
-    valEl.addEventListener('input', runUnitCalc);
-    valEl.addEventListener('change', runUnitCalc);
-    fromEl.addEventListener('change', () => {
-      _syncCompatibleUnitTargets(fromEl, toEl);
-      runUnitCalc();
-    });
-    toEl.addEventListener('change', runUnitCalc);
-    swapBtn?.addEventListener('click', () => {
-      const prevFrom = fromEl.value;
-      fromEl.value = toEl.value;
-      _syncCompatibleUnitTargets(fromEl, toEl);
-      toEl.value = prevFrom;
-      runUnitCalc();
-    });
-  }
+    runUnitCalc();
+  });
+  toEl.addEventListener('change', runUnitCalc);
+  swapBtn.addEventListener('click', () => {
+    const prevFrom = fromEl.value;
+    fromEl.value = toEl.value;
+    _syncCompatibleUnitTargets(fromEl, toEl);
+    toEl.value = prevFrom;
+    runUnitCalc();
+  });
 }
 
 // ── MPBR Calculator (ENH-4) ───────────────────────────────────────────────────
@@ -597,11 +584,9 @@ function renderMpbrTool(results, unitSystem = 'metric') {
   _toolsUnitSystem = sys;
   _lastMpbrResults = results;
   const vUnit = unitLabel('vitalZone', sys);
-  const unitEl = document.querySelector('#mpbrCard [data-unit-kind="vitalZone"]');
-  if (unitEl) unitEl.textContent = vUnit;
+  requireEl('mpbrCard').querySelector('[data-unit-kind="vitalZone"]').textContent = vUnit;
 
-  const container = document.getElementById('mpbrResults');
-  if (!container) return;
+  const container = requireEl('mpbrResults');
   if (!results || results.length === 0) {
     container.replaceChildren();
     return;
@@ -609,8 +594,7 @@ function renderMpbrTool(results, unitSystem = 'metric') {
 
   const rUnit = unitLabel('range', sys);
   const dUnit = unitLabel('drop', sys);
-  const vitalInput = document.getElementById('mpbrVitalCm');
-  const rawVital = vitalInput ? parseFloat(vitalInput.value) : NaN;
+  const rawVital = parseFloat(requireEl('mpbrVitalCm').value);
   const vitalCm = Number.isFinite(rawVital) && rawVital > 0 ? fromDisplay('vitalZone', rawVital, sys) : 20;
 
   const entry = (r, value, extra = '') =>
@@ -639,8 +623,7 @@ function renderMpbrTool(results, unitSystem = 'metric') {
  * Initialise the MPBR calculator DOM and wire #mpbrVitalCm listeners.
  */
 function initMpbrTool() {
-  const inp = document.getElementById('mpbrVitalCm');
-  if (!inp) return;
+  const inp = requireEl('mpbrVitalCm');
   const onUpdate = () => {
     if (_lastMpbrResults) renderMpbrTool(_lastMpbrResults, _toolsUnitSystem);
   };
@@ -742,17 +725,14 @@ let _bcGetContext = null;
 
 function _updateTruingTargets(ctx) {
   const text = ctx ? `Active round: ${ctx.baseBullet.name}` : 'Select a round first';
-  const mvEl = document.getElementById('mvTruingTarget');
-  if (mvEl) mvEl.textContent = text;
-  const bcEl = document.getElementById('bcTruingTarget');
-  if (bcEl) bcEl.textContent = text;
+  requireEl('mvTruingTarget').textContent = text;
+  requireEl('bcTruingTarget').textContent = text;
 }
 
 /** Enable Solve only once a simulation (and bullet selection) exists. */
 function refreshBcTruing() {
   const ctx = _bcGetContext ? _bcGetContext() : null;
-  const btn = document.getElementById('solveBcBtn');
-  if (btn) btn.disabled = !ctx;
+  requireEl('solveBcBtn').disabled = !ctx;
   _updateTruingTargets(ctx);
 }
 
@@ -764,26 +744,25 @@ function refreshBcTruing() {
 function initBcTruing({ getContext, solveTruedBC, saveTrued }) {
   _bc = null;
   _bcGetContext = getContext;
-  const $ = id => document.getElementById(id);
-  const setError = msg => { $('bcTruingError').textContent = msg; };
-  $('applyBcBtn').disabled = true;
+  const setError = msg => { requireEl('bcTruingError').textContent = msg; };
+  requireEl('applyBcBtn').disabled = true;
   refreshBcTruing();
 
-  $('solveBcBtn')?.addEventListener('click', async () => {
+  requireEl('solveBcBtn').addEventListener('click', async () => {
     setError('');
-    $('bcTruingResult').style.display = 'none';
-    $('bcTruingApplyMsg').textContent = '';
-    $('applyBcBtn').disabled = true;
+    requireEl('bcTruingResult').style.display = 'none';
+    requireEl('bcTruingApplyMsg').textContent = '';
+    requireEl('applyBcBtn').disabled = true;
     _bc = null;
 
-    const parsed = validateTruingInput($('bcTruingRange').value, $('bcTruingDrop').value, $('bcTruingDropUnit').value, _toolsUnitSystem);
+    const parsed = validateTruingInput(requireEl('bcTruingRange').value, requireEl('bcTruingDrop').value, requireEl('bcTruingDropUnit').value, _toolsUnitSystem);
     if (!parsed.ok) { setError(parsed.error); return; }
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
     const rangeError = _truingRangeError(parsed.rangeM, ctx.req, _toolsUnitSystem);
     if (rangeError) { setError(rangeError); return; }
 
-    const solveBtn = $('solveBcBtn');
+    const solveBtn = requireEl('solveBcBtn');
     solveBtn.disabled = true;
     solveBtn.setAttribute('aria-busy', 'true');
     let bc;
@@ -809,23 +788,23 @@ function initBcTruing({ getContext, solveTruedBC, saveTrued }) {
     const dragModel = ctx.req.dragModel === 'G7' || ctx.req.dragModel === 'G5' ? ctx.req.dragModel : 'G1';
     const catalogBc = ctx.bullet[bcFieldFor(dragModel)];
     _bc = { baseBullet: ctx.baseBullet, bc, dragModel };
-    $('bcTruingValue').textContent = `${dragModel} ${bc.toFixed(3)}`;
+    requireEl('bcTruingValue').textContent = `${dragModel} ${bc.toFixed(3)}`;
     if (catalogBc != null) {
       const deltaPct = Math.round((bc - catalogBc) / catalogBc * 1000) / 10;
-      $('bcTruingCatalog').textContent = catalogBc.toFixed(3);
-      $('bcTruingDelta').textContent = `${deltaPct > 0 ? '+' : ''}${deltaPct}%`;
+      requireEl('bcTruingCatalog').textContent = catalogBc.toFixed(3);
+      requireEl('bcTruingDelta').textContent = `${deltaPct > 0 ? '+' : ''}${deltaPct}%`;
     } else {
-      $('bcTruingCatalog').textContent = '—';
-      $('bcTruingDelta').textContent = '—';
+      requireEl('bcTruingCatalog').textContent = '—';
+      requireEl('bcTruingDelta').textContent = '—';
     }
-    $('bcTruingResult').style.display = '';
-    $('applyBcBtn').disabled = false;
+    requireEl('bcTruingResult').style.display = '';
+    requireEl('applyBcBtn').disabled = false;
   });
 
-  $('applyBcBtn')?.addEventListener('click', () => {
+  requireEl('applyBcBtn').addEventListener('click', () => {
     if (!_bc) return;
     const res = saveTrued(_bc.baseBullet, _bc.bc, _bc.dragModel);
-    $('bcTruingApplyMsg').textContent = res.ok ? `Saved “${res.name}”.` : (res.message ?? 'Could not save bullet.');
+    requireEl('bcTruingApplyMsg').textContent = res.ok ? `Saved “${res.name}”.` : (res.message ?? 'Could not save bullet.');
   });
 }
 
@@ -839,18 +818,17 @@ let _truing = null; // { bullet, mvMps }
  */
 function initMvTruing({ getContext, solveTruedMV, saveTrued }) {
   _truing = null;
-  const $ = id => document.getElementById(id);
-  const setError = msg => { $('truingError').textContent = msg; };
-  if ($('mvTruingTarget')) _updateTruingTargets(getContext());
+  const setError = msg => { requireEl('truingError').textContent = msg; };
+  _updateTruingTargets(getContext());
 
-  $('truingCalc')?.addEventListener('click', async () => {
+  requireEl('truingCalc').addEventListener('click', async () => {
     setError('');
-    $('truingResult').style.display = 'none';
-    $('truingApplyMsg').textContent = '';
+    requireEl('truingResult').style.display = 'none';
+    requireEl('truingApplyMsg').textContent = '';
     _truing = null;
 
     const sys = _toolsUnitSystem;
-    const parsed = validateTruingInput($('truingRange').value, $('truingDrop').value, $('truingDropUnit').value, sys);
+    const parsed = validateTruingInput(requireEl('truingRange').value, requireEl('truingDrop').value, requireEl('truingDropUnit').value, sys);
     if (!parsed.ok) { setError(parsed.error); return; }
     const ctx = getContext();
     if (!ctx) { setError('Select a bullet and run a simulation first.'); return; }
@@ -858,7 +836,7 @@ function initMvTruing({ getContext, solveTruedMV, saveTrued }) {
     const rangeError = _truingRangeError(parsed.rangeM, ctx.req, sys);
     if (rangeError) { setError(rangeError); return; }
 
-    const calcBtn = $('truingCalc');
+    const calcBtn = requireEl('truingCalc');
     calcBtn.disabled = true;
     calcBtn.setAttribute('aria-busy', 'true');
     let mv;
@@ -886,13 +864,13 @@ function initMvTruing({ getContext, solveTruedMV, saveTrued }) {
     const vUnit = unitLabel('velocity', sys);
     const mvDisp = Math.round(toDisplay('velocity', mv, sys) * 10) / 10;
     const delta = Math.round(toDisplay('velocity', mv - ctx.bullet.muzzleVelocityMps, sys) * 10) / 10;
-    $('truingMV').textContent = `${mvDisp} ${vUnit}`;
-    $('truingDelta').textContent = `${delta > 0 ? '+' : ''}${delta} ${vUnit} vs nominal`;
-    $('truingResult').style.display = '';
+    requireEl('truingMV').textContent = `${mvDisp} ${vUnit}`;
+    requireEl('truingDelta').textContent = `${delta > 0 ? '+' : ''}${delta} ${vUnit} vs nominal`;
+    requireEl('truingResult').style.display = '';
   });
 
-  $('truingApply')?.addEventListener('click', () => {
-    const msg = $('truingApplyMsg');
+  requireEl('truingApply').addEventListener('click', () => {
+    const msg = requireEl('truingApplyMsg');
     if (!_truing) return;
     const res = saveTrued(_truing.baseBullet, _truing.mvMps);
     msg.textContent = res.ok ? `Saved “${res.name}”.` : (res.message ?? 'Could not save bullet.');
@@ -918,27 +896,22 @@ function _fmtRange(rangeM, sys) {
  * Re-renders whenever either input fires 'input' or 'change'.
  */
 function initFrhpTool() {
-  const targetEl = document.getElementById('frhpTargetCm');
-  if (!targetEl) return;
-  const dispEl = document.getElementById('frhpDispersionMoa');
-  const detailsEl = document.getElementById('frhpTableDetails');
+  const targetEl = requireEl('frhpTargetCm');
+  const dispEl = requireEl('frhpDispersionMoa');
+  const detailsEl = requireEl('frhpTableDetails');
 
   // Set initial <details> open state: open on ≥ 901 px.
-  if (detailsEl) {
-    detailsEl.open = typeof window.matchMedia === 'function'
-      ? window.matchMedia('(min-width: 901px)').matches
-      : false;
-  }
+  detailsEl.open = typeof window.matchMedia === 'function'
+    ? window.matchMedia('(min-width: 901px)').matches
+    : false;
 
   const onUpdate = () => {
     if (_lastFrhpResults) renderFrhpTool(_lastFrhpResults, _lastFrhpReq, _toolsUnitSystem);
   };
   targetEl.addEventListener('input', onUpdate);
   targetEl.addEventListener('change', onUpdate);
-  if (dispEl) {
-    dispEl.addEventListener('input', onUpdate);
-    dispEl.addEventListener('change', onUpdate);
-  }
+  dispEl.addEventListener('input', onUpdate);
+  dispEl.addEventListener('change', onUpdate);
 }
 
 /**
@@ -953,25 +926,23 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
   _lastFrhpResults    = results;
   _lastFrhpReq        = req;
 
-  const summaryEl      = document.getElementById('frhpSummary');
-  if (!summaryEl) return;
-
-  const tableEl        = document.getElementById('frhpTable');
-  const compareDivEl   = document.getElementById('frhpCompare');
-  const compareTableEl = document.getElementById('frhpCompareTable');
-  const bulletSpanEl   = document.getElementById('frhpTableBullet');
-  const errorEl        = document.getElementById('frhpError');
-  const targetEl       = document.getElementById('frhpTargetCm');
-  const dispEl         = document.getElementById('frhpDispersionMoa');
+  const summaryEl      = requireEl('frhpSummary');
+  const tableEl        = requireEl('frhpTable');
+  const compareDivEl   = requireEl('frhpCompare');
+  const compareTableEl = requireEl('frhpCompareTable');
+  const bulletSpanEl   = requireEl('frhpTableBullet');
+  const errorEl        = requireEl('frhpError');
+  const targetEl       = requireEl('frhpTargetCm');
+  const dispEl         = requireEl('frhpDispersionMoa');
 
   // Helper: clear everything and show the empty state
   function showEmpty(msg) {
     while (summaryEl.firstChild) summaryEl.removeChild(summaryEl.firstChild);
     summaryEl.textContent = msg;
-    if (tableEl) tableEl.textContent = '';
-    if (compareDivEl) compareDivEl.hidden = true;
-    if (compareTableEl) compareTableEl.textContent = '';
-    if (bulletSpanEl) bulletSpanEl.textContent = '';
+    tableEl.textContent = '';
+    compareDivEl.hidden = true;
+    compareTableEl.textContent = '';
+    bulletSpanEl.textContent = '';
   }
 
   if (!results || !results.length || !results[0].points || !results[0].points.length) {
@@ -979,17 +950,11 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
     return;
   }
 
-  // Both inputs must be present for the card to function.
-  if (!targetEl || !dispEl) {
-    showEmpty('');
-    return;
-  }
-
   // ── Validate inputs ──────────────────────────────────────────────────────────
   const validation = validateFrhpInputs(targetEl.value, dispEl.value, sys);
 
   if (!validation.ok) {
-    if (errorEl) errorEl.textContent = validation.error;
+    errorEl.textContent = validation.error;
     if (validation.field === 'target') {
       targetEl.setAttribute('aria-invalid', 'true');
       dispEl.removeAttribute('aria-invalid');
@@ -1001,7 +966,7 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
     return;
   }
 
-  if (errorEl) errorEl.textContent = '';
+  errorEl.textContent = '';
   targetEl.removeAttribute('aria-invalid');
   dispEl.removeAttribute('aria-invalid');
 
@@ -1036,131 +1001,127 @@ function renderFrhpTool(results, req, unitSystem = 'metric') {
   }
 
   // ── Multi-bullet comparison (§6) ────────────────────────────────────────────
-  if (compareDivEl && compareTableEl) {
-    if (results.length >= 2) {
-      compareDivEl.hidden = false;
-      compareTableEl.textContent = '';
+  if (results.length >= 2) {
+    compareDivEl.hidden = false;
+    compareTableEl.textContent = '';
 
-      const thead = document.createElement('thead');
-      const hRow  = document.createElement('tr');
-      const th1   = document.createElement('th');
-      const th2   = document.createElement('th');
-      th1.textContent = 'Bullet';
-      th2.textContent = `95% FRHP to (${rUnit})`;
-      hRow.appendChild(th1);
-      hRow.appendChild(th2);
-      thead.appendChild(hRow);
-      compareTableEl.appendChild(thead);
+    const thead = document.createElement('thead');
+    const hRow  = document.createElement('tr');
+    const th1   = document.createElement('th');
+    const th2   = document.createElement('th');
+    th1.textContent = 'Bullet';
+    th2.textContent = `95% FRHP to (${rUnit})`;
+    hRow.appendChild(th1);
+    hRow.appendChild(th2);
+    thead.appendChild(hRow);
+    compareTableEl.appendChild(thead);
 
-      const tbody = document.createElement('tbody');
-      results.forEach((r, i) => {
-        const R95  = frhpCrossoverRangeM(95, cm, moa);
-        const last = lastRangeM(r);
-        const cell2Text = R95 <= last
-          ? String(_fmtRange(R95, sys))
-          : `> ${_fmtRange(last, sys)}`;
+    const tbody = document.createElement('tbody');
+    results.forEach((r, i) => {
+      const R95  = frhpCrossoverRangeM(95, cm, moa);
+      const last = lastRangeM(r);
+      const cell2Text = R95 <= last
+        ? String(_fmtRange(R95, sys))
+        : `> ${_fmtRange(last, sys)}`;
 
-        const row = document.createElement('tr');
-        row.dataset.bulletIndex = String(i);
+      const row = document.createElement('tr');
+      row.dataset.bulletIndex = String(i);
 
-        const td1 = document.createElement('td');
-        td1.textContent = r.bullet.name;
+      const td1 = document.createElement('td');
+      td1.textContent = r.bullet.name;
 
-        const td2 = document.createElement('td');
-        td2.textContent = cell2Text;
+      const td2 = document.createElement('td');
+      td2.textContent = cell2Text;
 
-        row.appendChild(td1);
-        row.appendChild(td2);
-        tbody.appendChild(row);
-      });
-      compareTableEl.appendChild(tbody);
-    } else {
-      compareDivEl.hidden = true;
-      compareTableEl.textContent = '';
-    }
+      row.appendChild(td1);
+      row.appendChild(td2);
+      tbody.appendChild(row);
+    });
+    compareTableEl.appendChild(tbody);
+  } else {
+    compareDivEl.hidden = true;
+    compareTableEl.textContent = '';
   }
 
   // ── Per-range table (§5) ─────────────────────────────────────────────────────
-  if (tableEl) {
-    // Set bullet name in <details> caption
-    if (bulletSpanEl) bulletSpanEl.textContent = results[0].bullet.name;
+  // Set bullet name in <details> caption
+  bulletSpanEl.textContent = results[0].bullet.name;
 
-    const zeroRangeM = Number.isFinite(req?.zeroRangeMeters) && req.zeroRangeMeters > 0
-      ? req.zeroRangeMeters
-      : (Number.isFinite(results[0].request?.zeroRangeMeters) && results[0].request?.zeroRangeMeters > 0
-        ? results[0].request.zeroRangeMeters
-        : NaN);
+  const zeroRangeM = Number.isFinite(req?.zeroRangeMeters) && req.zeroRangeMeters > 0
+    ? req.zeroRangeMeters
+    : (Number.isFinite(results[0].request?.zeroRangeMeters) && results[0].request?.zeroRangeMeters > 0
+      ? results[0].request.zeroRangeMeters
+      : NaN);
 
-    const rows = buildFrhpRows(results[0].points, zeroRangeM, cm, moa);
+  const rows = buildFrhpRows(results[0].points, zeroRangeM, cm, moa);
 
-    tableEl.textContent = '';
+  tableEl.textContent = '';
 
-    // Header
-    const thead = document.createElement('thead');
-    const hRow  = document.createElement('tr');
-    for (const label of [`Range (${rUnit})`, 'FRHP', 'Limit']) {
-      const th = document.createElement('th');
-      th.scope = 'col';
-      th.textContent = label;
-      hRow.appendChild(th);
-    }
-    thead.appendChild(hRow);
-    tableEl.appendChild(thead);
-
-    // Find limit rows
-    let last95Idx = -1;
-    let last50Idx = -1;
-    rows.forEach((row, i) => {
-      if (row.p >= 0.95) last95Idx = i;
-      if (row.p >= 0.5)  last50Idx = i;
-    });
-
-    // Body
-    const tbody = document.createElement('tbody');
-    rows.forEach((row, i) => {
-      const tr = document.createElement('tr');
-
-      // Band class
-      if (row.p >= 0.95) {
-        tr.className = 'frhp-band-hi';
-      } else if (row.p < 0.5) {
-        tr.className = 'frhp-band-lo';
-      } else {
-        tr.className = 'frhp-band-mid';
-      }
-
-      // Range cell
-      const tdRange = document.createElement('td');
-      let rangeText = String(_fmtRange(row.rangeM, sys));
-      if (row.isZero) rangeText += ' (zero)';
-      tdRange.textContent = rangeText;
-
-      // FRHP cell
-      const tdFrhp = document.createElement('td');
-      tdFrhp.textContent = (row.p * 100).toFixed(1) + '%';
-
-      // Limit cell
-      const tdLimit = document.createElement('td');
-      const is95 = i === last95Idx;
-      const is50 = i === last50Idx;
-      if (is95 && is50) {
-        tdLimit.textContent = '95% · 50%';
-        tr.dataset.frhpLimit = '95 50';
-      } else if (is95) {
-        tdLimit.textContent = '95%';
-        tr.dataset.frhpLimit = '95';
-      } else if (is50) {
-        tdLimit.textContent = '50%';
-        tr.dataset.frhpLimit = '50';
-      }
-
-      tr.appendChild(tdRange);
-      tr.appendChild(tdFrhp);
-      tr.appendChild(tdLimit);
-      tbody.appendChild(tr);
-    });
-    tableEl.appendChild(tbody);
+  // Header
+  const thead = document.createElement('thead');
+  const hRow  = document.createElement('tr');
+  for (const label of [`Range (${rUnit})`, 'FRHP', 'Limit']) {
+    const th = document.createElement('th');
+    th.scope = 'col';
+    th.textContent = label;
+    hRow.appendChild(th);
   }
+  thead.appendChild(hRow);
+  tableEl.appendChild(thead);
+
+  // Find limit rows
+  let last95Idx = -1;
+  let last50Idx = -1;
+  rows.forEach((row, i) => {
+    if (row.p >= 0.95) last95Idx = i;
+    if (row.p >= 0.5)  last50Idx = i;
+  });
+
+  // Body
+  const tbody = document.createElement('tbody');
+  rows.forEach((row, i) => {
+    const tr = document.createElement('tr');
+
+    // Band class
+    if (row.p >= 0.95) {
+      tr.className = 'frhp-band-hi';
+    } else if (row.p < 0.5) {
+      tr.className = 'frhp-band-lo';
+    } else {
+      tr.className = 'frhp-band-mid';
+    }
+
+    // Range cell
+    const tdRange = document.createElement('td');
+    let rangeText = String(_fmtRange(row.rangeM, sys));
+    if (row.isZero) rangeText += ' (zero)';
+    tdRange.textContent = rangeText;
+
+    // FRHP cell
+    const tdFrhp = document.createElement('td');
+    tdFrhp.textContent = (row.p * 100).toFixed(1) + '%';
+
+    // Limit cell
+    const tdLimit = document.createElement('td');
+    const is95 = i === last95Idx;
+    const is50 = i === last50Idx;
+    if (is95 && is50) {
+      tdLimit.textContent = '95% · 50%';
+      tr.dataset.frhpLimit = '95 50';
+    } else if (is95) {
+      tdLimit.textContent = '95%';
+      tr.dataset.frhpLimit = '95';
+    } else if (is50) {
+      tdLimit.textContent = '50%';
+      tr.dataset.frhpLimit = '50';
+    }
+
+    tr.appendChild(tdRange);
+    tr.appendChild(tdFrhp);
+    tr.appendChild(tdLimit);
+    tbody.appendChild(tr);
+  });
+  tableEl.appendChild(tbody);
 }
 
 // ── Effective Range (S25-8) ───────────────────────────────────────────────────
@@ -1260,17 +1221,16 @@ function _tableRow(cellTag, texts) {
 
 /** Draw the card from the cached results, the threshold input and the active unit system. */
 function _paintEffectiveRange() {
-  const output = document.getElementById('effRangeResults');
-  if (!output) return;
+  const output = requireEl('effRangeResults');
   const sys     = _toolsUnitSystem;
-  const input   = document.getElementById('effRangeThreshold');
+  const input   = requireEl('effRangeThreshold');
   const ftLb    = Number(input.value);
   const isValid = isValidThreshold(ftLb);
 
   input.setAttribute('aria-invalid', String(!isValid));
-  document.getElementById('effRangeError').textContent =
+  requireEl('effRangeError').textContent =
     isValid ? '' : 'Energy threshold must be between 100 and 5000 ft-lbf.';
-  document.getElementById('effRangeThresholdJ').textContent = isValid && sys === 'metric'
+  requireEl('effRangeThresholdJ').textContent = isValid && sys === 'metric'
     ? `Threshold: ${floorDisplayEnergy(ftLb * J_PER_FTLB, sys)} J`
     : '';
 
@@ -1325,9 +1285,8 @@ function _reconcileEffectiveRangeControls(input, preset) {
  */
 function initEffectiveRangeTool(sampleEnergy = null) {
   _effSampleEnergy = sampleEnergy;
-  const input = document.getElementById('effRangeThreshold');
-  if (!input) return;
-  const preset = document.getElementById('effRangePreset');
+  const input = requireEl('effRangeThreshold');
+  const preset = requireEl('effRangePreset');
   preset.addEventListener('change', () => {
     if (!Object.hasOwn(GAME_PRESETS, preset.value)) return;
     input.value = String(GAME_PRESETS[preset.value]);

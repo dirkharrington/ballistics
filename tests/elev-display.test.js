@@ -17,6 +17,7 @@ const {
 
 beforeEach(() => _resetToolsState());
 const { computeAdjustments } = require('../app/prefs.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 
 const TRUSTED  = Object.freeze({ elevation: 'verified', wind: 'verified' });
 const NO_ELEV  = Object.freeze({ elevation: 'unverified', wind: 'verified' });
@@ -43,7 +44,7 @@ function makeResult(id, provenance, overrides = {}) {
 }
 
 afterEach(() => {
-  setToolsUnitSystem('metric');
+  _resetToolsState();
   _resetTableState();
   _resetChartState();
   mockChartUpdate.mockClear();
@@ -137,7 +138,7 @@ describe('D1 / D6: data table', () => {
 
 describe('D2: DOPE card', () => {
   beforeEach(() => {
-    document.body.innerHTML = '<table id="dopeTable"></table><div id="dopeClickNote"></div>';
+    mountAppDOM();
   });
   const headings = () => [...document.querySelectorAll('#dopeTable thead tr:last-child th')]
     .slice(1).map(th => th.textContent);
@@ -191,7 +192,7 @@ describe('D2: DOPE card', () => {
 });
 
 describe('D4: MPBR', () => {
-  beforeEach(() => { document.body.innerHTML = '<div id="mpbrResults"></div>'; });
+  beforeEach(() => { mountAppDOM(); });
   const entries = () => [...document.querySelectorAll('.mpbr-entry')].map(
     e => [e.querySelector('.tool-label').textContent, e.querySelector('.tool-value').textContent],
   );
@@ -344,13 +345,7 @@ describe.each([
   let solver;
 
   beforeEach(() => {
-    document.body.innerHTML = `
-      <input id="truingRange"><input id="truingDrop"><select id="truingDropUnit"><option value="cm">cm</option></select>
-      <button id="truingCalc"></button><small id="truingError"></small>
-      <div id="truingResult"><span id="truingMV"></span><span id="truingDelta"></span><button id="truingApply"></button><span id="truingApplyMsg"></span></div>
-      <input id="bcTruingRange"><input id="bcTruingDrop"><select id="bcTruingDropUnit"><option value="cm">cm</option></select>
-      <button id="solveBcBtn"></button><small id="bcTruingError"></small>
-      <div id="bcTruingResult"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span><span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div>`;
+    mountAppDOM();
     solver = jest.fn(async () => solvedVal);
   });
 
@@ -389,10 +384,7 @@ describe('T3: BC back-calculator range guard', () => {
   let solver;
 
   beforeEach(() => {
-    document.body.innerHTML = `
-      <input id="bcCalcWeightG"><input id="bcCalcMvMps"><input id="bcCalcDropCm"><input id="bcCalcRangeM">
-      <input id="bcCalcAltM" value="0"><input id="bcCalcTempC" value="15">
-      <button id="bcCalcBtn"></button><div id="bcCalcResult"></div>`;
+    mountAppDOM();
     solver = jest.fn(async () => 0.45);
   });
 
