@@ -10,7 +10,7 @@
     "knip": "knip"
   },
   "jest": {
-    "maxWorkers": "70%",
+    "maxWorkers": "80%",
     "testSequencer": "<rootDir>/scripts/jest-sequencer.cjs",
     "globalSetup": "<rootDir>/scripts/jest-run-precompile.cjs",
     "globalTeardown": "<rootDir>/scripts/jest-run-cleanup.cjs",

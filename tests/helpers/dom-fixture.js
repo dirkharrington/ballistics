@@ -8,6 +8,8 @@ let _cachedBodyHtml = null;
 let _cachedBodyNode = null;
 let _templateEls = null;
 let _templateHuge = null;
+let _templateIsLeaf = null;
+let _templateLeafText = null;
 let _templateAttrs = null;
 let _templateAttrMaps = null;
 let _tmplFormDefaults = null;
@@ -85,6 +87,8 @@ function _ensureAppBody() {
     const n = els.length;
     _templateEls = els;
     _templateHuge = new Uint8Array(n);
+    _templateIsLeaf = new Uint8Array(n);
+    _templateLeafText = new Array(n);
     _templateAttrs = new Array(n);
     _templateAttrMaps = new Array(n);
 
@@ -93,6 +97,9 @@ function _ensureAppBody() {
       _templateHuge[i] = (
         i === 0 || el.children.length > 15 || el.id === 'sidebar' || el.tagName === 'MAIN'
       ) ? 1 : 0;
+      const isLeaf = el.children.length === 0;
+      _templateIsLeaf[i] = isLeaf ? 1 : 0;
+      _templateLeafText[i] = isLeaf ? el.textContent : null;
       const pairs = [];
       const map = new Map();
       for (let j = 0; j < el.attributes.length; j++) {
@@ -112,11 +119,8 @@ function _installListenerHook() {
   const origAdd = Element.prototype.addEventListener;
   _origRemoveListener = Element.prototype.removeEventListener;
   Element.prototype.addEventListener = function addEventListenerHook(type, listener, options) {
-    if (_trackingListeners && _liveBody) {
-      const hasSignal = options && typeof options === 'object' && options.signal;
-      if (!hasSignal && (this === _liveBody || (this.isConnected && _liveBody.contains(this)))) {
-        _trackedListeners.push([this, type, listener, options]);
-      }
+    if (_trackingListeners && _liveBody && (this === _liveBody || (this.isConnected && _liveBody.contains(this)))) {
+      _trackedListeners.push([this, type, listener, options]);
     }
     return origAdd.call(this, type, listener, options);
   };
@@ -237,7 +241,8 @@ function _mountTargeted() {
 
   const tail = _observer.takeRecords();
   const records = _pendingRecords.length > 0 ? _pendingRecords.splice(0).concat(tail) : tail;
-  const childDirty = new Set();
+  const leafDirty = new Set();
+  const structDirty = new Set();
   const attrDirty = new Set();
 
   for (let i = 0; i < records.length; i++) {
@@ -251,12 +256,17 @@ function _mountTargeted() {
     if (rec.type === 'attributes' && anc === t) {
       attrDirty.add(anc);
     } else {
-      childDirty.add(anc);
+      const idx = _liveToIdx.get(anc);
+      if (idx !== undefined && _templateIsLeaf[idx] && !Object.prototype.hasOwnProperty.call(anc, 'innerHTML')) {
+        leafDirty.add(anc);
+      } else {
+        structDirty.add(anc);
+      }
     }
   }
 
-  if (childDirty.size > 40) return false;
-  for (const el of childDirty) {
+  if (structDirty.size > 40) return false;
+  for (const el of structDirty) {
     const idx = _liveToIdx.get(el);
     if (idx === undefined || _templateHuge[idx]) return false;
   }
@@ -267,7 +277,7 @@ function _mountTargeted() {
 
   const addedFormCtrls = [];
   let replacedAny = false;
-  for (const el of childDirty) {
+  for (const el of structDirty) {
     if (!el.isConnected) continue;
     const idx = _liveToIdx.get(el);
     const fresh = _templateEls[idx].cloneNode(true);
@@ -284,8 +294,17 @@ function _mountTargeted() {
     _liveFormCtrls = _liveFormCtrls.filter(entry => entry.el.isConnected);
   }
 
+  for (const el of leafDirty) {
+    if (!el.isConnected) continue;
+    const idx = _liveToIdx.get(el);
+    const expected = _templateLeafText[idx];
+    if (el.children.length > 0 || el.textContent !== expected) {
+      el.textContent = expected;
+    }
+  }
+
   for (const el of attrDirty) {
-    if (!el.isConnected || childDirty.has(el)) continue;
+    if (!el.isConnected || structDirty.has(el)) continue;
     const idx = _liveToIdx.get(el);
     if (idx !== undefined) _syncAttributes(el, idx);
   }
