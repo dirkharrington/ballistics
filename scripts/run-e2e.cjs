@@ -4,7 +4,6 @@ const fs = require('fs');
 const Module = require('module');
 const path = require('path');
 const { performance } = require('perf_hooks');
-const { expect } = require('expect');
 const puppeteer = require('puppeteer');
 const { startServer } = require('./e2e-server.cjs');
 
@@ -123,7 +122,7 @@ function compileFileWrapper(code, filePath, extraParams = []) {
   );
 }
 
-async function runE2eFile(filePath, helpersCode, browser) {
+async function runE2eFile(filePath, helpersCode, expect, browser) {
   const relPath = path.relative(path.resolve(__dirname, '..'), filePath);
   const t0 = performance.now();
   const root = createSuiteNode('');
@@ -241,9 +240,9 @@ const E2E_WEIGHTS = [
   'features.e2e.test.js',
   'physics-los.e2e.test.js',
   'sweep.e2e.test.js',
-  'app.e2e.test.js',
-  'tabs.e2e.test.js',
   'ux.e2e.test.js',
+  'tabs.e2e.test.js',
+  'app.e2e.test.js',
 ];
 
 function e2eOrder(name) {
@@ -265,10 +264,13 @@ async function main() {
   const port = Number(process.env.E2E_PORT || 0);
   const browserCount = Math.max(1, Number(process.env.E2E_BROWSERS || 2));
 
-  const [serverResult, ...browserResults] = await Promise.allSettled([
+  const launchPromise = Promise.allSettled([
     startServer(port),
     ...Array.from({ length: browserCount }, () => launchBrowser(executablePath)),
   ]);
+  const { expect } = require('expect');
+  const helpersCode = fs.readFileSync(HELPERS_PATH, 'utf8');
+  const [serverResult, ...browserResults] = await launchPromise;
 
   const browsers = [];
   for (const r of browserResults) {
@@ -288,14 +290,13 @@ async function main() {
 
   try {
     globalThis.__E2E_BASE_URL__ = baseUrl;
-    const helpersCode = fs.readFileSync(HELPERS_PATH, 'utf8');
     const files = fs.readdirSync(E2E_DIR)
       .filter(name => name.endsWith('.e2e.test.js'))
       .sort((a, b) => e2eOrder(a) - e2eOrder(b) || a.localeCompare(b))
       .map(name => path.join(E2E_DIR, name));
 
     const results = await Promise.all(
-      files.map((f, idx) => runE2eFile(f, helpersCode, assignBrowser(idx, browsers))),
+      files.map((f, idx) => runE2eFile(f, helpersCode, expect, assignBrowser(idx, browsers))),
     );
 
     let passedSuites = 0;

@@ -1,5 +1,5 @@
 'use strict';
-const { setupPageErrors, loadApp, waitForResults } = require('./helpers.js');
+const { setupPageErrors, loadApp, waitForResults, tableRangeAndDrop } = require('./helpers.js');
 setupPageErrors();
 
 // ── Bullet selection, data table, tools & exports ─────────────────────────────
@@ -148,5 +148,24 @@ describe('bullet selection, lazy tabs & exports', () => {
     });
     expect(pngDownload.download).toBe('dropChart.png');
     expect(pngDownload.href.startsWith('data:image/png')).toBe(true);
+  });
+});
+
+// ── Legacy export elevation conversion (X3) ──────────────────────────────────
+
+describe('legacy export elevation conversion', () => {
+  it('X3: importing an older export converts its elevation and says so', async () => {
+    const path = require('path');
+    await loadApp(true);
+    await waitForResults(1);
+
+    const input = await page.$('#importJsonFile');
+    await input.uploadFile(path.resolve(__dirname, '../fixtures/legacy-export-v1.json'));
+    await page.waitForSelector('#importNotice:not([hidden])', { timeout: 10000 });
+
+    const lines = await page.$$eval('#importNotice p', items => items.map(p => p.textContent));
+    expect(lines).toContain('Elevation converted to your line of sight for: .223 Rem 55gr FMJ.');
+    const rows = await tableRangeAndDrop();
+    expect(rows.find(([range]) => range === '300.1')[1]).toBe('-38.6 cm');
   });
 });

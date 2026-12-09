@@ -1,23 +1,8 @@
 'use strict';
-const { setupPageErrors, loadApp, waitForResults, openCustomBulletForm, setField } = require('./helpers.js');
+const { setupPageErrors, loadApp, waitForResults, openCustomBulletForm, setField, tableRangeAndDrop } = require('./helpers.js');
 setupPageErrors();
 
 // ── ELEV: line-of-sight drop (contracts/elevation-line-of-sight.md §9.4) ──────
-
-/** [range, drop] cell text of every Data table row. */
-async function tableRangeAndDrop() {
-  await page.click('#tab-data');
-  await page.waitForFunction(
-    () =>
-      document.getElementById('dataPanel')?.classList.contains('active') &&
-      document.querySelectorAll('#tableBody tr').length > 5,
-    { timeout: 10000 },
-  );
-  return page.$$eval('#tableBody tr', rows => rows.map(row => {
-    const cells = row.querySelectorAll('td');
-    return [cells[1].textContent.trim(), cells[2].textContent.trim()];
-  }));
-}
 
 describe('ELEV line of sight', () => {
 
@@ -222,21 +207,4 @@ describe('S25-1 ADR 011 drag engine and BC truing smoke tests', () => {
     const pctDiff = Math.abs(g7Drop - g1Drop) / g1Drop;
     expect(pctDiff).toBeGreaterThanOrEqual(0.02);
   }, 60000);
-});
-
-describe('legacy export elevation conversion', () => {
-  it('X3: importing an older export converts its elevation and says so', async () => {
-    const path = require('path');
-    await loadApp(true);
-    await waitForResults(1);
-
-    const input = await page.$('#importJsonFile');
-    await input.uploadFile(path.resolve(__dirname, '../fixtures/legacy-export-v1.json'));
-    await page.waitForSelector('#importNotice:not([hidden])', { timeout: 10000 });
-
-    const lines = await page.$$eval('#importNotice p', items => items.map(p => p.textContent));
-    expect(lines).toContain('Elevation converted to your line of sight for: .223 Rem 55gr FMJ.');
-    const rows = await tableRangeAndDrop();
-    expect(rows.find(([range]) => range === '300.1')[1]).toBe('-38.6 cm');
-  });
 });

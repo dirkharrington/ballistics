@@ -74,6 +74,21 @@ async function setField(selector, value) {
   }, value);
 }
 
+/** [range, drop] cell text of every Data table row. */
+async function tableRangeAndDrop() {
+  await page.click('#tab-data');
+  await page.waitForFunction(
+    () =>
+      document.getElementById('dataPanel')?.classList.contains('active') &&
+      document.querySelectorAll('#tableBody tr').length > 5,
+    { timeout: 10000 },
+  );
+  return page.$$eval('#tableBody tr', rows => rows.map(row => {
+    const cells = row.querySelectorAll('td');
+    return [cells[1].textContent.trim(), cells[2].textContent.trim()];
+  }));
+}
+
 module.exports = {
   BASE_URL,
   setupPageErrors,
@@ -81,4 +96,5 @@ module.exports = {
   waitForResults,
   openCustomBulletForm,
   setField,
+  tableRangeAndDrop,
 };

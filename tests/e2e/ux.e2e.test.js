@@ -189,3 +189,40 @@ describe('app experience & mobile UX (Sprint 26)', () => {
     expect(await page.$eval('html', el => el.getAttribute('data-theme'))).toBe('light');
   }, 60000); // two former tests' 30 s budgets
 });
+
+// ── URL state persistence (TEST-3) ───────────────────────────────────────────
+
+describe('URL state persistence', () => {
+  test('param changes are encoded in the URL and restored on reload', async () => {
+    // Change zeroRange to a distinctive non-default value via input event
+    await page.$eval('#zeroRange', (el) => {
+      el.value = '200';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.$eval('#maxRange', (el) => {
+      el.value = '800';
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+
+    // Wait for the debouncer to flush and URL to update
+    await page.waitForFunction(
+      () => window.location.search.includes('zero=200'),
+      { timeout: 5000 },
+    );
+
+    const href = await page.evaluate(() => window.location.href);
+    expect(href).toContain('zero=200');
+    expect(href).toContain('maxRange=800');
+
+    // Reload to the same URL — params must be restored
+    await page.goto(href, { waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('.bullet-card', { timeout: 10000 });
+
+    const restoredZero = await page.$eval('#zeroRange', el => el.value);
+    const restoredMax = await page.$eval('#maxRange', el => el.value);
+    expect(restoredZero).toBe('200');
+    expect(restoredMax).toBe('800');
+  });
+});
