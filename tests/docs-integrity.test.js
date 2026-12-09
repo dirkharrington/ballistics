@@ -87,6 +87,13 @@ describe('Documentation links, contract references, and CI workflow invariants (
 
     // Deploy still requires every gate.
     expect(deploySection).toContain('needs: [changes, frontend-build, e2e-smoke, codeql, trivy]');
+    // ...and every path filter must agree, so a job that skipped its work can't stand in for a real run.
+    for (const s of [buildSection, e2eSection]) {
+      expect(s).toMatch(/^    outputs:\n(?:\s+#[^\n]*\n)*\s+frontend: \$\{\{ steps\.filter\.outputs\.frontend \}\}/m);
+    }
+    for (const need of ['changes', 'frontend-build', 'e2e-smoke']) {
+      expect(deploySection).toContain(`needs.${need}.outputs.frontend == 'true'`);
+    }
   });
 
   test('ci.yml restores node_modules only on an exact lockfile + Node match and then skips npm ci', () => {

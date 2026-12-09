@@ -33,6 +33,10 @@ jobs:
   # Required status check — no job-level if:.  Work steps gate on frontend output.
   frontend-build:
     runs-on: ubuntu-24.04
+    outputs:
+      # deploy requires this to agree with `changes`, so a job that skipped its
+      # work can never stand in for a real run.
+      frontend: ${{ steps.filter.outputs.frontend }}
     timeout-minutes: 15
     permissions:
       contents: read
@@ -122,6 +126,10 @@ jobs:
   e2e-smoke:
     name: E2E Smoke
     runs-on: ubuntu-24.04
+    outputs:
+      # deploy requires this to agree with `changes`, so a job that skipped its
+      # work can never stand in for a real run.
+      frontend: ${{ steps.filter.outputs.frontend }}
     timeout-minutes: 10
     permissions:
       contents: read
@@ -279,7 +287,13 @@ jobs:
     needs: [changes, frontend-build, e2e-smoke, codeql, trivy]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.frontend == 'true'
+    # Every filter must agree that the frontend changed: if frontend-build or
+    # e2e-smoke skipped its work, deploy does not run.
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.changes.outputs.frontend == 'true' &&
+      needs.frontend-build.outputs.frontend == 'true' &&
+      needs.e2e-smoke.outputs.frontend == 'true'
 
     permissions:
       contents: read
