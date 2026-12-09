@@ -1,6 +1,8 @@
 module.exports = {
   env: {
     test: {
+      compact: true,
+      sourceMaps: false,
       presets: [
         '@babel/preset-typescript',
       ],
