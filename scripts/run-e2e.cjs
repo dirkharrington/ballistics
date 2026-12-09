@@ -255,6 +255,14 @@ function e2eOrder(name) {
   return idx === -1 ? E2E_WEIGHTS.length : idx;
 }
 
+function assignBrowser(idx, browsers) {
+  const n = browsers.length;
+  if (n <= 1) return browsers[0];
+  const round = Math.floor(idx / n);
+  const pos = idx % n;
+  return browsers[round % 2 === 0 ? pos : n - 1 - pos];
+}
+
 async function main() {
   const tStart = performance.now();
   const executablePath = resolveExecutablePath();
@@ -291,7 +299,7 @@ async function main() {
       .map(name => path.join(E2E_DIR, name));
 
     const results = await Promise.all(
-      files.map((f, idx) => runE2eFile(f, helpersCode, browsers[idx % browsers.length])),
+      files.map((f, idx) => runE2eFile(f, helpersCode, assignBrowser(idx, browsers))),
     );
 
     let passedSuites = 0;
