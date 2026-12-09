@@ -1161,6 +1161,49 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     expect(sweepCanvases()).toBe(0);
   });
 
+  test('deselecting every bullet during the first run aborts it and renders nothing', async () => {
+    startWith([ID_A]);
+    const pending = holdSimulations();
+    const running = mod.runSimulation();
+    await flushMicrotasks();
+    expect(pending).toHaveLength(1);
+    expect(document.getElementById('modelStatus').dataset.busy).toBe('true');
+
+    mod.clearSelection();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    expect(pending[0].signal.aborted).toBe(true);
+    expect(mod._getState().lastResults).toHaveLength(0);
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(document.getElementById('modelStatus').dataset.busy).toBeUndefined();
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(document.getElementById('emptyState').style.display).toBe('');
+  });
+
+  test('a failed run that follows a finished sweep clears the sweep state', async () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    startWith([ID_A]);
+    await mod.runSimulation();
+    await settle();
+    await mod.runSweep();
+    await settle();
+    expect(clearBtn().style.display).toBe('block');
+
+    simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await mod.runSimulation();
+    await settle();
+
+    expect(clearBtn().style.display).toBe('none');
+    expect(label()).toBe('SWEEP');
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve(okResult(bullet, params)));
+    await mod.setUnitSystem('imperial');
+    await settle();
+    expect(sweepCanvases()).toBe(0);
+    expect(document.getElementById('dropChart')).not.toBeNull();
+  });
+
   test('a normal run after a finished sweep leaves sweep mode: Clear hidden, unit toggle keeps the run', async () => {
     startWith([ID_A]);
     await mod.runSimulation();
