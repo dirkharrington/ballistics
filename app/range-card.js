@@ -5,6 +5,7 @@
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { computeAdjustments } from './prefs.js';
 import { isElevationTrusted, isWindTrusted } from './provenance.js';
+import { requireEl } from './dom.js';
 
 /** Class set on <html> while a range-card print is in progress. */
 export const RANGE_CARD_PRINT_CLASS = 'print-range-card';
@@ -189,8 +190,7 @@ function _buildSection(result, index, sys) {
  * Print DOPE and Ctrl/Cmd+P keep printing the DOPE card.
  */
 export function initRangeCard() {
-  const printBtn = document.getElementById('rangeCardPrintBtn');
-  if (!printBtn) return;
+  const printBtn = requireEl('rangeCardPrintBtn');
   const root = document.documentElement;
   printBtn.addEventListener('click', () => {
     _printRequested = true;
@@ -215,11 +215,10 @@ export function initRangeCard() {
  */
 export function renderRangeCard(results, _req, unitSystem = 'metric') {
   const sys        = normalizeUnitSystem(unitSystem);
-  const table      = document.getElementById('rangeCardTable');
-  const empty      = document.getElementById('rangeCardEmpty');
-  const conditions = document.getElementById('rangeCardConditions');
-  const printBtn   = document.getElementById('rangeCardPrintBtn');
-  if (!table || !empty || !conditions || !printBtn) return;
+  const table      = requireEl('rangeCardTable');
+  const empty      = requireEl('rangeCardEmpty');
+  const conditions = requireEl('rangeCardConditions');
+  const printBtn   = requireEl('rangeCardPrintBtn');
 
   if (!Array.isArray(results) || !results.some(r => r.points?.length)) {
     table.replaceChildren();

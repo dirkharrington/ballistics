@@ -1,4 +1,5 @@
 const { computeAdjustments } = require('../app/prefs.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 const {
   SORTABLE_COLUMNS, TABLE_CHUNK_THRESHOLD, TABLE_CHUNK_SIZE,
   renderTable, onSortHeaderClick, updateSortIndicators, _getSortState,
@@ -7,27 +8,7 @@ const {
 } = require('../app/table.js');
 
 function buildTableDOM() {
-  document.body.innerHTML = `
-    <table id="dataTable">
-      <thead>
-        <tr>
-          <th>Round</th>
-          <th data-sort-key="range"><button class="sort-btn" type="button">Range (<span data-unit-kind="range">m</span>)<span class="sort-indicator"></span></button></th>
-          <th data-sort-key="drop"><button class="sort-btn" type="button">Drop (<span data-unit-kind="drop">cm</span>)<span class="sort-indicator"></span></button></th>
-          <th data-sort-key="velocity"><button class="sort-btn" type="button">Vel (<span data-unit-kind="velocity">m/s</span>)<span class="sort-indicator"></span></button></th>
-          <th data-sort-key="energy"><button class="sort-btn" type="button">Energy (<span data-unit-kind="energy">J</span>)<span class="sort-indicator"></span></button></th>
-          <th data-sort-key="windDrift"><button class="sort-btn" type="button">Wind Drift (<span data-unit-kind="drift">cm</span>) [+ = right]<span class="sort-indicator"></span></button></th>
-          <th data-sort-key="time"><button class="sort-btn" type="button">Time<span class="sort-indicator"></span></button></th>
-          <th data-sort-key="moa"><button class="sort-btn" type="button">MOA<span class="sort-indicator"></span></button></th>
-          <th data-sort-key="mrad"><button class="sort-btn" type="button">MRAD<span class="sort-indicator"></span></button></th>
-          <th id="spinDriftColHeader" style="display:none">Spin Drift (<span data-unit-kind="drift">cm</span>)</th>
-          <th id="coriolisColHeader" style="display:none">Coriolis (<span data-unit-kind="drift">cm</span>)</th>
-          <th id="eotvosColHeader" style="display:none">Eötvös (<span data-unit-kind="drop">cm</span>)</th>
-        </tr>
-      </thead>
-      <tbody id="tableBody"></tbody>
-    </table>
-  `;
+  mountAppDOM();
 }
 
 function makeResults() {

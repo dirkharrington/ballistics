@@ -3,6 +3,7 @@ import { colorFor } from './charts.js';
 import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { resultSpeedOfSound, formatMach } from './mach.js';
 import { isElevationTrusted, isWindTrusted, formatUnverified } from './provenance.js';
+import { requireEl } from './dom.js';
 
 export const TABLE_CHUNK_THRESHOLD = 500;
 export const TABLE_CHUNK_SIZE      = 250;
@@ -87,22 +88,16 @@ export function renderTable(results, unitSystem = _tableUnitSystem) {
   const sys = normalizeUnitSystem(unitSystem);
   _tableUnitSystem = sys;
   _updateTableHeaders(sys);
-  const tbody = document.getElementById('tableBody');
+  const tbody = requireEl('tableBody');
 
   const showSpinDrift = results.some(r => r.points.some(p => p.spinDriftCm > 0));
-  const spinDriftHeader = document.getElementById('spinDriftColHeader');
-  /* istanbul ignore else -- #spinDriftColHeader is always present in the app shell */
-  if (spinDriftHeader) spinDriftHeader.style.display = showSpinDrift ? '' : 'none';
+  requireEl('spinDriftColHeader').style.display = showSpinDrift ? '' : 'none';
 
   const showCoriolis = results.some(r => r.points.some(p => p.coriolisDeflectionCm !== undefined && p.coriolisDeflectionCm !== 0));
-  const coriolisHeader = document.getElementById('coriolisColHeader');
-  /* istanbul ignore else -- #coriolisColHeader is always present in the app shell */
-  if (coriolisHeader) coriolisHeader.style.display = showCoriolis ? '' : 'none';
+  requireEl('coriolisColHeader').style.display = showCoriolis ? '' : 'none';
 
   const showEotvos = results.some(r => r.points.some(p => p.coriolisVerticalCm !== undefined));
-  const eotvosHeader = document.getElementById('eotvosColHeader');
-  /* istanbul ignore else -- #eotvosColHeader is always present in the app shell */
-  if (eotvosHeader) eotvosHeader.style.display = showEotvos ? '' : 'none';
+  requireEl('eotvosColHeader').style.display = showEotvos ? '' : 'none';
 
   // PERF-22: cache precomputed row objects across sort clicks for the same results
   if (results !== tableResults || _cachedTableRows === null) {

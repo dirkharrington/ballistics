@@ -6,6 +6,7 @@ import { renderStatCards } from '../app/charts.js';
 import { exportCSV, exportJSON, exportMarkdown } from '../app/io.js';
 import { renderTable } from '../app/table.js';
 import { computeAdjustments, escapeHtml } from '../app/prefs.js';
+import { mountAppDOM } from './helpers/dom-fixture.js';
 
 const mkResult = (velocities, temp = 15, step = 100) => ({
   bullet: { id: 'b', name: 'B', muzzleVelocityMps: velocities[0], muzzleEnergyJoules: 1, bulletWeightGrams: 10, ballisticCoefficient: 0.4 },
@@ -93,7 +94,7 @@ describe('stat cards, table, exports include Mach', () => {
     expect(wrap.textContent).toMatch(/\d+ m\s+subsonic/);
   });
   test('table row has Mach cell', () => {
-    document.body.innerHTML = '<table id="dataTable"><thead><tr></tr></thead><tbody id="tableBody"></tbody></table>';
+    mountAppDOM();
     renderTable(results, 'metric');
     expect(document.getElementById('tableBody').textContent).toContain('1.76'); // 600/340.3
   });

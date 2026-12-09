@@ -54,7 +54,7 @@ afterEach(() => {
 
 describe('D1 / D6: data table', () => {
   beforeEach(() => {
-    document.body.innerHTML = '<table id="dataTable"><thead><tr></tr></thead><tbody id="tableBody"></tbody></table>';
+    mountAppDOM();
   });
 
   /** [round, range, drop, wind, moa, mrad] per row, in display order. */

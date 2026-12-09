@@ -3,6 +3,7 @@
 const { readFileSync } = require('fs');
 const { resolve } = require('path');
 const rc = require('../app/range-card.js');
+const { mountAppDOM, mountAppFragment } = require('./helpers/dom-fixture.js');
 const {
   RANGE_CARD_PRINT_CLASS, rangeCardHeaders, buildRangeCardRows, formatRangeCardConditions, renderRangeCard,
 } = require('../app/range-card.js');
@@ -10,9 +11,6 @@ const {
 const appDir = resolve(__dirname, '../app');
 const indexHtml = readFileSync(resolve(appDir, 'index.html'), 'utf-8');
 const indexDoc = new DOMParser().parseFromString(indexHtml, 'text/html');
-
-// The shipped markup, so the tests fail if the ids or initial states drift.
-const RANGE_CARD_HTML = indexDoc.getElementById('rangeCard').outerHTML;
 
 // Synthetic contract fixtures (contract §8.1), not engine output.
 const P0   = { rangeMeters:   0, dropCm:   -3.8, velocityMps: 800, energyJoules: 3500, windDriftCm:   0   };
@@ -43,11 +41,9 @@ const farCells = () => all('.range-card-section')
 
 beforeEach(() => {
   document.documentElement.className = '';
-  document.body.innerHTML = `
-    <div class="tools-grid">
-      <div class="tool-card" id="dopeCard"><button id="dopePrintBtn" type="button">PRINT DOPE</button></div>
-      ${RANGE_CARD_HTML}
-    </div>`;
+  // The shipped markup, so the tests fail if the ids or initial states drift. Every lookup the
+  // range card makes is inside #rangeCard; #dopeCard supplies the Print DOPE button.
+  mountAppFragment('dopeCard', 'rangeCard');
 });
 
 describe('S25-12: index.html markup', () => {
@@ -682,13 +678,6 @@ describe('S25-12: renderRangeCard', () => {
         expect(document.querySelector('#rangeCard b, #rangeCard img')).toBeNull();
       });
   });
-
-  test.each(['rangeCardTable', 'rangeCardEmpty', 'rangeCardConditions', 'rangeCardPrintBtn'])(
-    'RC24 returns without throwing or rendering when #%s is missing', id => {
-      $(id).remove();
-      expect(() => rc.renderRangeCard([result()], REQ, 'metric')).not.toThrow();
-      expect(all('#rangeCard tbody')).toHaveLength(0);
-    });
 });
 
 // The printed card must agree with the screen: real engine output and a real
@@ -711,7 +700,7 @@ describe('S25-12: the card agrees with the Data table', () => {
   };
 
   beforeEach(() => {
-    document.body.insertAdjacentHTML('beforeend', '<table id="dataTable"><tbody id="tableBody"></tbody></table>');
+    mountAppDOM(); // the Data table needs its headers and #tableBody from the real shell
   });
 
   const number = text => (text === '–' ? null : Number.parseFloat(text.replace(/,/g, '')));
@@ -889,11 +878,6 @@ describe('S25-12: print isolation', () => {
     expect(hasPrintClass()).toBe(false);
   });
 
-  test('RC24 init without the button does not throw or add window listeners', () => {
-    $('rangeCardPrintBtn').remove();
-    expect(() => isoRc.initRangeCard()).not.toThrow();
-    expect(addSpy).not.toHaveBeenCalled();
-  });
 });
 
 describe('S25-12: source guard', () => {

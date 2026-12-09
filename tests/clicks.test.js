@@ -3,6 +3,7 @@ import {
   syncClickCustomVisibility, readClickValue, MOA_PER_MRAD, CLICK_PRESETS, CLICK_VALUE_IDS,
 } from '../app/clicks.js';
 import { PREF_KEYS, PREF_DEFAULTS, DOM_ID_FOR_PREF, savePrefs, loadPrefs } from '../app/prefs.js';
+import { mountAppDOM } from './helpers/dom-fixture.js';
 import { saveProfile, loadProfiles } from '../app/profiles.js';
 
 describe('toClicks', () => {
@@ -73,7 +74,9 @@ describe('formatted click strings', () => {
 
 describe('DOM helpers', () => {
   beforeEach(() => {
-    document.body.innerHTML = '<select id="clickValue"><option value="0.25moa">a</option><option value="custom">c</option></select><input id="clickValueCustom" value="0.4">';
+    mountAppDOM();
+    document.getElementById('clickValue').value = '0.25moa';
+    document.getElementById('clickValueCustom').value = '0.4';
   });
   test('custom input visibility follows selection', () => {
     const sel = document.getElementById('clickValue');
@@ -85,10 +88,6 @@ describe('DOM helpers', () => {
     syncClickCustomVisibility();
     expect(custom.style.display).toBe('none');
   });
-  test('syncClickCustomVisibility tolerates missing elements', () => {
-    document.body.innerHTML = '';
-    expect(() => syncClickCustomVisibility()).not.toThrow();
-  });
   test('readClickValue', () => {
     expect(readClickValue()).toEqual({ id: '0.25moa', moa: 0.25, label: '¼ MOA' });
     document.getElementById('clickValue').value = 'custom';
@@ -96,16 +95,14 @@ describe('DOM helpers', () => {
     document.getElementById('clickValueCustom').value = '';
     expect(readClickValue().moa).toBe(0.25);
   });
-  test('readClickValue falls back to defaults with no DOM', () => {
-    document.body.innerHTML = '';
-    expect(readClickValue()).toEqual({ id: '0.25moa', moa: 0.25, label: '¼ MOA' });
-  });
 });
 
 describe('pref round-trip', () => {
   beforeEach(() => {
     localStorage.clear();
-    document.body.innerHTML = '<select id="clickValue"><option value="0.25moa">a</option><option value="0.5moa">b</option></select><input id="clickValueCustom" value="0.25">';
+    mountAppDOM();
+    document.getElementById('clickValue').value = '0.25moa';
+    document.getElementById('clickValueCustom').value = '0.25';
   });
   test('keys and defaults', () => {
     expect(PREF_KEYS.clickValue).toBe('bv_clickValue');

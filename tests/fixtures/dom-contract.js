@@ -2,7 +2,7 @@
 // TEST-3 DOM contract registry. Rules: contracts/required-dom.md. Keep every object's keys sorted.
 
 /** Modules that look elements up only through app/dom.js. One group is added per phase (section 7). */
-const MIGRATED = ['app/tools.js'];
+const MIGRATED = ['app/clicks.js', 'app/io.js', 'app/mv-sens.js', 'app/prefs.js', 'app/range-card.js', 'app/table.js', 'app/tools.js', 'app/unit-dom.js'];
 
 /** Static IDs: each must exist exactly once in app/index.html. Value = migrated modules that requireEl() it. */
 const REQUIRED = {
@@ -26,8 +26,9 @@ const REQUIRED = {
   bcTruingResult: ['app/tools.js'],
   bcTruingTarget: ['app/tools.js'],
   bcTruingValue: ['app/tools.js'],
-  clickValue: ['app/tools.js'],
-  clickValueCustom: ['app/tools.js'],
+  clickValue: ['app/clicks.js', 'app/tools.js'],
+  clickValueCustom: ['app/clicks.js', 'app/tools.js'],
+  coriolisColHeader: ['app/table.js'],
   dopeAddDistBtn: ['app/tools.js'],
   dopeClickNote: ['app/tools.js'],
   dopeCopyBtn: ['app/tools.js'],
@@ -42,6 +43,7 @@ const REQUIRED = {
   effRangeResults: ['app/tools.js'],
   effRangeThreshold: ['app/tools.js'],
   effRangeThresholdJ: ['app/tools.js'],
+  eotvosColHeader: ['app/table.js'],
   frhpCompare: ['app/tools.js'],
   frhpCompareTable: ['app/tools.js'],
   frhpDispersionMoa: ['app/tools.js'],
@@ -54,8 +56,21 @@ const REQUIRED = {
   mpbrCard: ['app/tools.js'],
   mpbrResults: ['app/tools.js'],
   mpbrVitalCm: ['app/tools.js'],
+  mvSens: ['app/mv-sens.js'],
+  'mvSens-error': ['app/mv-sens.js'],
   mvTruingTarget: ['app/tools.js'],
+  rangeCardConditions: ['app/range-card.js'],
+  rangeCardEmpty: ['app/range-card.js'],
+  rangeCardPrintBtn: ['app/range-card.js'],
+  rangeCardTable: ['app/range-card.js'],
+  readoutRange: ['app/unit-dom.js'],
+  simStatus: ['app/prefs.js'],
+  simulationError: ['app/prefs.js'],
   solveBcBtn: ['app/tools.js'],
+  spinDriftColHeader: ['app/table.js'],
+  tableBody: ['app/table.js'],
+  themeToggle: ['app/prefs.js'],
+  toast: ['app/prefs.js'],
   toolCalcBtn: ['app/tools.js'],
   toolDrop: ['app/tools.js'],
   toolRange: ['app/tools.js'],
@@ -75,12 +90,13 @@ const REQUIRED = {
   unitResults: ['app/tools.js'],
   unitSwapBtn: ['app/tools.js'],
   unitTo: ['app/tools.js'],
+  unitToggle: ['app/unit-dom.js'],
   unitValue: ['app/tools.js'],
 };
 
 /** IDs that app code creates at runtime. Never in index.html. */
 const RUNTIME = {
-  adjustChart:       { createdIn: 'app/charts.js',        note: 'canvas written into #chartContainer by renderCharts' },
+  adjustChart: { createdIn: 'app/charts.js', note: 'canvas written into #chartContainer by renderCharts' },
   customBulletGroup: { createdIn: 'app/custom-bullets.js', note: 'group element appended to #bulletList when custom bullets exist' },
 };
 
@@ -88,6 +104,30 @@ const RUNTIME = {
 const OPTIONAL = {};
 
 /** Non-literal lookups in migrated modules, one entry per call site. */
-const DYNAMIC = {};
+const DYNAMIC = {
+  'app/io.js': [
+    { kind: 'optional', expr: 'chartId argument of exportPNG (canvas ids written by renderCharts and renderSweepCharts)',
+      ids: ['adjustChart', 'dropChart', 'energyChart', 'sweepDropChart', 'sweepVelChart', 'sweepWindChart', 'velocityChart', 'windChart'],
+      reason: 'state-dependent', note: 'export can be requested before the chart canvas has been rendered' },
+  ],
+  'app/prefs.js': [
+    { kind: 'required', expr: 'DOM_ID_FOR_PREF[k] in savePrefs',
+      ids: ['zeroRange', 'maxRange', 'windSpeed', 'windDir', 'altitude', 'temperature', 'step', 'sightHeight', 'shootingAngle', 'dragModel', 'clickValue', 'clickValueCustom', 'mvSens'] },
+  ],
+  'app/unit-dom.js': [
+    { kind: 'required', expr: 'id of UNIT_INPUT_CONFIG in syncUnitToggleUI',
+      ids: ['zeroRange', 'maxRange', 'windSpeed', 'altitude', 'pressureHpa', 'temperature', 'step', 'sightHeight', 'mvSens', 'mpbrVitalCm', 'frhpTargetCm'] },
+    { kind: 'required', expr: 'id of ALL_UNIT_INPUTS in captureUnitInputs',
+      ids: ['zeroRange', 'maxRange', 'windSpeed', 'altitude', 'pressureHpa', 'temperature', 'step', 'sightHeight', 'mvSens', 'mpbrVitalCm', 'frhpTargetCm', 'bcCalcWeightG', 'bcCalcMvMps', 'bcCalcDropCm', 'bcCalcRangeM', 'bcCalcAltM', 'bcCalcTempC', 'toolDrop', 'toolRange'] },
+    { kind: 'required', expr: 'id of captured (a subset of ALL_UNIT_INPUTS) in applyUnitInputs',
+      ids: ['zeroRange', 'maxRange', 'windSpeed', 'altitude', 'pressureHpa', 'temperature', 'step', 'sightHeight', 'mvSens', 'mpbrVitalCm', 'frhpTargetCm', 'bcCalcWeightG', 'bcCalcMvMps', 'bcCalcDropCm', 'bcCalcRangeM', 'bcCalcAltM', 'bcCalcTempC', 'toolDrop', 'toolRange'] },
+    { kind: 'required', expr: 'id of ALL_UNIT_INPUTS in syncInitialNonPrefUnitInputs',
+      ids: ['zeroRange', 'maxRange', 'windSpeed', 'altitude', 'pressureHpa', 'temperature', 'step', 'sightHeight', 'mvSens', 'mpbrVitalCm', 'frhpTargetCm', 'bcCalcWeightG', 'bcCalcMvMps', 'bcCalcDropCm', 'bcCalcRangeM', 'bcCalcAltM', 'bcCalcTempC', 'toolDrop', 'toolRange'] },
+    { kind: 'required', expr: 'id argument of setInputVal (callers: ballistics, params-form, profile-bar)',
+      ids: ['altitude', 'azimuthDeg', 'clickValue', 'clickValueCustom', 'dragModel', 'humidityPercent', 'latitudeDeg', 'maxRange', 'mvSens', 'pressureHpa', 'shootingAngle', 'sightHeight', 'step', 'temperature', 'twistRate', 'windDir', 'windSpeed', 'zeroRange'] },
+    { kind: 'required', expr: 'id argument of setMetricInputVal (callers: ballistics, params-form, profile-bar)',
+      ids: ['altitude', 'azimuthDeg', 'clickValue', 'clickValueCustom', 'dragModel', 'humidityPercent', 'latitudeDeg', 'maxRange', 'mvSens', 'pressureHpa', 'shootingAngle', 'sightHeight', 'step', 'temperature', 'twistRate', 'windDir', 'windSpeed', 'zeroRange'] },
+  ],
+};
 
 module.exports = { MIGRATED, REQUIRED, RUNTIME, OPTIONAL, DYNAMIC };

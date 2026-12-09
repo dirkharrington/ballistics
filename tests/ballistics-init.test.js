@@ -432,12 +432,6 @@ describe('init with saved preferences', () => {
     expect(localStorage.getItem(PREF_KEYS.zero)).toBe('150');
   });
 
-  test('handles absent input elements gracefully in setVal (if(el) false branch)', () => {
-    document.getElementById('shootingAngle').remove();
-    expect(() => mod.init()).not.toThrow();
-    expect(document.getElementById('zeroRange').value).toBe('100');
-  });
-
   test('wires all 9 input listeners — sightHeight input triggers savePrefs', () => {
     mod.init();
 
@@ -456,11 +450,6 @@ describe('init with saved preferences', () => {
     el.dispatchEvent(new Event('input'));
     jest.advanceTimersByTime(200);
     expect(localStorage.getItem(PREF_KEYS.windDir)).toBe('180');
-  });
-
-  test('handles missing param input elements gracefully in input listener wiring', () => {
-    document.getElementById('shootingAngle').remove();
-    expect(() => mod.init()).not.toThrow();
   });
 });
 
