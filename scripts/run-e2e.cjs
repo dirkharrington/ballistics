@@ -239,6 +239,24 @@ function launchBrowser(executablePath) {
   });
 }
 
+const E2E_WEIGHTS = [
+  'tabs.e2e.test.js',
+  'sweep.e2e.test.js',
+  'physics-los.e2e.test.js',
+  'ux.e2e.test.js',
+  'view3d.e2e.test.js',
+  'state.e2e.test.js',
+  'physics.e2e.test.js',
+  'features.e2e.test.js',
+  'export-units.e2e.test.js',
+  'app.e2e.test.js',
+];
+
+function e2eOrder(name) {
+  const idx = E2E_WEIGHTS.indexOf(name);
+  return idx === -1 ? E2E_WEIGHTS.length : idx;
+}
+
 async function main() {
   const tStart = performance.now();
   const executablePath = resolveExecutablePath();
@@ -271,7 +289,7 @@ async function main() {
     const helpersCode = fs.readFileSync(HELPERS_PATH, 'utf8');
     const files = fs.readdirSync(E2E_DIR)
       .filter(name => name.endsWith('.e2e.test.js'))
-      .sort()
+      .sort((a, b) => e2eOrder(a) - e2eOrder(b) || a.localeCompare(b))
       .map(name => path.join(E2E_DIR, name));
 
     const results = await Promise.all(

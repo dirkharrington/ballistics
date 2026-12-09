@@ -63,27 +63,9 @@ describe('ELEV line of sight', () => {
     });
   });
 
-  it('X3: importing an older export converts its elevation and says so', async () => {
-    const path = require('path');
-    await loadApp(true);
-    await waitForResults(1);
-
-    const input = await page.$('#importJsonFile');
-    await input.uploadFile(path.resolve(__dirname, '../fixtures/legacy-export-v1.json'));
-    await page.waitForSelector('#importNotice:not([hidden])', { timeout: 10000 });
-
-    const lines = await page.$$eval('#importNotice p', items => items.map(p => p.textContent));
-    expect(lines).toContain('Elevation converted to your line of sight for: .223 Rem 55gr FMJ.');
-    const rows = await tableRangeAndDrop();
-    expect(rows.find(([range]) => range === '300.1')[1]).toBe('-38.6 cm');
-  });
-});
-
-describe('S25-13 drag curve preview', () => {
   it('E-DP1: shows the preview for an uploaded drag CSV and hides it on Cancel', async () => {
     const path = require('path');
 
-    await loadApp(true);
     await openCustomBulletForm();
     const input = await page.$('#cbDragCsv');
     await input.uploadFile(path.resolve(__dirname, '../fixtures/drag-unusual.csv'));
@@ -99,5 +81,20 @@ describe('S25-13 drag curve preview', () => {
     await page.click('#customBulletCancelBtn');
     await page.waitForSelector('#cbDragPreview[hidden]', { timeout: 3000 });
     expect(await page.$eval('#cbDragPreview', el => el.hidden)).toBe(true);
+  });
+
+  it('X3: importing an older export converts its elevation and says so', async () => {
+    const path = require('path');
+    await loadApp(true);
+    await waitForResults(1);
+
+    const input = await page.$('#importJsonFile');
+    await input.uploadFile(path.resolve(__dirname, '../fixtures/legacy-export-v1.json'));
+    await page.waitForSelector('#importNotice:not([hidden])', { timeout: 10000 });
+
+    const lines = await page.$$eval('#importNotice p', items => items.map(p => p.textContent));
+    expect(lines).toContain('Elevation converted to your line of sight for: .223 Rem 55gr FMJ.');
+    const rows = await tableRangeAndDrop();
+    expect(rows.find(([range]) => range === '300.1')[1]).toBe('-38.6 cm');
   });
 });

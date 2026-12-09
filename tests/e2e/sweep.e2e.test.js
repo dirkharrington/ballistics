@@ -102,9 +102,6 @@ describe('sweep mode', () => {
 
 describe('profile save / load / delete', () => {
   test('saves a profile, restores params on load, and deletes it cleanly', async () => {
-    await loadApp();
-    await waitForResults(1);
-
     // Set a distinctive non-default zero range value
     await page.$eval('#zeroRange', (el) => {
       el.value = '150';

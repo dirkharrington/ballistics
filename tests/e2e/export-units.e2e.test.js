@@ -95,7 +95,6 @@ describe('S23-5b JSON export / import', () => {
     const path = require('path');
 
     // Create a known custom bullet, run a simulation and capture the export
-    await loadApp(true);
     await openCustomBulletForm();
     await submitCustomBullet({ name: 'S23 Roundtrip 168gr', shortName: 'RT168', weight: '168', mv: '2600' });
     await page.waitForSelector('.bullet-card--custom', { timeout: 3000 });

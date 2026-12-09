@@ -62,9 +62,6 @@ describe('drag model switching', () => {
 
 describe('URL state persistence', () => {
   test('param changes are encoded in the URL and restored on reload', async () => {
-    await loadApp();
-    await waitForResults(1);
-
     // Change zeroRange to a distinctive non-default value via input event
     await page.$eval('#zeroRange', (el) => {
       el.value = '200';
@@ -88,7 +85,7 @@ describe('URL state persistence', () => {
     expect(href).toContain('maxRange=800');
 
     // Reload to the same URL — params must be restored
-    await page.goto(href, { waitUntil: 'load' });
+    await page.goto(href, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('.bullet-card', { timeout: 10000 });
 
     const restoredZero = await page.$eval('#zeroRange', el => el.value);

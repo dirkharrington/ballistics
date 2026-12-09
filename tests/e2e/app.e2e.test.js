@@ -56,8 +56,6 @@ describe('boot, catalog & initial simulation', () => {
 
 describe('custom bullet catalog', () => {
   test('validates required inputs, saves a custom bullet, selects it, and renders charts via Web Worker', async () => {
-    await loadApp();
-
     await page.$eval('#addCustomBulletBtn', el => el.scrollIntoView({ block: 'center' }));
     await page.click('#addCustomBulletBtn');
     await page.waitForSelector('#customBulletForm:not([hidden])', { timeout: 3000 });
