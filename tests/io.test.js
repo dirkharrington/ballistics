@@ -239,6 +239,15 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
     });
   });
 
+  test('exportPNG before the chart exists is a no-op and does not throw', () => {
+    const toDataURL = jest.fn(() => 'data:image/png;base64,abc');
+    HTMLCanvasElement.prototype.toDataURL = toDataURL;
+
+    expect(() => io.exportPNG('dropChart')).not.toThrow();
+    expect(toDataURL).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+  });
+
   test('exportPNG downloads the chart canvas as a PNG data URL', () => {
     const toDataURL = jest.fn(() => 'data:image/png;base64,abc');
     HTMLCanvasElement.prototype.toDataURL = toDataURL;

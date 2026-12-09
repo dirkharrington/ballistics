@@ -98,10 +98,6 @@ const REQUIRED = {
 const RUNTIME = {
   adjustChart: { createdIn: 'app/charts.js', note: 'canvas written into #chartContainer by renderCharts' },
   customBulletGroup: { createdIn: 'app/custom-bullets.js', note: 'group element appended to #bulletList when custom bullets exist' },
-  dropChart: { createdIn: 'app/charts.js', note: 'canvas written into #chartContainer by renderCharts' },
-  energyChart: { createdIn: 'app/charts.js', note: 'canvas written into #chartContainer by renderCharts' },
-  velocityChart: { createdIn: 'app/charts.js', note: 'canvas written into #chartContainer by renderCharts' },
-  windChart: { createdIn: 'app/charts.js', note: 'canvas written into #chartContainer by renderCharts' },
 };
 
 /** Lookups that may legitimately return null. The guard stays. Reasons are listed in section 4.3. */
@@ -110,8 +106,9 @@ const OPTIONAL = {};
 /** Non-literal lookups in migrated modules, one entry per call site. */
 const DYNAMIC = {
   'app/io.js': [
-    { kind: 'required', expr: 'chartId argument of exportPNG (canvas ids written by renderCharts)',
-      ids: ['adjustChart', 'dropChart', 'energyChart', 'velocityChart', 'windChart'] },
+    { kind: 'optional', expr: 'chartId argument of exportPNG (canvas ids written by renderCharts and renderSweepCharts)',
+      ids: ['adjustChart', 'dropChart', 'energyChart', 'sweepDropChart', 'sweepVelChart', 'sweepWindChart', 'velocityChart', 'windChart'],
+      reason: 'state-dependent', note: 'export can be requested before the chart canvas has been rendered' },
   ],
   'app/prefs.js': [
     { kind: 'required', expr: 'DOM_ID_FOR_PREF[k] in savePrefs',

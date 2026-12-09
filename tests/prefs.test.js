@@ -182,6 +182,14 @@ describe('savePrefs & loadPrefs', () => {
     expect(localStorage.getItem(PREF_KEYS.temp)).toBe('20');
   });
 
+  test('savePrefs throws for a missing required input and writes nothing to storage', () => {
+    document.getElementById('maxRange').remove();
+    const setSpy = jest.spyOn(Storage.prototype, 'setItem');
+    expect(() => savePrefs(new Set(['a']))).toThrow('Required element #maxRange is missing from the page');
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+  });
+
   test('savePrefs logs warning when localStorage throws', () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
     jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
