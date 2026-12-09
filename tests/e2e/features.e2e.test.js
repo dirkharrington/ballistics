@@ -53,53 +53,10 @@ describe('unit system toggle', () => {
   });
 });
 
-// ── Multi-bullet comparison (TEST-6) ─────────────────────────────────────────
-
-describe('multi-bullet comparison', () => {
-  test('selecting a third bullet card shows 2 stat cards; deselecting reverts to 1', async () => {
-    await loadApp();
-    await waitForResults(1);
-
-    // The first card is active from loadApp. Activate the third card.
-    const thirdActive = await page.$eval(
-      '.bullet-card:nth-of-type(3)',
-      el => el.classList.contains('active'),
-    );
-    expect(thirdActive).toBe(false);
-
-    await page.click('.bullet-card:nth-of-type(3)');
-    await waitForResults(2);
-
-    const statCount = await page.$$eval('.stat-card', cards => cards.length);
-    expect(statCount).toBe(2);
-
-    // Both active bullet names appear in the stats grid
-    const [bullet1Name, bullet3Name] = await page.$$eval(
-      '.bullet-card.active',
-      cards => cards.map(c => c.querySelector('.bullet-name')?.textContent?.trim() ?? ''),
-    );
-    const statsText = await page.$eval('.stats-grid', el => el.textContent);
-    expect(statsText).toContain(bullet1Name);
-    expect(statsText).toContain(bullet3Name);
-
-    // Deselect the third bullet
-    await page.click('.bullet-card:nth-of-type(3)');
-    await page.waitForFunction(
-      () => document.querySelectorAll('.bullet-card.active').length === 1,
-      { timeout: 5000 },
-    );
-    // Wait for the re-simulation to complete and stat cards to settle at exactly 1
-    await page.waitForFunction(
-      () => document.querySelectorAll('.stat-card').length === 1,
-      { timeout: 10000 },
-    );
-
-    const statCountAfter = await page.$$eval('.stat-card', cards => cards.length);
-    expect(statCountAfter).toBe(1);
-  });
-});
-
-// ── S23-5: custom bullet, JSON export/import, theme persistence ───────────────
+// ── S23-5b: JSON export / import ──────────────────────────────────────────────
+// The S23-5a custom-bullet checks now live in app.e2e "custom bullet catalog", the
+// S23-5c theme-persistence check in ux-view3d.e2e "toggling light mode", and the
+// TEST-6 multi-bullet check in app.e2e "toggling second bullet card".
 
 async function submitCustomBullet({ name, shortName = 'S23', weight = '175', bcG1 = '0.505', bcG7 = '0.26', diameter = '0.308', mv = '2650' }) {
   const fields = {
@@ -112,49 +69,6 @@ async function submitCustomBullet({ name, shortName = 'S23', weight = '175', bcG
   await page.$eval('#customBulletSaveBtn', el => el.scrollIntoView({ block: 'center' }));
   await page.click('#customBulletSaveBtn');
 }
-
-describe('S23-5a custom bullet form', () => {
-  it('S23-5a: creates a custom bullet and runs a simulation', async () => {
-    await loadApp(true);
-    await openCustomBulletForm();
-    await submitCustomBullet({ name: 'S23 Custom 175gr' });
-    await page.waitForSelector('#customBulletForm[hidden]', { timeout: 3000 });
-
-    // Bullet appears in the list
-    await page.waitForSelector('.bullet-card--custom', { timeout: 3000 });
-    const names = await page.$$eval('.bullet-card--custom', cards => cards.map(c => c.textContent));
-    expect(names.some(t => t.includes('S23 Custom 175gr'))).toBe(true);
-
-    // Select it and wait for a simulation
-    await page.$eval('.bullet-card--custom', el => el.scrollIntoView({ block: 'center' }));
-    await page.click('.bullet-card--custom');
-    await page.waitForFunction(
-      () => document.querySelector('.bullet-card--custom')?.classList.contains('active'),
-      { timeout: 3000 },
-    );
-    await waitForResults(2);
-
-    const width = await page.$eval('#dropChart', c => c.width);
-    expect(width).toBeGreaterThan(0);
-    expect(await page.$eval('.stats-grid', el => el.textContent)).toContain('S23 Custom 175gr');
-  });
-
-  it('S23-5a: blocks save when name is empty', async () => {
-    await loadApp(true);
-    await openCustomBulletForm();
-    const before = await page.$$eval('.bullet-card--custom', cards => cards.length);
-
-    await submitCustomBullet({ name: '' });
-
-    const err = await page.$eval('#cbName-error', el => ({
-      text: el.textContent, visible: el.offsetParent !== null && getComputedStyle(el).display !== 'none',
-    }));
-    expect(err.text).toMatch(/required/i);
-    expect(err.visible).toBe(true);
-    expect(await page.$eval('#customBulletForm', el => el.hasAttribute('hidden'))).toBe(false);
-    expect(await page.$$eval('.bullet-card--custom', cards => cards.length)).toBe(before);
-  });
-});
 
 describe('S23-5b JSON export / import', () => {
   /** Click the JSON export button, capturing the blob link and its text. */
@@ -175,19 +89,7 @@ describe('S23-5b JSON export / import', () => {
     }));
   }
 
-  it('S23-5b: JSON export produces a downloadable link', async () => {
-    await loadApp(true);
-    await waitForResults(1);
-
-    const exported = await captureJsonExport();
-    expect(exported.href.startsWith('blob:')).toBe(true);
-    expect(exported.download).toBe('trajectory.json');
-    const parsed = JSON.parse(exported.text);
-    expect(Array.isArray(parsed)).toBe(true);
-    expect(parsed[0].points.length).toBeGreaterThan(0);
-  });
-
-  it('S23-5b: JSON import restores bullet state', async () => {
+  it('S23-5b: JSON export downloads trajectory.json, and importing it restores bullet state', async () => {
     const fs = require('fs');
     const os = require('os');
     const path = require('path');
@@ -201,6 +103,11 @@ describe('S23-5b JSON export / import', () => {
     await page.click('.bullet-card--custom');
     await waitForResults(2);
     const exported = await captureJsonExport();
+    expect(exported.href.startsWith('blob:')).toBe(true);
+    expect(exported.download).toBe('trajectory.json');
+    const parsed = JSON.parse(exported.text);
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(parsed[0].points.length).toBeGreaterThan(0);
     expect(exported.text).toContain('S23 Roundtrip 168gr');
 
     // Reset to a clean app: the custom bullet no longer exists
@@ -223,23 +130,6 @@ describe('S23-5b JSON export / import', () => {
       fs.rmSync(dir, { recursive: true, force: true });
     }
     expect(await page.$eval('#simulationError', el => el.hasAttribute('hidden'))).toBe(true);
-  });
-});
-
-describe('S23-5c theme persistence', () => {
-  it('S23-5c: theme is persisted across reload', async () => {
-    await loadApp(true);
-    // The theme lives on <html data-theme>, persisted in localStorage `bv_theme`
-    const theme = () => page.$eval('html', el => el.getAttribute('data-theme'));
-    const before = await theme();
-    await page.click('#themeToggle');
-    const after = await theme();
-    expect(after).not.toBe(before);
-    expect(await page.evaluate(() => localStorage.getItem('bv_theme'))).toBe(after);
-
-    await page.reload({ waitUntil: 'load' });
-    await page.waitForSelector('.bullet-card', { timeout: 10000 });
-    expect(await theme()).toBe(after);
   });
 });
 

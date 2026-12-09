@@ -4239,9 +4239,9 @@ When a normal run fails after interrupting a sweep, the sweep flags and legend s
 
 ---
 
-### TEST-ORDER-DEPENDENCE · Two tests fail when Jest runs in random order · Test · Size XS [Should Have]
+### ~~TEST-ORDER-DEPENDENCE · Tests fail when Jest runs in random order · Test · Size XS [Should Have]~~ ✅ Done
 
-`npx jest --randomize` fails the PERF-19 cache test in `tests/engine-async.test.ts` and "initDopeCard … no-op" in `tests/tools.test.js`: each relies on module state left by an earlier test. Reset the state in a `beforeEach` so the suite passes in any order.
+Up to 20 tests in 8 describe blocks failed under `--randomize`, depending on the seed, from three leaks: `tools.js` module state (DOPE distances, unit system, solver hooks) carried between tests, now reset by `_resetToolsState()` in `tests/tools.test.js` and `tests/elev-display.test.js`; `navigator.hardwareConcurrency` overrides in `tests/physics/engine-async.test.ts` were never removed, because jsdom keeps the real value on the prototype; and `jest.resetModules()` in three wiring tests wiped the shared registry, so later lazy imports got `chart.js` / `tools.js` / `range-card.js` copies that the file's mocks did not control. Those tests moved to `tests/ballistics-lazy-chunks.test.js`, which has a registry of its own. Jest config now sets `randomize` and `showSeed`, so every run uses a new order and prints the seed to reproduce a failure (`npx jest --seed=<n>`). 20 seeds pass; coverage stays 100/100/100/100.
 
 ---
 
@@ -4254,3 +4254,64 @@ When a normal run fails after interrupting a sweep, the sweep flags and legend s
 ### A11Y-LIGHT-SECONDARY-TEXT · Light theme secondary text is 3.66–4.19:1 · FE · Size XS [Could Have]
 
 Light-theme secondary text measures 3.66–4.19:1 on its panels, below the WCAG AA 4.5:1 target for normal-size text. The dark theme's "MAX ORD" / "PEAK" annotation labels (about 2.6:1, see A11Y-DARK-CONTRAST) are still open as well. Darken the light token and lift the annotation colour, then re-measure both themes.
+
+---
+
+## Test Suite Reduction (audit of 8 Dec 2026, `docs/test-suite-audit-2026-12.md`)
+
+**Goal:** cut about 18 % of the suite (about 410 tests, 8 of the 39 E2E tests) without lowering the safety net: keep 100/100/100/100 coverage, every "core test" listed in the audit, and the mutation score on the safety modules. Steps follow the audit's "Suggested order". The audit was a static review; no timing, coverage or mutation numbers were taken until the Stryker baseline (TEST-1) exists.
+
+### ~~TEST-DEDUP-1 · Trim duplicate wrapper, sweep, theme, export and E2E tests · Test · Size S [Should Have]~~ ✅ Done
+
+First deletion pass (audit steps 1–3, in part): theme-toggle repeats in `tests/ballistics-init.test.js` (prefs behaviour stays in `tests/prefs.test.js`); export wrapper repeats in `tests/ballistics-io-tabs.test.js` (contents stay in `tests/io.test.js`); MH-4 sweep fossils in `tests/ballistics.test.js` (logic stays in `tests/sweep.test.js`); the five identical `accepts` engine tests now exercise their stated inputs and the optional-rule "accepts absent" cases are one test; eight E2E tests folded into existing ones (39 → 31). Jest 54 suites / 2,763 rows and E2E 4 suites / 31 tests pass; coverage stays 100/100/100/100, `knip` and `check-unused-locals` are clean. Still open from audit steps 1–2: constant pins, the Coriolis / wind / slow-bullet / `solveBC` repeats, and the import-validation cases in `tests/ballistics-io-tabs.test.js` (export content is already in `tests/io.test.js`).
+
+---
+
+### TEST-1 · Stryker mutation baseline on the safety modules · Test / DX · Size M [Should Have]
+
+StrykerJS with the Jest runner and `perTest` coverage analysis on `app/physics/engine.ts`, `app/io.js`, `app/url-state.js`, `app/custom-bullets.js`, `app/import-migrate.js`, `app/drag-csv.js` and the DOPE code in `app/tools.js`. Record a baseline score before any further cuts; a test that kills no unique mutant is a deletion candidate, and the score must not drop afterwards. Slow on the RK4 engine: scope it and run it nightly or incrementally, not in the PR gate.
+
+---
+
+### ~~TEST-2 · Delete constant pins and subsumed one-off pins · Test · Size XS [Could Have]~~ ✅ Done
+
+Jest 2,763 → 2,731 tests; coverage stays 100/100/100/100, `knip` is clean, and the `istanbul ignore` count is still 28.
+- **Pins deleted:** `URL_CB_KEY`, `MAX_URL_CB`, `DEFAULT_MAX_URL_LENGTH`, `POINT_STRIDE` and "returns 10 bullets". Behaviour tests check each value; for `DEFAULT_MAX_URL_LENGTH`, a new `buildShareQuery` test puts the URL exactly on the 2048-character boundary with no options, because no existing test did (devsecops review of PR #277). `POINT_STRIDE` is shared by pack and unpack, so its exact value is not behaviour; the `mach.js FPS_PER_MPS` pin (the unused-locals check covers it); the `pulse-border` line of the dead-CSS test (the unused-keyframes check covers it; the `.bullet-custom-item` check stays); FEAT-2 tests 7 and 8 (the same checks as `physics-accuracy` C5 and C1).
+- **Wind:** the five wind tests in `physics-engine` are gone; `wind-direction.test.js` checks the same things more strictly.
+- **`solveBC`:** the PERF-17 round trip is folded into N9, which now covers BC 0.15–0.8 at ±0.002 and checks order and 4-decimal rounding.
+- **Import:** 23 validation cases leave `tests/ballistics-io-tabs.test.js`, which keeps two wiring tests. `tests/io.test.js` gains the missing-bullet, string-points and Infinity rows, plus a `__proto__` test that sends the key as raw JSON. The old test built its payload from an object literal, which drops the key.
+- **Kept on purpose:** the `URL_BULLET_KEY` pin (`contracts/url-state.md` exports it, so removing the export needs the architect); FEAT-2 test 6 (exact 0°=360° and 90°=270° equality, checked nowhere else); L11 and A1 (different ranges and the limit case); and the slow-bullet tests. The audit called those duplicates of N11a/N11c, but N11 only checks termination and accepts either outcome, while these pin the exact result.
+
+---
+
+### TEST-3 · Required-DOM contract, without lowering any coverage threshold · Test / FE · Size S [Could Have]
+
+**Design (accepted 2026-12-08):** `contracts/required-dom.md` and ADR 014. `requireEl()` throws on a missing required element; `optionalEl()` covers the allowed optional lookups; each phase lowers the `sec-audit` ignore ceiling to the actual count. Five phases, one PR each: (1) `tools.js`, (2) leaf helpers, (3) charts, sweep, drag preview and 3D, (4) sidebar controllers, (5) `ballistics.js`.
+
+**Status:** Phase 1 done (`tools.js`: `app/dom.js`, the registry, the two contract tests; 70 required IDs, 25 coverage-only tests deleted, 5 added, suite 2731 → 2711 tests; `istanbul ignore` count 28 → 26, `sec-audit` ceiling 40 → 26). Phases 2–5 remain.
+
+Global coverage stays at 100/100/100/100 (decision of 8 Dec 2026): no per-path relaxation. Add one list of required element IDs, one test that `index.html` has them, and a `requireEl()` helper that fails fast. Then delete the per-element `if (el)` guards (about 75 coverage-only tests go with them) so there is no untestable branch left to cover. Every deletion must keep coverage at 100 % and must not remove a guard that protects against a real runtime condition (storage failure, absent optional UI).
+
+---
+
+### TEST-4 · Schema-driven parameter tests and the engine/schema parity decision · Test / Physics · Size S [Should Have]
+
+Generate one boundary table from `REQUIRED_/OPTIONAL_NUMERIC_PARAMS` (`app/param-schema.js`) for `physics-engine`, `url-state` and profile validation, with one delegation test per consumer. `validate()` in `app/physics/engine.ts` keeps its own bounds that differ from the schema (sight height ≤ 150 mm accepts 0 and negatives; no upper limit on wind or altitude). Not reachable from the UI today; add a parity test so each difference is deliberate, or have the engine read the schema.
+
+---
+
+### TEST-5 · Shared case tables, shared helpers and property tests · Test / FE · Size M [Could Have]
+
+Run one case table against all three drag-table validators (`drag-csv`, engine `customDragTable`, `custom-bullets`) and one field × fault table for custom-bullet records and `cb=` decoding. Extract `rovingIndex()` and `withBusyButton()` (duplicated across `bullet-selector.js`, `custom-bullets.js`, `ballistics.js`, `tools.js`) and test each once. Add property tests with fixed seeds for URL, packed-points, export→import and unit round-trips, `convertUnit` and chart label layout, plus fuzzing of the drag CSV, `cb=` and import-JSON parsers.
+
+---
+
+### TEST-6 · Replace implementation-pinning perf tests with a nightly benchmark · Test / Perf · Size S [Could Have]
+
+About 14 tests pin how the code is built (Chart.js registration, `parsing: false`, instance reuse, listener counts, cache internals) rather than what it does. Replace them with a benchmark with 2–3 budgets (simulate five bullets, render compare mode, sweep) run nightly.
+
+---
+
+### TEST-7 · Lint instead of text-matching tests; test impact on PRs · DX · Size S [Could Have]
+
+Move CSS, HTML and docs hygiene from `css-perf`, `fonts`, `index-html`, `static-hygiene` and `docs-integrity` into Stylelint, ESLint and a link check (keep contrast, CSP and print isolation tests). Run `jest --changedSince=origin/main` on PRs and the full suite on `main`. Policy: ticket-specific regression tests only when no existing test would have caught the bug, placed under the behaviour they test; `ballistics.js` tests check wiring only.

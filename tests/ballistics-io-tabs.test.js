@@ -85,16 +85,18 @@ describe('switchTab', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// renderResults
-
-describe('exportCSV', () => {
-  let createObjectURL, revokeObjectURL, anchorClick;
+// export wrappers
+//
+// File contents of CSV / JSON / Markdown / PNG exports are tested against
+// app/io.js in tests/io.test.js. Here: the ballistics.js wrappers' no-results
+// guard; the results path (dropdown close + toast) is in "export dropdown toggle".
+describe('export wrappers', () => {
+  let createObjectURL, anchorClick;
 
   beforeEach(() => {
     createObjectURL = jest.fn(() => 'blob:mock-url');
-    revokeObjectURL = jest.fn();
     global.URL.createObjectURL = createObjectURL;
-    global.URL.revokeObjectURL = revokeObjectURL;
+    global.URL.revokeObjectURL = jest.fn();
     global.Blob = jest.fn((parts) => ({ parts }));
     anchorClick = jest.fn();
     HTMLAnchorElement.prototype.click = anchorClick;
@@ -104,76 +106,16 @@ describe('exportCSV', () => {
     delete HTMLAnchorElement.prototype.click;
   });
 
-  test('returns early without creating a Blob when lastResults is empty', async () => {
+  test('CSV, JSON and Markdown exports return early without a Blob when there are no results', async () => {
     mod._resetState();
     await mod.exportCSV();
-    expect(createObjectURL).not.toHaveBeenCalled();
-  });
-
-  test('builds CSV rows and triggers download when results are present', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const result = simulate(bullet, {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    mod._setLastResults([result]);
-    await mod.exportCSV();
-
-    expect(global.Blob).toHaveBeenCalledTimes(1);
-    const csvContent = global.Blob.mock.calls[0][0][0];
-    expect(csvContent).toContain('Range (m)');
-    expect(csvContent).toContain('MOA');
-    expect(csvContent).toContain('MRAD');
-    expect(csvContent).toContain(bullet.name.replace(/"/g, '""'));
-    expect(createObjectURL).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// exportJSON
-
-describe('exportJSON', () => {
-  let createObjectURL, revokeObjectURL, anchorClick;
-
-  beforeEach(() => {
-    createObjectURL = jest.fn(() => 'blob:mock-url');
-    revokeObjectURL = jest.fn();
-    global.URL.createObjectURL = createObjectURL;
-    global.URL.revokeObjectURL = revokeObjectURL;
-    global.Blob = jest.fn((parts) => ({ parts }));
-    anchorClick = jest.fn();
-    HTMLAnchorElement.prototype.click = anchorClick;
-  });
-
-  afterEach(() => {
-    delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('returns early without creating a Blob when lastResults is empty', async () => {
-    mod._resetState();
     await mod.exportJSON();
+    await mod.exportMarkdown();
+    expect(global.Blob).not.toHaveBeenCalled();
     expect(createObjectURL).not.toHaveBeenCalled();
-  });
-
-  test('creates a JSON blob with all result data and triggers download', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const result = simulate(bullet, {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    mod._setLastResults([result]);
-    await mod.exportJSON();
-
-    expect(global.Blob).toHaveBeenCalledTimes(1);
-    const jsonContent = global.Blob.mock.calls[0][0][0];
-    const parsed = JSON.parse(jsonContent);
-    expect(Array.isArray(parsed)).toBe(true);
-    expect(parsed[0].bullet.name).toBe(bullet.name);
-    expect(parsed[0].points).toBeDefined();
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url');
+    expect(anchorClick).not.toHaveBeenCalled();
+    // No false success toast when nothing was exported.
+    expect(document.getElementById('toast').textContent).not.toMatch(/Exported/);
   });
 });
 
@@ -215,313 +157,6 @@ describe('importResultsFromFile', () => {
     expect(errorEl.hasAttribute('hidden')).toBe(true);
   });
 
-  test('shows error when JSON is not valid', async () => {
-    makeFileReaderMock('not-valid-json{{{');
-    const file = new File(['not-valid-json{{{'], 'bad.json', { type: 'application/json' });
-
-    await mod.importResultsFromFile(file);
-
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/not valid JSON/i);
-  });
-
-  test('shows error when JSON is not a non-empty array', async () => {
-    makeFileReaderMock(JSON.stringify({}));
-    const file = new File([JSON.stringify({})], 'bad.json', { type: 'application/json' });
-
-    await mod.importResultsFromFile(file);
-
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/non-empty array/i);
-  });
-
-  test('shows error when JSON is an empty array', async () => {
-    makeFileReaderMock(JSON.stringify([]));
-    const file = new File([JSON.stringify([])], 'bad.json', { type: 'application/json' });
-
-    await mod.importResultsFromFile(file);
-
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/non-empty array/i);
-  });
-
-  test('shows error when an item is missing the bullet property', async () => {
-    const payload = JSON.stringify([{ points: [] }]);
-    makeFileReaderMock(payload);
-    const file = new File([payload], 'bad.json', { type: 'application/json' });
-
-    await mod.importResultsFromFile(file);
-
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/bullet.*points/i);
-  });
-
-  test('shows error when an item is missing the points property', async () => {
-    const payload = JSON.stringify([{ bullet: { name: 'Test' } }]);
-    makeFileReaderMock(payload);
-    const file = new File([payload], 'bad.json', { type: 'application/json' });
-
-    await mod.importResultsFromFile(file);
-
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/bullet.*points/i);
-  });
-
-  test('returns early without reading when file is falsy', async () => {
-    const FileReaderSpy = jest.fn();
-    global.FileReader = FileReaderSpy;
-    await mod.importResultsFromFile(null);
-    expect(FileReaderSpy).not.toHaveBeenCalled();
-  });
-
-  // ── Security: file size limit ──────────────────────────────────────────────
-  test('rejects file larger than 5 MB without reading', async () => {
-    const FileReaderSpy = jest.fn();
-    global.FileReader = FileReaderSpy;
-    const bigFile = { size: 6 * 1024 * 1024 };
-    await mod.importResultsFromFile(bigFile);
-    expect(FileReaderSpy).not.toHaveBeenCalled();
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/5 MB/i);
-  });
-
-  // ── Security: result count cap ─────────────────────────────────────────────
-  test('rejects array with more than 10 results', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const result = simulate(bullet, {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    const payload = JSON.stringify(Array(11).fill(result));
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/more than 10/i);
-  });
-
-  // ── Security: points array must be an array ────────────────────────────────
-  test('rejects result whose "points" is a plain object (not an array)', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const payload = JSON.stringify([{ bullet: { id: 'x', name: 'X' }, points: {} }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/points.*array/i);
-  });
-
-  test('rejects result whose "points" is a string (not an array)', async () => {
-    const payload = JSON.stringify([{ bullet: { id: 'x', name: 'X' }, points: 'bad' }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/points.*array/i);
-  });
-
-  // ── Security: points count cap ─────────────────────────────────────────────
-  test('rejects result with more than 2000 points', async () => {
-    const pt = { rangeMeters: 0, dropCm: 0, velocityMps: 850, energyJoules: 3000, windDriftCm: 0, timeOfFlightSec: 0 };
-    const points = Array(2001).fill(pt);
-    const payload = JSON.stringify([{ bullet: { id: 'x', name: 'X' }, points }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/2000/i);
-  });
-
-  // ── Security: hexColor XSS ────────────────────────────────────────────────
-  test('strips a malicious hexColor and still renders when other fields are valid', async () => {
-    const pt = { rangeMeters: 100, dropCm: -5, velocityMps: 850, energyJoules: 3000,
-                 windDriftCm: 0, timeOfFlightSec: 0.12 };
-    const maliciousBullet = {
-      id: 'evil', name: 'Evil Bullet',
-      hexColor: 'red><img src=x onerror=alert(1)>',
-      muzzleVelocityMps: 850, ballisticCoefficient: 0.45,
-      bulletWeightGrams: 9, bulletDiameterMm: 7.82, muzzleEnergyJoules: 3251,
-    };
-    const payload = JSON.stringify([{
-      bullet: maliciousBullet,
-      points: [pt],
-      supersonicLimitMeters: 500, maxOrdinateCm: 10, maxOrdinateRangeMeters: 200,
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    // Should not error — the bad hexColor is simply dropped
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(true);
-    // The table should not contain the XSS payload
-    expect(document.body.innerHTML).not.toContain('onerror=alert');
-  });
-
-  // ── Security: numeric field containing a non-finite value ─────────────────
-  test('rejects a bullet whose numeric field is a non-finite string', async () => {
-    const pt = { rangeMeters: 100, dropCm: -5, velocityMps: 850, energyJoules: 3000,
-                 windDriftCm: 0, timeOfFlightSec: 0.12 };
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 'X', muzzleVelocityMps: '=HYPERLINK("http://evil.example/")' },
-      points: [pt],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/finite number/i);
-  });
-
-  test('rejects a point whose numeric field is Infinity', async () => {
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 'X' },
-      points: [{ rangeMeters: Infinity, dropCm: 0, velocityMps: 850, energyJoules: 3000,
-                 windDriftCm: 0, timeOfFlightSec: 0 }],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/finite number/i);
-  });
-
-  test('rejects a result-level numeric field that is not finite', async () => {
-    const pt = { rangeMeters: 100, dropCm: 0, velocityMps: 850, energyJoules: 3000,
-                 windDriftCm: 0, timeOfFlightSec: 0 };
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 'X' },
-      points: [pt],
-      supersonicLimitMeters: NaN,
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/finite number/i);
-  });
-
-  // ── Security: __proto__ pollution ─────────────────────────────────────────
-  test('is safe when input contains a __proto__ key', async () => {
-    // The allowlist rebuild means __proto__ is never copied to sanitised objects
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 'X', '__proto__': { polluted: true } },
-      points: [{ rangeMeters: 100, dropCm: 0, velocityMps: 850, energyJoules: 3000,
-                 windDriftCm: 0, timeOfFlightSec: 0 }],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    // Should succeed — __proto__ key is ignored by allowlist
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(true);
-    expect(({}).polluted).toBeUndefined();
-  });
-
-  // ── Security: bullet.id / bullet.name string caps ─────────────────────────
-  test('rejects bullet.id that is not a string', async () => {
-    const payload = JSON.stringify([{
-      bullet: { id: 42, name: 'X' },
-      points: [],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/bullet\.id/i);
-  });
-
-  test('rejects bullet.id longer than 200 characters', async () => {
-    const payload = JSON.stringify([{
-      bullet: { id: 'a'.repeat(201), name: 'X' },
-      points: [],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/bullet\.id/i);
-  });
-
-  test('rejects bullet.name that is not a string', async () => {
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 999 },
-      points: [],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/bullet\.name/i);
-  });
-
-  test('rejects bullet.name longer than 200 characters', async () => {
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 'b'.repeat(201) },
-      points: [],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/bullet\.name/i);
-  });
-
-  // ── Security: bullet property that is a non-object ────────────────────────
-  test('rejects item whose bullet is a string (not an object)', async () => {
-    const payload = JSON.stringify([{ bullet: 'not-an-object', points: [] }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/bullet.*object/i);
-  });
-
-  // ── Security: point that is not an object ─────────────────────────────────
-  test('rejects a points array containing a non-object element (string)', async () => {
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 'X' },
-      points: ['bad-point'],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/each point must be an object/i);
-  });
-
-  test('rejects a points array containing a null element', async () => {
-    const payload = JSON.stringify([{
-      bullet: { id: 'x', name: 'X' },
-      points: [null],
-    }]);
-    makeFileReaderMock(payload);
-    const file = { size: payload.length };
-    await mod.importResultsFromFile(file);
-    const errorEl = document.getElementById('simulationError');
-    expect(errorEl.hasAttribute('hidden')).toBe(false);
-    expect(errorEl.textContent).toMatch(/each point must be an object/i);
-  });
-
-  // ── Low: renderResults error is caught gracefully ────────────────────────
   test('shows error and clears lastResults when renderResults throws', async () => {
     const pt = { rangeMeters: 100, dropCm: -5, velocityMps: 850, energyJoules: 3000,
                  windDriftCm: 0, timeOfFlightSec: 0.12 };
@@ -577,50 +212,6 @@ describe('importJsonBtn / importJsonFile wiring', () => {
     await flushMicrotasks();
 
     expect(document.getElementById('resultsContainer').style.display).not.toBe('none');
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// exportMarkdown
-
-describe('exportMarkdown', () => {
-  let createObjectURL, revokeObjectURL, anchorClick;
-
-  beforeEach(() => {
-    createObjectURL = jest.fn(() => 'blob:mock-url');
-    revokeObjectURL = jest.fn();
-    global.URL.createObjectURL = createObjectURL;
-    global.URL.revokeObjectURL = revokeObjectURL;
-    global.Blob = jest.fn((parts) => ({ parts }));
-    anchorClick = jest.fn();
-    HTMLAnchorElement.prototype.click = anchorClick;
-  });
-
-  afterEach(() => {
-    delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('returns early without creating a Blob when lastResults is empty', async () => {
-    mod._resetState();
-    await mod.exportMarkdown();
-    expect(createObjectURL).not.toHaveBeenCalled();
-  });
-
-  test('creates Markdown with table headers and bullet name heading', async () => {
-    const bullet = mod.getBuiltInBullets()[0];
-    const result = simulate(bullet, {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    mod._setLastResults([result]);
-    await mod.exportMarkdown();
-
-    expect(global.Blob).toHaveBeenCalledTimes(1);
-    const md = global.Blob.mock.calls[0][0][0];
-    expect(md).toContain(`## ${bullet.name}`);
-    expect(md).toContain('| Range (m)');
-    expect(md).toContain('| MOA |');
-    expect(anchorClick).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -713,43 +304,8 @@ describe('export dropdown toggle', () => {
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-// exportPNG
-
-describe('exportPNG', () => {
-  let toDataURL, anchorClick;
-
-  beforeEach(() => {
-    toDataURL = jest.fn(() => 'data:image/png;base64,abc');
-    HTMLCanvasElement.prototype.toDataURL = toDataURL;
-    anchorClick = jest.fn();
-    HTMLAnchorElement.prototype.click = anchorClick;
-  });
-
-  afterEach(() => {
-    delete HTMLCanvasElement.prototype.toDataURL;
-    delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('returns early when the canvas element is not in the DOM', async () => {
-    await mod.exportPNG('chart-does-not-exist');
-    expect(toDataURL).not.toHaveBeenCalled();
-    expect(anchorClick).not.toHaveBeenCalled();
-  });
-
-  test('calls toDataURL and triggers download when canvas exists', async () => {
-    const canvas = document.createElement('canvas');
-    canvas.id = 'test-chart-png';
-    document.body.appendChild(canvas);
-
-    await mod.exportPNG('test-chart-png');
-
-    expect(toDataURL).toHaveBeenCalledWith('image/png');
-    expect(anchorClick).toHaveBeenCalledTimes(1);
-  });
-});
-
-// ─────────────────────────────────────────────────────────────────────────────
-// export button wired up by renderResults (line 714 arrow fn)
+// export button wired up by renderResults: covers the exportPNG wrapper
+// (canvas lookup and download are tested in tests/io.test.js)
 
 describe('export button click handler', () => {
   let toDataURL, anchorClick;
@@ -932,13 +488,6 @@ describe('exportCsvBtn unified CSV export', () => {
 
   afterEach(() => {
     delete HTMLAnchorElement.prototype.click;
-  });
-
-  test('clicking #exportCsvBtn with empty results does not download', async () => {
-    mod.init();
-    document.getElementById('exportCsvBtn').dispatchEvent(new MouseEvent('click'));
-    await flushMicrotasks();
-    expect(createObjectURL).not.toHaveBeenCalled();
   });
 
   test('clicking #exportCsvBtn emits unified 10-column CSV and toast', async () => {
@@ -1477,43 +1026,5 @@ describe('S28-3: 3D View tab lazy loading, deferred flush & focal selector', () 
     view3dMock.setView3DUnitSystem.mockClear();
     await mod.setUnitSystem('metric');
     expect(view3dMock.setView3DUnitSystem).toHaveBeenCalledWith('metric');
-  });
-
-  test('shows simulation error when lazy-loading app/view3d.js rejects cleanly', async () => {
-    jest.resetModules();
-    let fail3d = true;
-    jest.doMock('../app/view3d.js', () => {
-      if (fail3d) throw new Error('network error');
-      return {
-        isWebGLAvailable: jest.fn(() => true),
-        initView3D: jest.fn(() => true),
-        renderView3D: jest.fn(() => true),
-        pauseView3D: jest.fn(),
-        resumeView3D: jest.fn(),
-        destroyView3D: jest.fn(),
-        applyView3DTheme: jest.fn(() => true),
-        setView3DUnitSystem: jest.fn(() => true),
-      };
-    });
-    const isoMod = require('../app/ballistics.js');
-    isoMod.init();
-    const r = simulate(isoMod.getBuiltInBullets()[0], {
-      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
-      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
-    });
-    isoMod._setLastResults([r]);
-
-    // Case 1: switch to 3D without dirty results -> hits switchTab try/catch
-    await isoMod.switchTab('3d');
-    expect(document.getElementById('simulationError').hidden).toBe(false);
-
-    // Case 2: retry with dirty results -> hits _flushView3d try/catch, then recovers when online
-    await isoMod.renderResults([r], { zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100 });
-    expect(document.getElementById('simulationError').textContent).toContain('3D trajectory view');
-
-    fail3d = false;
-    await isoMod.switchTab('3d');
-    expect(document.getElementById('view3dPanel').classList.contains('active')).toBe(true);
-    jest.dontMock('../app/view3d.js');
   });
 });

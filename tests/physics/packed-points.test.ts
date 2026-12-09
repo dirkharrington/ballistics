@@ -21,10 +21,6 @@ describe('S25-8: packEnergySamples', () => {
 });
 
 describe('PERF-29: packed-points (Float64Array Transferable packing)', () => {
-  test('POINT_STRIDE equals 9', () => {
-    expect(POINT_STRIDE).toBe(9);
-  });
-
   test('round-trips empty points array cleanly', () => {
     const { buffer, hasCoriolis, hasEotvos } = packPoints([]);
     expect(buffer).toBeInstanceOf(Float64Array);
