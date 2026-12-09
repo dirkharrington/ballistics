@@ -133,6 +133,14 @@ describe('toggleBullet', () => {
     const card = document.getElementById('card-223-rem-55gr');
     expect(card.classList.contains('active')).toBe(false);
   });
+
+  test('a card that is not in the rendered list is skipped while the selection still updates', () => {
+    document.getElementById('card-223-rem-55gr').remove();
+    mod._setSelectedIds(new Set());
+    expect(() => mod.toggleBullet('223-rem-55gr')).not.toThrow();
+    expect(mod._getState().selectedIds.has('223-rem-55gr')).toBe(true);
+    expect(document.getElementById('selectedCount').textContent).toBe('1 / 5 selected');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -180,12 +188,6 @@ describe('syncSelectionMeta', () => {
     mod.syncSelectionMeta();
     expect(document.getElementById('clearSelectionBtn').disabled).toBe(false);
     expect(document.getElementById('selectedCount').textContent).toBe('1 / 5 selected');
-  });
-
-  test('no-op when selectedCount or clearSelectionBtn elements are absent', () => {
-    document.getElementById('selectedCount').remove();
-    document.getElementById('clearSelectionBtn').remove();
-    expect(() => mod.syncSelectionMeta()).not.toThrow();
   });
 });
 
@@ -759,13 +761,8 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     searchInput.value = '308';
     searchInput.dispatchEvent(new Event('input'));
 
-    // filterBulletList handles missing DOM elements safely
-    document.getElementById('bulletSearch').remove();
-    document.getElementById('bulletSearchClear').remove();
-    document.getElementById('bulletSearchEmpty').remove();
+    // The custom group is state-dependent: it is gone after a re-render without custom bullets
     document.getElementById('customBulletGroup').remove();
-    expect(() => mod.filterBulletList()).not.toThrow();
-    document.getElementById('bulletList').remove();
     expect(() => mod.filterBulletList()).not.toThrow();
   });
 
@@ -899,7 +896,7 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
       Object.defineProperty(window, 'localStorage', { value: origLS, configurable: true, writable: true });
     }
     mod._resetState();
-    ['autoComputeToggle', 'bulletSearch', 'bulletSearchClear', 'clearSelectionBtn', 'twistRate'].forEach(id => {
+    ['autoComputeToggle'].forEach(id => {
       document.getElementById(id)?.remove();
     });
     expect(() => mod.init()).not.toThrow();
@@ -1044,10 +1041,6 @@ describe('S26-10: bullet selector quick-filter chips', () => {
     expect(chipAll.classList.contains('active')).toBe(true);
     expect([...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')].every(c => !c.hidden)).toBe(true);
 
-    // Missing optional chip DOM elements do not throw
-    chipSelected.remove();
-    chipCustom.remove();
-    expect(() => mod.syncSelectionMeta()).not.toThrow();
     expect(customId).toMatch(/^usr-/);
   });
 });

@@ -3,37 +3,36 @@ import { PREF_DEFAULTS } from './prefs.js';
 import { readMetricInputValue } from './units.js';
 import { isNumericParamValid, validateEnvExtras } from './param-schema.js';
 import { setInputVal, setMetricInputVal } from './unit-dom.js';
+import { requireEl } from './dom.js';
 
 const CORE_VALIDATION_IDS = ['zeroRange', 'maxRange', 'step', 'sightHeight'];
 
-function _hasInputVal(id) {
-  const el = document.getElementById(id);
-  return Boolean(el && el.value !== '');
+function _hasValue(el) {
+  return el.value !== '';
 }
 
 function _clearParamInvalidState() {
   for (const id of CORE_VALIDATION_IDS) {
-    document.getElementById(id)?.removeAttribute('aria-invalid');
+    requireEl(id).removeAttribute('aria-invalid');
   }
 }
 
 /** Read and validate optional environmental / Coriolis inputs in canonical metric units. */
 export function readEnvExtras(unitSystem) {
-  const get = id => document.getElementById(id);
-  const latRaw   = get('latitudeDeg')?.value;
-  const azRaw    = get('azimuthDeg')?.value;
-  const pressEl  = get('pressureHpa');
-  const pressureHpa = pressEl && pressEl.value !== ''
+  const latRaw   = requireEl('latitudeDeg').value;
+  const azRaw    = requireEl('azimuthDeg').value;
+  const pressEl  = requireEl('pressureHpa');
+  const pressureHpa = pressEl.value !== ''
     ? readMetricInputValue(pressEl, 'pressure', unitSystem)
     : null;
-  const humRaw   = get('humidityPercent')?.value;
-  const humidityPercent = humRaw != null && humRaw !== '' ? +humRaw : null;
-  const includeEotvos = Boolean(get('includeEotvos')?.checked);
-  const twistRaw = get('twistRate')?.value;
+  const humRaw   = requireEl('humidityPercent').value;
+  const humidityPercent = humRaw !== '' ? +humRaw : null;
+  const includeEotvos = requireEl('includeEotvos').checked;
+  const twistRaw = requireEl('twistRate').value;
 
   const error = validateEnvExtras({
-    latitudeDeg:  latRaw != null && latRaw !== '' ? +latRaw : null,
-    azimuthDeg:   azRaw != null && azRaw !== '' ? +azRaw : null,
+    latitudeDeg:  latRaw !== '' ? +latRaw : null,
+    azimuthDeg:   azRaw !== '' ? +azRaw : null,
     pressureHpa,
     humidityPercent,
   });
@@ -53,20 +52,18 @@ export function readEnvExtras(unitSystem) {
 
 /** Update active-override badges and optionally expand advanced parameter groups. */
 export function syncAdvancedParamGroups({ autoExpand = false } = {}) {
-  const mvRaw = document.getElementById('mvSens')?.value;
-  const atmoActive = _hasInputVal('pressureHpa') || _hasInputVal('humidityPercent')
-    || (mvRaw != null && mvRaw !== '' && Number(mvRaw) !== 0);
-  const atmoBadge = document.getElementById('atmoActiveBadge');
-  if (atmoBadge) atmoBadge.hidden = !atmoActive;
-  const atmoGroup = document.getElementById('atmoAdvancedGroup');
-  if (atmoGroup && autoExpand && atmoActive) atmoGroup.open = true;
+  const mvRaw = requireEl('mvSens').value;
+  const atmoActive = _hasValue(requireEl('pressureHpa')) || _hasValue(requireEl('humidityPercent'))
+    || (mvRaw !== '' && Number(mvRaw) !== 0);
+  requireEl('atmoActiveBadge').hidden = !atmoActive;
+  const atmoGroup = requireEl('atmoAdvancedGroup');
+  if (autoExpand && atmoActive) atmoGroup.open = true;
 
-  const corActive = _hasInputVal('twistRate') || _hasInputVal('latitudeDeg')
-    || Boolean(document.getElementById('includeEotvos')?.checked);
-  const corBadge = document.getElementById('coriolisActiveBadge');
-  if (corBadge) corBadge.hidden = !corActive;
-  const corGroup = document.getElementById('coriolisAdvancedGroup');
-  if (corGroup && autoExpand && corActive) corGroup.open = true;
+  const corActive = _hasValue(requireEl('twistRate')) || _hasValue(requireEl('latitudeDeg'))
+    || requireEl('includeEotvos').checked;
+  requireEl('coriolisActiveBadge').hidden = !corActive;
+  const corGroup = requireEl('coriolisAdvancedGroup');
+  if (autoExpand && corActive) corGroup.open = true;
 }
 
 /** Validate core range/step/sight-height request parameters and flag invalid DOM inputs. */
@@ -81,7 +78,7 @@ export function validateCoreParams(req) {
   ];
   for (const [ok, id, message] of checks) {
     if (!ok) {
-      document.getElementById(id)?.setAttribute('aria-invalid', 'true');
+      requireEl(id).setAttribute('aria-invalid', 'true');
       return message;
     }
   }
@@ -107,43 +104,40 @@ export function resetParameterInputs(unitSystem) {
   setInputVal('twistRate',         '');
   setInputVal('latitudeDeg',       '');
   setInputVal('azimuthDeg',        '0');
-  const eotvosEl = document.getElementById('includeEotvos');
-  if (eotvosEl) eotvosEl.checked = false;
+  requireEl('includeEotvos').checked = false;
 }
 
 /** Serialize current UI inputs and selection into a canonical state snapshot for URL/profile storage. */
 export function readCurrentState({ selectedIds, unitSystem, activeTab }) {
-  const get = id => document.getElementById(id);
-  const latVal   = get('latitudeDeg')?.value;
-  const azVal    = get('azimuthDeg')?.value;
-  const pressEl  = get('pressureHpa');
-  const pressVal = pressEl && pressEl.value !== ''
+  const latVal   = requireEl('latitudeDeg').value;
+  const azVal    = requireEl('azimuthDeg').value;
+  const pressEl  = requireEl('pressureHpa');
+  const pressVal = pressEl.value !== ''
     ? readMetricInputValue(pressEl, 'pressure', unitSystem)
     : undefined;
-  const humVal   = get('humidityPercent')?.value;
-  const eotvosOn = Boolean(get('includeEotvos')?.checked);
-  const clickVal = get('clickValue')?.value;
-  const clickCustomVal = Number(get('clickValueCustom')?.value);
-  const mvSensRaw = readMetricInputValue(get('mvSens'), 'mvSens', unitSystem, 0);
+  const humVal   = requireEl('humidityPercent').value;
+  const eotvosOn = requireEl('includeEotvos').checked;
+  const clickVal = requireEl('clickValue').value;
+  const clickCustomVal = Number(requireEl('clickValueCustom').value);
+  const mvSensRaw = readMetricInputValue(requireEl('mvSens'), 'mvSens', unitSystem, 0);
   const mvSensVal = Math.round(mvSensRaw * 1000) / 1000;
-  /* istanbul ignore next -- each element is always present in the app shell */
   return {
     bulletIds:   [...selectedIds],
-    zero:        readMetricInputValue(get('zeroRange'),   'range',       unitSystem, PREF_DEFAULTS.zero),
-    maxRange:    readMetricInputValue(get('maxRange'),    'range',       unitSystem, PREF_DEFAULTS.maxRange),
-    wind:        readMetricInputValue(get('windSpeed'),   'windSpeed',   unitSystem, PREF_DEFAULTS.wind),
-    windDir:     +(get('windDir')?.value       ?? PREF_DEFAULTS.windDir),
-    altitude:    readMetricInputValue(get('altitude'),    'altitude',    unitSystem, PREF_DEFAULTS.altitude),
-    temp:        readMetricInputValue(get('temperature'), 'temp',        unitSystem, PREF_DEFAULTS.temp),
-    step:        readMetricInputValue(get('step'),        'step',        unitSystem, PREF_DEFAULTS.step),
-    sightHeight: readMetricInputValue(get('sightHeight'), 'sightHeight', unitSystem, PREF_DEFAULTS.sightHeight),
-    angle:       +(get('shootingAngle')?.value ?? PREF_DEFAULTS.angle),
-    dragModel:     get('dragModel')?.value     ?? PREF_DEFAULTS.dragModel,
+    zero:        readMetricInputValue(requireEl('zeroRange'),   'range',       unitSystem, PREF_DEFAULTS.zero),
+    maxRange:    readMetricInputValue(requireEl('maxRange'),    'range',       unitSystem, PREF_DEFAULTS.maxRange),
+    wind:        readMetricInputValue(requireEl('windSpeed'),   'windSpeed',   unitSystem, PREF_DEFAULTS.wind),
+    windDir:     +requireEl('windDir').value,
+    altitude:    readMetricInputValue(requireEl('altitude'),    'altitude',    unitSystem, PREF_DEFAULTS.altitude),
+    temp:        readMetricInputValue(requireEl('temperature'), 'temp',        unitSystem, PREF_DEFAULTS.temp),
+    step:        readMetricInputValue(requireEl('step'),        'step',        unitSystem, PREF_DEFAULTS.step),
+    sightHeight: readMetricInputValue(requireEl('sightHeight'), 'sightHeight', unitSystem, PREF_DEFAULTS.sightHeight),
+    angle:       +requireEl('shootingAngle').value,
+    dragModel:     requireEl('dragModel').value,
     units:       unitSystem,
-    ...(latVal !== undefined && latVal !== '' ? { latitudeDeg: +latVal } : {}),
-    ...(azVal  !== undefined && azVal  !== '' ? { azimuthDeg:  +azVal  } : {}),
+    ...(latVal !== '' ? { latitudeDeg: +latVal } : {}),
+    ...(azVal !== '' ? { azimuthDeg:  +azVal  } : {}),
     ...(pressVal !== undefined ? { pressureHpa: pressVal } : {}),
-    ...(humVal !== undefined && humVal !== '' ? { humidityPercent: +humVal } : {}),
+    ...(humVal !== '' ? { humidityPercent: +humVal } : {}),
     ...(mvSensVal ? { mvSens: mvSensVal } : {}),
     ...(eotvosOn ? { includeEotvos: true } : {}),
     ...(clickVal ? { clickValue: clickVal } : {}),

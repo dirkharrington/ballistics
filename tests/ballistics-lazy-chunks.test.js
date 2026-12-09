@@ -387,9 +387,9 @@ describe('S25-13: drag curve preview wiring', () => {
     expect(el('cbDragPreviewError').textContent).toBe(LOAD_ERROR);
     expect(factoryRuns).toBe(1);
 
-    el('cbDragPreviewError').remove();
     await upload();
     expect(el('cbDragPreview').hidden).toBe(false);
+    expect(el('cbDragPreviewError').textContent).toBe(LOAD_ERROR);
 
     failImport = false;
     await upload();

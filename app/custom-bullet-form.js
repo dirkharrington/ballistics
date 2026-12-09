@@ -5,6 +5,7 @@ import {
   CUSTOM_BULLET_LIMITS, CUSTOM_BULLET_METRIC_LIMITS,
 } from './custom-bullets.js';
 import { showToast } from './prefs.js';
+import { requireEl } from './dom.js';
 import { G_PER_GRAIN, M_PER_FOOT, MM_PER_INCH } from './units.js';
 
 const PHYSICS_NOTICE_KEY     = 'bv_physicsNotice';
@@ -61,37 +62,37 @@ export function createCustomBulletFormController(ctx) {
   }
 
   function syncPanelAvailability() {
-    const addBtn = document.getElementById('addCustomBulletBtn');
-    if (addBtn) addBtn.disabled = customStorageStatus === 'unavailable';
+    requireEl('addCustomBulletBtn').disabled = customStorageStatus === 'unavailable';
   }
 
   function _syncCbDragPreview() {
-    const box   = document.getElementById('cbDragPreview');
-    const errEl = document.getElementById('cbDragPreviewError');
+    const box   = requireEl('cbDragPreview');
+    const errEl = requireEl('cbDragPreviewError');
     if (!_cbPendingDragTable) {
-      if (box) box.hidden = true;
+      box.hidden = true;
       if (!ctx.isDragPreviewLoaded?.()) return Promise.resolve();
     }
     return ctx.loadDragPreview().then(
       m => (_cbPendingDragTable ? m.showDragPreview(_cbPendingDragTable) : m.hideDragPreview()),
       () => {
         if (!_cbPendingDragTable) return;
-        if (box && errEl) { box.hidden = false; errEl.textContent = ctx.dragPreviewErrorMsg; }
+        box.hidden = false;
+        errEl.textContent = ctx.dragPreviewErrorMsg;
       },
     );
   }
 
   function syncDragCsvUI(errMsg) {
-    document.getElementById('cbDragCsv-error').textContent = errMsg;
-    const statusEl = document.getElementById('cbDragCsvStatus');
+    requireEl('cbDragCsv-error').textContent = errMsg;
+    const statusEl = requireEl('cbDragCsvStatus');
     if (_cbPendingDragTable) statusEl.removeAttribute('hidden');
     else statusEl.setAttribute('hidden', '');
-    document.getElementById('cbDragCsvName').textContent = _cbPendingDragTable
+    requireEl('cbDragCsvName').textContent = _cbPendingDragTable
       ? (_cbPendingDragName
         ? `${_cbPendingDragName} (${_cbPendingDragTable.length} rows) — uses sectional density, not BC.`
         : `Custom curve (${_cbPendingDragTable.length} rows) — uses sectional density, not BC.`)
       : '';
-    if (!_cbPendingDragTable) document.getElementById('cbDragCsv').value = '';
+    if (!_cbPendingDragTable) requireEl('cbDragCsv').value = '';
     _syncCbDragPreview();
   }
 
@@ -102,12 +103,9 @@ export function createCustomBulletFormController(ctx) {
       btn.classList.toggle('active', active);
       btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
-    const wUnit = document.getElementById('cbWeightUnit');
-    const dUnit = document.getElementById('cbDiamUnit');
-    const mUnit = document.getElementById('cbMvUnit');
-    if (wUnit) wUnit.textContent = isMetric ? 'g' : 'gr';
-    if (dUnit) dUnit.textContent = isMetric ? 'mm' : 'in';
-    if (mUnit) mUnit.textContent = isMetric ? 'm/s' : 'fps';
+    requireEl('cbWeightUnit').textContent = isMetric ? 'g' : 'gr';
+    requireEl('cbDiamUnit').textContent = isMetric ? 'mm' : 'in';
+    requireEl('cbMvUnit').textContent = isMetric ? 'm/s' : 'fps';
 
     const limits = isMetric
       ? { ...CUSTOM_BULLET_LIMITS, ...CUSTOM_BULLET_METRIC_LIMITS }
@@ -121,8 +119,7 @@ export function createCustomBulletFormController(ctx) {
       cbMuzzleVelocityFps:    'muzzleVelocityFps',
     };
     for (const id of CB_UNIT_FIELD_IDS) {
-      const el = document.getElementById(id);
-      if (!el) continue;
+      const el = requireEl(id);
       const lim = limits[keyForId[id]];
       el.min  = String(lim.min);
       el.max  = String(lim.max);
@@ -137,8 +134,8 @@ export function createCustomBulletFormController(ctx) {
     if (convertValues && normalized !== prev) {
       const round = (v, dp) => String(Math.round(v * 10 ** dp) / 10 ** dp);
       const convert = (id, fn, dp) => {
-        const el = document.getElementById(id);
-        if (!el || el.value.trim() === '') return;
+        const el = requireEl(id);
+        if (el.value.trim() === '') return;
         const n = Number(el.value);
         if (!Number.isFinite(n)) return;
         el.value = round(fn(n), dp);
@@ -157,8 +154,7 @@ export function createCustomBulletFormController(ctx) {
   }
 
   function _populateTemplateSelect() {
-    const sel = document.getElementById('cbTemplateSelect');
-    if (!sel) return;
+    const sel = requireEl('cbTemplateSelect');
     sel.replaceChildren();
     const blank = document.createElement('option');
     blank.value = '';
@@ -180,10 +176,10 @@ export function createCustomBulletFormController(ctx) {
     const isMetric = _cbFormUnit === 'metric';
     const mvMps = b.nominalMuzzleVelocityMps ?? b.muzzleVelocityMps;
     const set = (id, val) => {
-      const el = document.getElementById(id);
+      const el = requireEl(id);
       el.value = val;
       el.removeAttribute('aria-invalid');
-      document.getElementById(id + '-error').textContent = '';
+      requireEl(id + '-error').textContent = '';
     };
     set('cbName', `${b.name.slice(0, 55)} (custom)`);
     set('cbShortName', String(b.shortName || b.name).slice(0, 14) + '*');
@@ -203,11 +199,12 @@ export function createCustomBulletFormController(ctx) {
 
   function _clearFormFields() {
     CB_FIELD_IDS.forEach(id => {
-      const el = document.getElementById(id);
-      if (el) { el.value = ''; el.removeAttribute('aria-invalid'); }
-      document.getElementById(id + '-error').textContent = '';
+      const el = requireEl(id);
+      el.value = '';
+      el.removeAttribute('aria-invalid');
+      requireEl(id + '-error').textContent = '';
     });
-    document.getElementById('customBulletFormError').textContent = '';
+    requireEl('customBulletFormError').textContent = '';
   }
 
   function openAdd() {
@@ -218,14 +215,13 @@ export function createCustomBulletFormController(ctx) {
     syncDragCsvUI('');
     setFormUnit('imperial', { convertValues: false });
     _populateTemplateSelect();
-    const tplWrap = document.getElementById('cbTemplateWrap');
-    if (tplWrap) tplWrap.hidden = false;
-    const form = document.getElementById('customBulletForm');
+    requireEl('cbTemplateWrap').hidden = false;
+    const form = requireEl('customBulletForm');
     form.removeAttribute('hidden');
     _clearFormFields();
-    document.getElementById('customBulletFormTitle').textContent = 'Add custom bullet';
-    document.getElementById('addCustomBulletBtn').setAttribute('aria-expanded', 'true');
-    document.getElementById('cbName').focus();
+    requireEl('customBulletFormTitle').textContent = 'Add custom bullet';
+    requireEl('addCustomBulletBtn').setAttribute('aria-expanded', 'true');
+    requireEl('cbName').focus();
   }
 
   function openEdit(id) {
@@ -239,13 +235,13 @@ export function createCustomBulletFormController(ctx) {
     _cbPendingDragName = '';
     syncDragCsvUI('');
     setFormUnit('imperial', { convertValues: false });
-    const tplWrap = document.getElementById('cbTemplateWrap');
-    if (tplWrap) tplWrap.hidden = true;
-    const form = document.getElementById('customBulletForm');
+    requireEl('cbTemplateWrap').hidden = true;
+    const form = requireEl('customBulletForm');
     form.removeAttribute('hidden');
     const set = (fieldId, val) => {
-      const el = document.getElementById(fieldId);
-      if (el) { el.value = val; el.removeAttribute('aria-invalid'); }
+      const el = requireEl(fieldId);
+      el.value = val;
+      el.removeAttribute('aria-invalid');
     };
     set('cbName',                 record.name);
     set('cbShortName',            record.shortName);
@@ -256,12 +252,12 @@ export function createCustomBulletFormController(ctx) {
     set('cbBulletDiameterInches', String(record.bulletDiameterInches));
     set('cbMuzzleVelocityFps',    String(record.muzzleVelocityFps));
     CB_FIELD_IDS.forEach(fid => {
-      document.getElementById(fid + '-error').textContent = '';
+      requireEl(fid + '-error').textContent = '';
     });
-    document.getElementById('customBulletFormError').textContent = '';
-    document.getElementById('customBulletFormTitle').textContent = 'Edit custom bullet';
-    document.getElementById('addCustomBulletBtn').setAttribute('aria-expanded', 'true');
-    document.getElementById('cbName').focus();
+    requireEl('customBulletFormError').textContent = '';
+    requireEl('customBulletFormTitle').textContent = 'Edit custom bullet';
+    requireEl('addCustomBulletBtn').setAttribute('aria-expanded', 'true');
+    requireEl('cbName').focus();
   }
 
   function close() {
@@ -270,8 +266,8 @@ export function createCustomBulletFormController(ctx) {
     _cbPendingDragName  = '';
     syncDragCsvUI('');
     setFormUnit('imperial', { convertValues: false });
-    document.getElementById('customBulletForm').setAttribute('hidden', '');
-    const addBtn = document.getElementById('addCustomBulletBtn');
+    requireEl('customBulletForm').setAttribute('hidden', '');
+    const addBtn = requireEl('addCustomBulletBtn');
     addBtn.setAttribute('aria-expanded', 'false');
     addBtn.focus();
     _clearFormFields();
@@ -285,7 +281,7 @@ export function createCustomBulletFormController(ctx) {
 
     if (pendingDeleteId !== id) {
       pendingDeleteId = id;
-      const card = document.getElementById('card-' + id);
+      const card = requireEl('card-' + id);
       const delBtn = card.querySelector('.bullet-delete-btn');
       delBtn.classList.add('confirming');
       delBtn.textContent = 'Confirm';
@@ -312,7 +308,7 @@ export function createCustomBulletFormController(ctx) {
   }
 
   function handleSubmit() {
-    const getVal = id => document.getElementById(id).value;
+    const getVal = id => requireEl(id).value;
     const raw = {
       name:                   getVal('cbName'),
       shortName:              getVal('cbShortName'),
@@ -346,24 +342,24 @@ export function createCustomBulletFormController(ctx) {
 
     if (!result.ok) {
       Object.values(inputIdMap).forEach(inputId => {
-        document.getElementById(inputId).removeAttribute('aria-invalid');
-        document.getElementById(inputId + '-error').textContent = '';
+        requireEl(inputId).removeAttribute('aria-invalid');
+        requireEl(inputId + '-error').textContent = '';
       });
-      document.getElementById('customBulletFormError').textContent = '';
+      requireEl('customBulletFormError').textContent = '';
 
       const errorFields = new Set();
       result.errors.forEach(({ field, message }) => {
         if (field === 'form') {
-          document.getElementById('customBulletFormError').textContent = message;
+          requireEl('customBulletFormError').textContent = message;
           return;
         }
         const inputId = inputIdMap[field];
-        document.getElementById(inputId).setAttribute('aria-invalid', 'true');
-        document.getElementById(inputId + '-error').textContent = message;
+        requireEl(inputId).setAttribute('aria-invalid', 'true');
+        requireEl(inputId + '-error').textContent = message;
         errorFields.add(field);
       });
       const firstField = fieldOrder.find(f => errorFields.has(f));
-      if (firstField) document.getElementById(inputIdMap[firstField]).focus();
+      if (firstField) requireEl(inputIdMap[firstField]).focus();
       return;
     }
 
@@ -372,7 +368,7 @@ export function createCustomBulletFormController(ctx) {
     const next       = upsertCustomBullet(customRecords, payload, editingCustomId);
     const saveResult = saveCustomBullets(next);
     if (!saveResult.ok) {
-      document.getElementById('customBulletFormError').textContent = "Couldn't save: browser storage is full or unavailable.";
+      requireEl('customBulletFormError').textContent = "Couldn't save: browser storage is full or unavailable.";
       return;
     }
 
@@ -428,8 +424,7 @@ export function createCustomBulletFormController(ctx) {
       _acknowledgePhysicsNotice();
       return;
     }
-    const noticeEl = document.getElementById('physicsNotice');
-    if (!noticeEl) return;
+    const noticeEl = requireEl('physicsNotice');
     const paragraph = text => {
       const el = document.createElement('p');
       el.textContent = text;
@@ -455,24 +450,23 @@ export function createCustomBulletFormController(ctx) {
     dismissBtn.addEventListener('click', () => {
       _acknowledgePhysicsNotice();
       noticeEl.hidden = true;
-      const focusTarget = document.getElementById('addCustomBulletBtn') ?? document.body;
-      focusTarget.focus();
+      requireEl('addCustomBulletBtn').focus();
     }, { signal });
     noticeEl.replaceChildren(...parts, dismissBtn);
     noticeEl.hidden = false;
   }
 
   function wireEvents(signal) {
-    document.getElementById('addCustomBulletBtn')?.addEventListener('click', openAdd, { signal });
-    document.getElementById('customBulletCancelBtn')?.addEventListener('click', close, { signal });
-    document.getElementById('cbTemplateSelect')?.addEventListener('change', e => {
+    requireEl('addCustomBulletBtn').addEventListener('click', openAdd, { signal });
+    requireEl('customBulletCancelBtn').addEventListener('click', close, { signal });
+    requireEl('cbTemplateSelect').addEventListener('change', e => {
       if (e.target.value) _applyTemplate(e.target.value);
     }, { signal });
-    document.getElementById('cbUnitModeToggle')?.addEventListener('click', e => {
+    requireEl('cbUnitModeToggle').addEventListener('click', e => {
       const btn = e.target.closest('[data-cb-unit]');
       if (btn) setFormUnit(btn.dataset.cbUnit);
     }, { signal });
-    document.getElementById('cbDragCsv')?.addEventListener('change', async e => {
+    requireEl('cbDragCsv').addEventListener('change', async e => {
       const file = e.target.files?.[0];
       await _readDragCsvFile(file, {
         onSuccess(table) {
@@ -487,12 +481,12 @@ export function createCustomBulletFormController(ctx) {
         },
       });
     }, { signal });
-    document.getElementById('cbDragCsvClearBtn')?.addEventListener('click', () => {
+    requireEl('cbDragCsvClearBtn').addEventListener('click', () => {
       _cbPendingDragTable = null;
       _cbPendingDragName  = '';
       syncDragCsvUI('');
     }, { signal });
-    document.getElementById('customBulletForm')?.addEventListener('submit', e => {
+    requireEl('customBulletForm').addEventListener('submit', e => {
       e.preventDefault();
       handleSubmit();
     }, { signal });

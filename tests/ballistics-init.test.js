@@ -19,7 +19,7 @@ jest.mock('../app/physics/engine-async.ts', () => {
   };
 });
 const { simulateAsync } = require('../app/physics/engine-async.ts');
-const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY, savePrefs } = require('../app/prefs.js');
+const { PREF_KEYS, AUTO_COMPUTE_KEY, savePrefs } = require('../app/prefs.js');
 const mod = require('../app/ballistics.js');
 
 beforeEach(() => {
@@ -252,22 +252,6 @@ describe('ELEV-2: one-time physics correction notice', () => {
     mod._resetState();
     mod.init();
     expect(notice().hidden).toBe(false);
-  });
-
-  test('dismiss moves focus to document.body when #addCustomBulletBtn is absent', () => {
-    localStorage.setItem('ballistics_units', 'metric');
-    const btn = document.getElementById('addCustomBulletBtn');
-    btn.remove();
-    mod.init();
-    document.getElementById('physicsNoticeDismiss').click();
-    expect(notice().hidden).toBe(true);
-    document.body.appendChild(btn);
-  });
-
-  test('skips notice silently when #physicsNotice element is absent', () => {
-    localStorage.setItem('ballistics_units', 'metric');
-    notice().remove();
-    expect(() => mod.init()).not.toThrow();
   });
 
   test('N2: a user who dismissed the old adr011 notice sees the message and the trued list', () => {
@@ -515,12 +499,6 @@ describe('currentState', () => {
     expect(state.dragModel).toBe('G1');
   });
 
-  test('falls back to PREF_DEFAULTS when inputs are absent', () => {
-    document.getElementById('zeroRange').remove();
-    const state = mod.currentState();
-    expect(state.zero).toBe(PREF_DEFAULTS.zero);
-  });
-
   test('includes latitudeDeg and azimuthDeg when DOM inputs are filled', () => {
     document.getElementById('latitudeDeg').value = '51.5';
     document.getElementById('azimuthDeg').value  = '270';
@@ -556,10 +534,6 @@ describe('currentState – S24-2 click settings', () => {
     document.getElementById('clickValue').value = 'custom';
     document.getElementById('clickValueCustom').value = '0';
     expect(mod.currentState().clickValueCustom).toBeUndefined();
-  });
-  test('omits click keys when the select is absent', () => {
-    document.getElementById('clickValue').remove();
-    expect(mod.currentState().clickValue).toBeUndefined();
   });
   test('init restores click settings from the share URL', () => {
     history.replaceState(null, '', '/?clickValue=custom&clickValueCustom=0.3');

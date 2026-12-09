@@ -86,7 +86,7 @@ describe('required-DOM contract (TEST-3)', () => {
       const src = source[f];
       const literal = [...src.matchAll(LITERAL_CALL)];
       if (/\bgetElementById\b/.test(src)) problems.push(`${f}: contains a getElementById token`);
-      const importRe = /^import\s*\{([^}]*)\}\s*from\s*['"][^'"]*dom\.js['"];?/m;
+      const importRe = /^import\s*\{([^}]*)\}\s*from\s*['"][^'"]*\/dom\.js['"];?/m;
       const noImport = src.replace(importRe, '');
       if (/\bas\b/.test(src.match(importRe)?.[1] ?? '')) {
         problems.push(`${f}: renames an import from app/dom.js (aliases are forbidden)`);
