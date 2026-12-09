@@ -1271,6 +1271,18 @@ describe('A11Y-DARK-CONTRAST: chart axis colours', () => {
     expect(chart.update).toHaveBeenCalledTimes(1);
   });
 
+  test('renderCharts rebuilds when the charts are registered but their canvases are gone', async () => {
+    await renderCharts([makeResult(3)]);
+    expect(Object.keys(_getChartState().charts)).toEqual(expect.arrayContaining(TRAJECTORY_CHART_IDS));
+    document.getElementById('chartContainer').replaceChildren();
+    expect(document.getElementById('dropChart')).toBeNull();
+    MockChart.mockClear();
+
+    await expect(renderCharts([makeResult(3)])).resolves.toHaveLength(1);
+    expect(MockChart).toHaveBeenCalledTimes(TRAJECTORY_CHART_IDS.length);
+    for (const id of TRAJECTORY_CHART_IDS) expect(document.getElementById(id)).not.toBeNull();
+  });
+
   test('a registered chart whose canvas was replaced is still themed; only the legend colour stamp is skipped', () => {
     const chart = {
       options: { plugins: { legend: { labels: { color: '#000' } } }, scales: {} },

@@ -167,6 +167,18 @@ describe('renderSweepCharts', () => {
     expect(yTitles[0]).not.toContain('[+ = right]');
   });
 
+  test('rebuilds the charts when they are registered but their canvases are gone', async () => {
+    await renderSweepCharts(makeSweepResultList(), 'wind');
+    expect(MockChart).toHaveBeenCalledTimes(3);
+    document.getElementById('chartContainer').replaceChildren();
+    expect(document.getElementById('sweepDropChart')).toBeNull();
+    MockChart.mockClear();
+
+    await expect(renderSweepCharts(makeSweepResultList(), 'wind')).resolves.toBe(true);
+    expect(MockChart).toHaveBeenCalledTimes(3);
+    for (const id of SWEEP_CHART_IDS) expect(document.getElementById(id)).not.toBeNull();
+  });
+
   test('creates 3 charts, supports PNG callbacks, reuses in place, and handles load errors', async () => {
     const onExport = jest.fn();
     await renderSweepCharts(makeSweepResultList(), 'wind', { onExportPNG: onExport });
