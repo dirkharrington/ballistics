@@ -1161,6 +1161,210 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     expect(sweepCanvases()).toBe(0);
   });
 
+  test('deselecting every bullet during the first run aborts it and renders nothing', async () => {
+    startWith([ID_A]);
+    const pending = holdSimulations();
+    const running = mod.runSimulation();
+    await flushMicrotasks();
+    expect(pending).toHaveLength(1);
+    expect(document.getElementById('modelStatus').dataset.busy).toBe('true');
+
+    mod.clearSelection();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    expect(pending[0].signal.aborted).toBe(true);
+    expect(mod._getState().lastResults).toHaveLength(0);
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(document.getElementById('modelStatus').dataset.busy).toBeUndefined();
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(document.getElementById('emptyState').style.display).toBe('');
+  });
+
+  test('a failed run that follows a finished sweep clears the sweep state', async () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    startWith([ID_A]);
+    await mod.runSimulation();
+    await settle();
+    await mod.runSweep();
+    await settle();
+    expect(clearBtn().style.display).toBe('block');
+
+    simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await mod.runSimulation();
+    await settle();
+
+    expect(clearBtn().style.display).toBe('none');
+    expect(label()).toBe('SWEEP');
+    expect(sweepCanvases()).toBe(0);
+    expect(document.body.textContent).toMatch(/smaller/);
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve(okResult(bullet, params)));
+    await mod.setUnitSystem('imperial');
+    await settle();
+    expect(sweepCanvases()).toBe(0);
+    expect(document.getElementById('dropChart')).not.toBeNull();
+  });
+
+  test('deselecting every bullet in the frame between a run finishing and rendering draws nothing', async () => {
+    startWith([ID_A]);
+    const rafSpy = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve(okResult(bullet, params)));
+    await mod.runSimulation();
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    const frame = rafSpy.mock.calls[0][0];
+
+    mod.clearSelection();
+    frame();
+    rafSpy.mockRestore();
+    await settle();
+
+    expect(mod._getState().lastResults).toHaveLength(0);
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(document.getElementById('modelStatus').dataset.busy).toBeUndefined();
+    expect(document.getElementById('emptyState').style.display).toBe('');
+  });
+
+  test('a failed run that interrupts a running sweep leaves no sweep state or charts', async () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    startWith([ID_A, ID_B]);
+    const pending = holdSimulations();
+    const running = mod.runSweep();
+    await flushMicrotasks();
+    pending[0].resolve();
+    await flushMicrotasks();
+    expect(sweepCanvases()).toBe(3);
+
+    simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await mod.runSimulation();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    expect(label()).toBe('SWEEP');
+    expect(clearBtn().style.display).toBe('none');
+    expect(sweepCanvases()).toBe(0);
+    expect(document.getElementById('simulationError').textContent).toMatch(/smaller/);
+  });
+
+  describe('a failed run and the sweep it may have interrupted', () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    const errorText = () => document.getElementById('simulationError').textContent;
+    const ok = (bullet, params) => Promise.resolve(okResult(bullet, params));
+
+    test('a failure superseded by a newer successful run never writes its error', async () => {
+      startWith([ID_A]);
+      await mod.runSimulation();
+      await settle();
+      await mod.runSweep();
+      await settle();
+      expect(clearBtn().style.display).toBe('block');
+
+      let failRun;
+      simulateAsync.mockImplementationOnce(() => new Promise((_resolve, reject) => { failRun = reject; }));
+      const failing = mod.runSimulation();
+      await flushMicrotasks();
+      simulateAsync.mockImplementation(ok);
+      await mod.runSimulation(); // aborts the failing run and succeeds
+      await settle();
+      failRun(new TrajectoryInputError('zeroRangeMeters', 'smaller'));
+      await failing;
+      await settle();
+
+      expect(errorText()).toBe('');
+      expect(document.getElementById('dropChart')).not.toBeNull();
+    });
+
+    test('a sweep started after the failing run is not cancelled by its failure', async () => {
+      startWith([ID_A]);
+      let failRun;
+      simulateAsync.mockImplementationOnce(() => new Promise((_resolve, reject) => { failRun = reject; }));
+      const failing = mod.runSimulation();
+      await flushMicrotasks();
+      const pending = holdSimulations();
+      failRun(new TrajectoryInputError('zeroRangeMeters', 'smaller'));
+      const sweeping = mod.runSweep(); // started after the run; its chunk is still loading when the failure lands
+      await failing;
+      await flushMicrotasks();
+      pending.forEach(p => p.resolve());
+      await sweeping;
+      await settle();
+
+      pending.forEach(p => expect(p.signal.aborted).toBe(false));
+      expect(sweepCanvases()).toBe(3);
+      expect(clearBtn().style.display).toBe('block');
+    });
+
+    test('a failed run with no sweep does not touch sweep state', async () => {
+      const sweepMod = require('../app/sweep.js');
+      const clearSpy = jest.spyOn(sweepMod, 'clearSweep');
+      startWith([ID_A]);
+      simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+      await mod.runSimulation();
+      await settle();
+      expect(errorText()).toMatch(/smaller/);
+      expect(clearSpy).not.toHaveBeenCalled();
+      clearSpy.mockRestore();
+    });
+  });
+
+  describe('a finished or abandoned run leaves nothing for a later deselect to cancel', () => {
+    let resetSpy;
+    beforeEach(() => {
+      resetSpy = jest.spyOn(require('../app/charts.js'), 'resetCrosshairState');
+    });
+    afterEach(() => resetSpy.mockRestore());
+
+    test('a run that finished rendering', async () => {
+      startWith(['no-such-bullet']); // computes to zero results
+      await mod.runSimulation();
+      await settle();
+      expect(mod._getState().lastResults).toHaveLength(0);
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+
+    test('a run aborted before its frame', async () => {
+      startWith([ID_A]);
+      let release;
+      simulateAsync.mockImplementation((bullet, params) => new Promise(resolve => {
+        release = () => resolve(okResult(bullet, params));
+      }));
+      const running = mod.runSimulation();
+      await flushMicrotasks();
+      mod.clearSelection(); // aborts the run; the mock ignores the signal and still resolves
+      release();
+      await running;
+      await settle();
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+
+    test('a run that failed', async () => {
+      const { TrajectoryInputError } = require('../app/physics/errors.ts');
+      startWith([ID_A]);
+      simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+      await mod.runSimulation();
+      await settle();
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+
+    test('a run still in flight when state is reset', async () => {
+      startWith([ID_A]);
+      holdSimulations();
+      mod.runSimulation();
+      await flushMicrotasks();
+      mod._resetState();
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+  });
+
   test('a normal run after a finished sweep leaves sweep mode: Clear hidden, unit toggle keeps the run', async () => {
     startWith([ID_A]);
     await mod.runSimulation();

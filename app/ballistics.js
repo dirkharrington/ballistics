@@ -131,6 +131,7 @@ let _busyToken = 0;
 let sweepMode        = false;
 let sweepResults     = null;
 const _sweepTokens   = new Set(); // busy tokens of the sweeps still running
+const _runTokens     = new Set(); // busy tokens of the runs still computing
 let lastReq         = null;
 let _resultsImported = false;
 let sharedRecords    = [];
@@ -438,7 +439,7 @@ function _syncAutoComputeAfterSelectionChange() {
     if (_isAutoComputeEnabled()) _scheduleAutoCompute(50);
   } else {
     _scheduleAutoCompute.cancel();
-    if (_isAutoComputeEnabled() && (lastResults.length > 0 || sweepMode || _sweepTokens.size > 0)) {
+    if (_isAutoComputeEnabled() && (lastResults.length > 0 || sweepMode || _sweepTokens.size > 0 || _runTokens.size > 0)) {
       // Cancel a running sweep (or run) so it cannot redraw charts with nothing selected.
       _simAbortController?.abort();
       lastResults = [];
@@ -614,12 +615,14 @@ async function runSimulation() {
   _warmChart();
 
   const busyToken = _beginBusy();
+  _runTokens.add(busyToken);
   const signal = _nextSimSignal();
   _resetSweepLabel(); // this run cancels any sweep still running, which never resets its own label
   try {
     const results = await computeClientSide(req, signal);
-    if (signal.aborted) { _endBusy(busyToken); return; }
+    if (signal.aborted) { _runTokens.delete(busyToken); _endBusy(busyToken); return; }
     requestAnimationFrame(() => {
+      _runTokens.delete(busyToken);
       if (signal.aborted) { _endBusy(busyToken); return; }
       _resetSweepState(); // these results replace whatever the sweep drew
       lastReq = req;
@@ -633,14 +636,20 @@ async function runSimulation() {
       Promise.resolve(renderResults(results, req)).finally(() => _endBusy(busyToken));
     });
   } catch (err) {
+    _runTokens.delete(busyToken);
     _endBusy(busyToken);
     if (err?.name === 'AbortError') return;
+    if (signal.aborted) return; // a newer run or sweep owns the screen and the error line now
+    // The failure is the current one: show it before any await, so nothing newer can be overwritten.
     if (err instanceof TrajectoryInputError) {
       _setSimulationError(err.message);
       _setSimStatus(`Simulation failed: ${err.message}`);
     } else {
       console.error(err);
     }
+    // This run cancelled any sweep that started before it and has no results to replace it: leave
+    // sweep mode and take the orphaned sweep charts off screen (redraws the last run, or the empty state).
+    if (sweepMode || [..._sweepTokens].some(t => t < busyToken)) await clearSweep();
   }
 }
 
@@ -1346,7 +1355,7 @@ function _resetState() {
   _dopeDirty = false; _pendingDopeReq = null; _toolCardsCleared = false;
   _view3dMod?.destroyView3D();
   _view3dMod = null; _view3dDirty = false; _view3dFocalId = null; _view3dPendingReq = null;
-  sweepMode = false; sweepResults = null; _sweepTokens.clear(); lastReq = null; _resultsImported = false;
+  sweepMode = false; sweepResults = null; _sweepTokens.clear(); _runTokens.clear(); lastReq = null; _resultsImported = false;
   sharedRecords = [];
   unitSystem = UNIT_SYSTEMS.METRIC;
   setUnitSystemState(UNIT_SYSTEMS.METRIC);
