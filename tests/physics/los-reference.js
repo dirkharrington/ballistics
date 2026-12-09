@@ -22,6 +22,25 @@ const GRAVITY_FPS2 = 32.174;
 const EARTH_OMEGA_RADS = 7.2921e-5;
 const MAX_FLIGHT_SEC = 30;   // bounds the loop if a shot never reaches the last range
 
+/** Precompile ascending [speedFps, cd] rows into parallel Float64Arrays for fast bracket lookup. */
+function compileRefDragTable(table) {
+  const n = table.length;
+  const last = n - 1;
+  const v = new Float64Array(n);
+  const c = new Float64Array(n);
+  const dv = new Float64Array(n);
+  const dc = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    v[i] = table[i][0];
+    c[i] = table[i][1];
+    if (i > 0) {
+      dv[i] = v[i] - v[i - 1];
+      dc[i] = c[i] - c[i - 1];
+    }
+  }
+  return { v, c, dv, dc, last, vMin: v[0], vMax: v[last], cMin: c[0], cMax: c[last] };
+}
+
 /**
  * Reference values at each slant range in `rangesM` (ascending).
  *
@@ -48,48 +67,99 @@ function losReference(bullet, params, rangesM, {
   const table = model === 'custom'
     ? toDragTable(params.customDragTable, sound)
     : referenceDragTable(model, sound);
+  const ct = compileRefDragTable(table);
+  const vArr = ct.v;
+  const cArr = ct.c;
+  const dvArr = ct.dv;
+  const dcArr = ct.dc;
+  const tblLast = ct.last;
+  const vMin = ct.vMin;
+  const vMax = ct.vMax;
+  const cMin = ct.cMin;
+  const cMax = ct.cMax;
+
   const sightFt = (params.sightHeightMm ?? 38.1) / 25.4 / 12;
   const mvFps = bullet.muzzleVelocityMps * FT_PER_M;
   const phi = (params.shootingAngleDegrees ?? 0) * Math.PI / 180;
+  const cosPhi = Math.cos(phi);
+  const sinPhi = Math.sin(phi);
   const kDrag = CD_TO_RETARD * rho / divisor;
   const windDirRad = (params.windDirectionDeg ?? 90) * Math.PI / 180;
   const crosswindFps = -params.windSpeedKph * 0.621371 * Math.sin(windDirRad) * 1.46667;
 
-  const dragCoefficient = speed => {
-    if (speed <= table[0][0]) return table[0][1];
-    const hi = table.findIndex(row => row[0] >= speed);
-    if (hi < 0) return table[table.length - 1][1];
-    const [v0, c0] = table[hi - 1];
-    const [v1, c1] = table[hi];
-    return c0 + (speed - v0) / (v1 - v0) * (c1 - c0);
-  };
+  let startIdx = tblLast;
+  while (startIdx > 1 && mvFps <= vArr[startIdx - 1]) startIdx--;
 
   function solveOwnZeroAngle() {
     const zeroFt = params.zeroRangeMeters * FT_PER_M;
     const maxSteps = Math.floor(MAX_FLIGHT_SEC / dt);
+    const halfDt = 0.5 * dt;
+    const sixthDt = dt / 6;
+
     const evalZero = ang => {
       let X = 0, Y = 0, vx = mvFps * Math.cos(ang), vy = mvFps * Math.sin(ang);
       let prevX = 0, prevY = 0;
-      const deriv = ([xVx, xVy]) => {
-        const speed = Math.hypot(xVx, xVy);
-        const k = kDrag * dragCoefficient(speed) * speed;
-        return [-k * xVx, -k * xVy - GRAVITY_FPS2];
-      };
+      let idx = startIdx;
       for (let s = 0; X < zeroFt && s < maxSteps; s++) {
         if (vx < 50) return Number.NEGATIVE_INFINITY;
         prevX = X;
         prevY = Y;
-        const [ax1, ay1] = deriv([vx, vy]);
-        const vx2 = vx + 0.5 * dt * ax1, vy2 = vy + 0.5 * dt * ay1;
-        const [ax2, ay2] = deriv([vx2, vy2]);
-        const vx3 = vx + 0.5 * dt * ax2, vy3 = vy + 0.5 * dt * ay2;
-        const [ax3, ay3] = deriv([vx3, vy3]);
+
+        const v1 = Math.hypot(vx, vy);
+        let d1;
+        if (v1 <= vMin) { idx = 1; d1 = cMin; }
+        else if (v1 >= vMax) { idx = tblLast; d1 = cMax; }
+        else {
+          while (idx > 1 && v1 <= vArr[idx - 1]) idx--;
+          while (idx < tblLast && v1 > vArr[idx]) idx++;
+          d1 = cArr[idx - 1] + (v1 - vArr[idx - 1]) / dvArr[idx] * dcArr[idx];
+        }
+        const k1 = kDrag * d1 * v1;
+        const ax1 = -k1 * vx, ay1 = -k1 * vy - GRAVITY_FPS2;
+
+        const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
+        const v2 = Math.hypot(vx2, vy2);
+        let i2 = idx, d2;
+        if (v2 <= vMin) d2 = cMin;
+        else if (v2 >= vMax) d2 = cMax;
+        else {
+          while (i2 > 1 && v2 <= vArr[i2 - 1]) i2--;
+          while (i2 < tblLast && v2 > vArr[i2]) i2++;
+          d2 = cArr[i2 - 1] + (v2 - vArr[i2 - 1]) / dvArr[i2] * dcArr[i2];
+        }
+        const k2 = kDrag * d2 * v2;
+        const ax2 = -k2 * vx2, ay2 = -k2 * vy2 - GRAVITY_FPS2;
+
+        const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
+        const v3 = Math.hypot(vx3, vy3);
+        let i3 = idx, d3;
+        if (v3 <= vMin) d3 = cMin;
+        else if (v3 >= vMax) d3 = cMax;
+        else {
+          while (i3 > 1 && v3 <= vArr[i3 - 1]) i3--;
+          while (i3 < tblLast && v3 > vArr[i3]) i3++;
+          d3 = cArr[i3 - 1] + (v3 - vArr[i3 - 1]) / dvArr[i3] * dcArr[i3];
+        }
+        const k3 = kDrag * d3 * v3;
+        const ax3 = -k3 * vx3, ay3 = -k3 * vy3 - GRAVITY_FPS2;
+
         const vx4 = vx + dt * ax3, vy4 = vy + dt * ay3;
-        const [ax4, ay4] = deriv([vx4, vy4]);
-        X += (dt / 6) * (vx + 2 * vx2 + 2 * vx3 + vx4);
-        Y += (dt / 6) * (vy + 2 * vy2 + 2 * vy3 + vy4);
-        vx += (dt / 6) * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
-        vy += (dt / 6) * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
+        const v4 = Math.hypot(vx4, vy4);
+        let i4 = idx, d4;
+        if (v4 <= vMin) d4 = cMin;
+        else if (v4 >= vMax) d4 = cMax;
+        else {
+          while (i4 > 1 && v4 <= vArr[i4 - 1]) i4--;
+          while (i4 < tblLast && v4 > vArr[i4]) i4++;
+          d4 = cArr[i4 - 1] + (v4 - vArr[i4 - 1]) / dvArr[i4] * dcArr[i4];
+        }
+        const k4 = kDrag * d4 * v4;
+        const ax4 = -k4 * vx4, ay4 = -k4 * vy4 - GRAVITY_FPS2;
+
+        X += sixthDt * (vx + 2 * vx2 + 2 * vx3 + vx4);
+        Y += sixthDt * (vy + 2 * vy2 + 2 * vy3 + vy4);
+        vx += sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
+        vy += sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
       }
       if (!(X >= zeroFt)) return Number.NEGATIVE_INFINITY;
       return prevY + (zeroFt - prevX) / (X - prevX) * (Y - prevY) - sightFt;
@@ -115,11 +185,13 @@ function losReference(bullet, params, rangesM, {
   const muzzleAlongFps = mvFps * Math.cos(zeroAngle);
 
   // Gravity in earth axes. The along-path part is scaled by `alongGravity` for wrong variants.
-  const along = GRAVITY_FPS2 * Math.sin(phi);
-  const across = GRAVITY_FPS2 * Math.cos(phi);
-  const gx = -(alongGravity * along) * Math.cos(phi) + across * Math.sin(phi);
-  const gy = -(alongGravity * along) * Math.sin(phi) - across * Math.cos(phi);
+  const along = GRAVITY_FPS2 * sinPhi;
+  const across = GRAVITY_FPS2 * cosPhi;
+  const gx = -(alongGravity * along) * cosPhi + across * sinPhi;
+  const gy = -(alongGravity * along) * sinPhi - across * cosPhi;
   const odeWindFps = windModel === 'ode' ? crosswindFps : 0;
+  const lagWindModel = windModel === 'lag-along-los';
+  const firstOrderPos = position === 'first-order';
 
   let omX = 0, omY = 0, omZ = 0;
   if (coriolis) {
@@ -131,73 +203,124 @@ function losReference(bullet, params, rangesM, {
     omZ = -EARTH_OMEGA_RADS * Math.cos(latRad) * Math.sin(azRad);
   }
 
-  // state = [X, Y, Z, vx, vy, vz]
-  const derivative = ([, , , vx, vy, vz]) => {
-    const speed = Math.hypot(vx, vy);
-    const k = kDrag * dragCoefficient(speed) * speed;
-    const aCorX = -2 * (omY * vz - omZ * vy);
-    const aCorY = -2 * (omZ * vx - omX * vz);
-    const aCorZ = -2 * (omX * vy - omY * vx);
-    return [
-      vx,
-      vy,
-      vz,
-      -k * vx + gx + aCorX,
-      -k * vy + gy + aCorY,
-      -k * (vz - odeWindFps) + aCorZ,
-    ];
-  };
-  const advance = (state, slope, h) => state.map((v, i) => v + h * slope[i]);
+  let X = 0, Y = 0, Z = 0;
+  let vx = mvFps * Math.cos(phi + zeroAngle);
+  let vy = mvFps * Math.sin(phi + zeroAngle);
+  let vz = 0;
 
-  const sample = ([X, Y, Z, vx, vy], t) => {
-    const s = X * Math.cos(phi) + Y * Math.sin(phi);
-    return {
-      s,
-      pathCm: (-X * Math.sin(phi) + Y * Math.cos(phi) - sightFt) * CM_PER_FT,
-      speedMps: Math.hypot(vx, vy) / FT_PER_M,
-      alongMps: (vx * Math.cos(phi) + vy * Math.sin(phi)) / FT_PER_M,
-      tofSec: t,
-      windCm: windModel === 'lag-along-los'
-        ? crosswindFps * (t - s / muzzleAlongFps) * CM_PER_FT
-        : Z * CM_PER_FT,
-      lateralCm: Z * CM_PER_FT,
-    };
-  };
-
-  let state = [0, 0, 0, mvFps * Math.cos(phi + zeroAngle), mvFps * Math.sin(phi + zeroAngle), 0];
-  let prev = sample(state, 0);
+  let prevX = 0, prevY = 0, prevZ = 0, prevVx = vx, prevVy = vy, prevS = 0, prevT = 0;
   const out = [];
-  for (let step = 1; step <= MAX_FLIGHT_SEC / dt && out.length < rangesM.length; step++) {
-    const k1 = derivative(state);
-    const k2 = derivative(advance(state, k1, dt / 2));
-    const k3 = derivative(advance(state, k2, dt / 2));
-    const k4 = derivative(advance(state, k3, dt));
-    const stepped = state.map((v, i) => v + dt / 6 * (k1[i] + 2 * k2[i] + 2 * k3[i] + k4[i]));
-    if (position === 'first-order') {
-      stepped[0] = state[0] + stepped[3] * dt;
-      stepped[1] = state[1] + stepped[4] * dt;
-      stepped[2] = state[2] + stepped[5] * dt;
+  const totalSteps = MAX_FLIGHT_SEC / dt;
+  const nRanges = rangesM.length;
+  const halfDt = 0.5 * dt;
+  const sixthDt = dt / 6;
+  let idx = startIdx;
+
+  const evalDrag = (speed, startI) => {
+    if (speed <= vMin) return cMin;
+    if (speed >= vMax) return cMax;
+    let i = startI;
+    while (i > 1 && speed <= vArr[i - 1]) i--;
+    while (i < tblLast && speed > vArr[i]) i++;
+    return cArr[i - 1] + (speed - vArr[i - 1]) / dvArr[i] * dcArr[i];
+  };
+
+  for (let step = 1; step <= totalSteps && out.length < nRanges; step++) {
+    const sp1 = Math.hypot(vx, vy);
+    if (sp1 <= vMin) idx = 1;
+    else if (sp1 >= vMax) idx = tblLast;
+    else {
+      while (idx > 1 && sp1 <= vArr[idx - 1]) idx--;
+      while (idx < tblLast && sp1 > vArr[idx]) idx++;
     }
-    state = stepped;
-    const next = sample(state, step * dt);
-    while (out.length < rangesM.length && rangesM[out.length] * FT_PER_M <= next.s) {
-      const frac = (rangesM[out.length] * FT_PER_M - prev.s) / (next.s - prev.s);
-      const at = key => prev[key] + frac * (next[key] - prev[key]);
-      const ds = next.s - prev.s;
-      out.push({
-        pathCm: at('pathCm'),
-        speedMps: at('speedMps'),
-        alongMps: at('alongMps'),
-        tofSec: at('tofSec'),
-        windCm: at('windCm'),
-        lateralCm: at('lateralCm'),
-        pathSlope: (next.pathCm - prev.pathCm) / (ds * CM_PER_FT),
-        speedSlope: (next.speedMps - prev.speedMps) / (ds / FT_PER_M),
-        windSlope: (next.windCm - prev.windCm) / (ds * CM_PER_FT),
-        lateralSlope: (next.lateralCm - prev.lateralCm) / (ds * CM_PER_FT),
-      });
+    const d1 = sp1 <= vMin ? cMin : sp1 >= vMax ? cMax : cArr[idx - 1] + (sp1 - vArr[idx - 1]) / dvArr[idx] * dcArr[idx];
+    const k1 = kDrag * d1 * sp1;
+    const ax1 = -k1 * vx + gx - 2 * (omY * vz - omZ * vy);
+    const ay1 = -k1 * vy + gy - 2 * (omZ * vx - omX * vz);
+    const az1 = -k1 * (vz - odeWindFps) - 2 * (omX * vy - omY * vx);
+
+    const x2vx = vx + halfDt * ax1, x2vy = vy + halfDt * ay1, x2vz = vz + halfDt * az1;
+    const sp2 = Math.hypot(x2vx, x2vy);
+    const k2 = kDrag * evalDrag(sp2, idx) * sp2;
+    const ax2 = -k2 * x2vx + gx - 2 * (omY * x2vz - omZ * x2vy);
+    const ay2 = -k2 * x2vy + gy - 2 * (omZ * x2vx - omX * x2vz);
+    const az2 = -k2 * (x2vz - odeWindFps) - 2 * (omX * x2vy - omY * x2vx);
+
+    const x3vx = vx + halfDt * ax2, x3vy = vy + halfDt * ay2, x3vz = vz + halfDt * az2;
+    const sp3 = Math.hypot(x3vx, x3vy);
+    const k3 = kDrag * evalDrag(sp3, idx) * sp3;
+    const ax3 = -k3 * x3vx + gx - 2 * (omY * x3vz - omZ * x3vy);
+    const ay3 = -k3 * x3vy + gy - 2 * (omZ * x3vx - omX * x3vz);
+    const az3 = -k3 * (x3vz - odeWindFps) - 2 * (omX * x3vy - omY * x3vx);
+
+    const x4vx = vx + dt * ax3, x4vy = vy + dt * ay3, x4vz = vz + dt * az3;
+    const sp4 = Math.hypot(x4vx, x4vy);
+    const k4 = kDrag * evalDrag(sp4, idx) * sp4;
+    const ax4 = -k4 * x4vx + gx - 2 * (omY * x4vz - omZ * x4vy);
+    const ay4 = -k4 * x4vy + gy - 2 * (omZ * x4vx - omX * x4vz);
+    const az4 = -k4 * (x4vz - odeWindFps) - 2 * (omX * x4vy - omY * x4vx);
+
+    const nextVx = vx + sixthDt * (ax1 + 2 * ax2 + 2 * ax3 + ax4);
+    const nextVy = vy + sixthDt * (ay1 + 2 * ay2 + 2 * ay3 + ay4);
+    const nextVz = vz + sixthDt * (az1 + 2 * az2 + 2 * az3 + az4);
+
+    if (firstOrderPos) {
+      X += nextVx * dt;
+      Y += nextVy * dt;
+      Z += nextVz * dt;
+    } else {
+      X += sixthDt * (vx + 2 * x2vx + 2 * x3vx + x4vx);
+      Y += sixthDt * (vy + 2 * x2vy + 2 * x3vy + x4vy);
+      Z += sixthDt * (vz + 2 * x2vz + 2 * x3vz + x4vz);
     }
-    prev = next;
+    vx = nextVx;
+    vy = nextVy;
+    vz = nextVz;
+
+    const s = X * cosPhi + Y * sinPhi;
+    const t = step * dt;
+
+    if (out.length < nRanges && rangesM[out.length] * FT_PER_M <= s) {
+      const prevPathCm = (-prevX * sinPhi + prevY * cosPhi - sightFt) * CM_PER_FT;
+      const nextPathCm = (-X * sinPhi + Y * cosPhi - sightFt) * CM_PER_FT;
+      const prevSpeedMps = Math.hypot(prevVx, prevVy) / FT_PER_M;
+      const nextSpeedMps = Math.hypot(vx, vy) / FT_PER_M;
+      const prevAlongMps = (prevVx * cosPhi + prevVy * sinPhi) / FT_PER_M;
+      const nextAlongMps = (vx * cosPhi + vy * sinPhi) / FT_PER_M;
+      const prevLateralCm = prevZ * CM_PER_FT;
+      const nextLateralCm = Z * CM_PER_FT;
+      const prevWindCm = lagWindModel ? crosswindFps * (prevT - prevS / muzzleAlongFps) * CM_PER_FT : prevLateralCm;
+      const nextWindCm = lagWindModel ? crosswindFps * (t - s / muzzleAlongFps) * CM_PER_FT : nextLateralCm;
+      const ds = s - prevS;
+      const pathSlope = (nextPathCm - prevPathCm) / (ds * CM_PER_FT);
+      const speedSlope = (nextSpeedMps - prevSpeedMps) / (ds / FT_PER_M);
+      const windSlope = (nextWindCm - prevWindCm) / (ds * CM_PER_FT);
+      const lateralSlope = (nextLateralCm - prevLateralCm) / (ds * CM_PER_FT);
+
+      while (out.length < nRanges && rangesM[out.length] * FT_PER_M <= s) {
+        const frac = (rangesM[out.length] * FT_PER_M - prevS) / ds;
+        out.push({
+          pathCm: prevPathCm + frac * (nextPathCm - prevPathCm),
+          speedMps: prevSpeedMps + frac * (nextSpeedMps - prevSpeedMps),
+          alongMps: prevAlongMps + frac * (nextAlongMps - prevAlongMps),
+          tofSec: prevT + frac * (t - prevT),
+          windCm: prevWindCm + frac * (nextWindCm - prevWindCm),
+          lateralCm: prevLateralCm + frac * (nextLateralCm - prevLateralCm),
+          pathSlope,
+          speedSlope,
+          windSlope,
+          lateralSlope,
+        });
+      }
+    }
+
+    prevX = X;
+    prevY = Y;
+    prevZ = Z;
+    prevVx = vx;
+    prevVy = vy;
+    prevS = s;
+    prevT = t;
   }
   return out;
 }
