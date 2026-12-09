@@ -238,15 +238,11 @@ function launchBrowser(executablePath) {
 }
 
 const E2E_WEIGHTS = [
-  'tabs.e2e.test.js',
-  'physics.e2e.test.js',
-  'state.e2e.test.js',
-  'view3d.e2e.test.js',
+  'features.e2e.test.js',
   'physics-los.e2e.test.js',
   'sweep.e2e.test.js',
-  'export-units.e2e.test.js',
-  'features.e2e.test.js',
   'app.e2e.test.js',
+  'tabs.e2e.test.js',
   'ux.e2e.test.js',
 ];
 
@@ -267,7 +263,7 @@ async function main() {
   const tStart = performance.now();
   const executablePath = resolveExecutablePath();
   const port = Number(process.env.E2E_PORT || 0);
-  const browserCount = Math.max(1, Number(process.env.E2E_BROWSERS || 3));
+  const browserCount = Math.max(1, Number(process.env.E2E_BROWSERS || 2));
 
   const [serverResult, ...browserResults] = await Promise.allSettled([
     startServer(port),
