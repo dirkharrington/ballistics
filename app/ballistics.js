@@ -639,15 +639,17 @@ async function runSimulation() {
     _runTokens.delete(busyToken);
     _endBusy(busyToken);
     if (err?.name === 'AbortError') return;
-    // This run cancelled the sweep and has no results to replace it: leave sweep mode and
-    // take the orphaned sweep charts off screen (redraws the last run, or the empty state).
-    if (sweepMode || _sweepTokens.size > 0) await clearSweep();
+    if (signal.aborted) return; // a newer run or sweep owns the screen and the error line now
+    // The failure is the current one: show it before any await, so nothing newer can be overwritten.
     if (err instanceof TrajectoryInputError) {
       _setSimulationError(err.message);
       _setSimStatus(`Simulation failed: ${err.message}`);
     } else {
       console.error(err);
     }
+    // This run cancelled any sweep that started before it and has no results to replace it: leave
+    // sweep mode and take the orphaned sweep charts off screen (redraws the last run, or the empty state).
+    if (sweepMode || [..._sweepTokens].some(t => t < busyToken)) await clearSweep();
   }
 }
 

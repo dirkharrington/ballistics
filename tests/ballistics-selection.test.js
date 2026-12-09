@@ -1247,6 +1247,67 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     expect(document.getElementById('simulationError').textContent).toMatch(/smaller/);
   });
 
+  describe('a failed run and the sweep it may have interrupted', () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    const errorText = () => document.getElementById('simulationError').textContent;
+    const ok = (bullet, params) => Promise.resolve(okResult(bullet, params));
+
+    test('a failure superseded by a newer successful run never writes its error', async () => {
+      startWith([ID_A]);
+      await mod.runSimulation();
+      await settle();
+      await mod.runSweep();
+      await settle();
+      expect(clearBtn().style.display).toBe('block');
+
+      let failRun;
+      simulateAsync.mockImplementationOnce(() => new Promise((_resolve, reject) => { failRun = reject; }));
+      const failing = mod.runSimulation();
+      await flushMicrotasks();
+      simulateAsync.mockImplementation(ok);
+      await mod.runSimulation(); // aborts the failing run and succeeds
+      await settle();
+      failRun(new TrajectoryInputError('zeroRangeMeters', 'smaller'));
+      await failing;
+      await settle();
+
+      expect(errorText()).toBe('');
+      expect(document.getElementById('dropChart')).not.toBeNull();
+    });
+
+    test('a sweep started after the failing run is not cancelled by its failure', async () => {
+      startWith([ID_A]);
+      let failRun;
+      simulateAsync.mockImplementationOnce(() => new Promise((_resolve, reject) => { failRun = reject; }));
+      const failing = mod.runSimulation();
+      await flushMicrotasks();
+      const pending = holdSimulations();
+      failRun(new TrajectoryInputError('zeroRangeMeters', 'smaller'));
+      const sweeping = mod.runSweep(); // started after the run; its chunk is still loading when the failure lands
+      await failing;
+      await flushMicrotasks();
+      pending.forEach(p => p.resolve());
+      await sweeping;
+      await settle();
+
+      pending.forEach(p => expect(p.signal.aborted).toBe(false));
+      expect(sweepCanvases()).toBe(3);
+      expect(clearBtn().style.display).toBe('block');
+    });
+
+    test('a failed run with no sweep does not touch sweep state', async () => {
+      const sweepMod = require('../app/sweep.js');
+      const clearSpy = jest.spyOn(sweepMod, 'clearSweep');
+      startWith([ID_A]);
+      simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+      await mod.runSimulation();
+      await settle();
+      expect(errorText()).toMatch(/smaller/);
+      expect(clearSpy).not.toHaveBeenCalled();
+      clearSpy.mockRestore();
+    });
+  });
+
   describe('a finished or abandoned run leaves nothing for a later deselect to cancel', () => {
     let resetSpy;
     beforeEach(() => {
