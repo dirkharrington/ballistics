@@ -238,12 +238,12 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | Functions | 100 % |
 | Lines | 100 % |
 
-### Test suites (54 Jest unit suites + 4 Puppeteer E2E suites)
+### Test suites (56 Jest unit suites + 6 Puppeteer E2E suites)
 
 | File | What it covers |
 |---|---|
 | `tests/physics-engine.test.js` | Input validation, RK4 kinematics, drag clamping, golden fixture, spin drift, Coriolis, custom drag |
-| `tests/physics-solvers.test.js` | Compiled drag lookup (`findBracket`), `findZeroAngleFps`, `solveBC`, `solveTruedMV`, `solveTruedBC`, atmosphere/Eötvös |
+| `tests/physics-solvers.test.js` & `tests/physics-truing-atmo.test.js` | Compiled drag lookup (`findBracket`), `findZeroAngleFps`, `solveBC`, `solveTruedMV`, `solveTruedBC`, atmosphere/Eötvös |
 | `tests/physics-adr011.test.js` | ADR 011 drag calibration & bounded solver contracts (`N1–N19`) |
 | `tests/physics-los.test.js` | ELEV-1 line-of-sight drop, incline invariance, vacuum parabola & Federal GM308M reference checks |
 | `tests/physics-accuracy.test.js` | ENG-ACC trajectory accuracy, `simulateEnergyProfile`, Coriolis 3D reference & steep-angle stability |
@@ -255,7 +255,7 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/ballistics-selection.test.js` | Bullet catalog selection, search, quick-filter chips, recent combos & unit sync |
 | `tests/ballistics-profiles.test.js` | Profile selector bar wiring, click settings & unit-system state integration |
 | `tests/ballistics-custom-form.test.js` | Custom bullet drawer validation, CRUD wiring & truing save integration |
-| `tests/ballistics-render.test.js` | Tool-tab flush wiring, FRHP/range-card/drag-preview lazy loading, `lastReq` & stale-card guards |
+| `tests/ballistics-render.test.js` & `tests/ballistics-cards.test.js` | Tool-tab flush wiring, FRHP/range-card/drag-preview lazy loading, `lastReq` & stale-card guards |
 | `tests/ballistics-io-tabs.test.js` | Tab switching, keyboard navigation & lazy chunk loading (`io`, `tools`, `drag-csv`, `sweep`, `view3d`) |
 | `tests/ballistics-share.test.js` | Share-URL custom-bullet encoding, effective-range wiring & state restoration |
 | `tests/charts.test.js` | Chart rendering & in-place reuse, viewport crosshair sync, readout & stat cards |
@@ -277,7 +277,7 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/fonts.test.js`, `tests/index-html.test.js`, `tests/css-perf.test.js` | Font deduplication, CSP `<meta>`, preloads & CSS compositor/perf hygiene |
 | `tests/static-hygiene.test.js`, `tests/sec-audit.test.js`, `tests/docs-integrity.test.js` | Unused JS locals (`scripts/check-unused-locals.cjs`), DOM sink audit parity & documentation link checks |
 | `tests/view3d-loader.test.js`, `tests/view3d-math.test.js`, `tests/view3d.test.js` | Three.js lazy loader, 3D geometry/camera math & WebGL/fallback scene renderer |
-| `tests/e2e/app.e2e.test.js`, `features.e2e.test.js`, `physics.e2e.test.js`, `ux-view3d.e2e.test.js` | Parallel Puppeteer end-to-end smoke suites against built `dist/` (`scripts/e2e-server.cjs`) |
+| `tests/e2e/app.e2e.test.js`, `features.e2e.test.js`, `physics-los.e2e.test.js`, `sweep.e2e.test.js`, `tabs.e2e.test.js`, `ux.e2e.test.js` | Parallel Puppeteer end-to-end smoke suites in shared headless Chrome browsers against built `dist/` (`scripts/run-e2e.cjs`, `scripts/e2e-server.cjs`) |
 
 ---
 
@@ -291,13 +291,16 @@ ballistics/
 ├── package.json                       # JS deps, Jest config, npm scripts
 ├── tsconfig.json                      # TypeScript config (physics engine)
 ├── tsconfig.node.json                 # TypeScript config (knip.config.ts)
-├── jest-puppeteer.config.cjs          # Puppeteer + scripts/e2e-server.cjs config
-├── jest.e2e.config.cjs                # Jest E2E runner config (parallel 4 workers)
 │
 ├── scripts/
-│   ├── typecheck.cjs                  # Parallel native tsc (tsgo) typecheck + unused-locals check
+│   ├── typecheck.cjs                  # Native tsc (tsgo) typecheck + unused-locals check
+│   ├── run-tests.cjs                  # Parallel typecheck + Jest unit runner
+│   ├── run-e2e.cjs                    # Shared headless Chrome Puppeteer E2E runner
+│   ├── jest-transform.cjs             # Zero-Babel SHA-1 cache-key Jest transformer
+│   ├── jest-sequencer.cjs             # Longest-first Jest suite sequencer
+│   ├── jest-run-precompile.cjs        # Precompiles TS/JS modules before worker startup
 │   ├── check-unused-locals.cjs        # Zero-unused-locals gate for app/*.js
-│   └── e2e-server.cjs                 # Lightweight static HTTP server for E2E against dist/
+│   └── e2e-server.cjs                 # Lightweight in-memory static HTTP server for E2E against dist/
 │
 ├── app/                               # Application source (Vite root)
 │   ├── index.html                     # App shell, CSP meta, font preloads
@@ -337,20 +340,22 @@ ballistics/
 │       ├── favicon.svg
 │       └── manifest.json
 │
-├── tests/                             # 54 Jest unit & 4 Puppeteer E2E suites
+├── tests/                             # 56 Jest unit & 6 Puppeteer E2E suites
 │   ├── helpers/
 │   │   ├── dom-fixture.js             # Shared real app/index.html DOM mount & reset helpers
 │   │   └── physics-fixture.js         # Shared physics test constants & bracket assertions
-│   ├── physics-engine.test.js         # (+ physics-solvers, physics-adr011, physics-los, physics-accuracy)
-│   ├── ballistics.test.js             # (+ ballistics-{custom-form,init,io-tabs,profiles,render,selection,share})
+│   ├── physics-engine.test.js         # (+ physics-solvers, physics-truing-atmo, physics-adr011, physics-los, physics-accuracy)
+│   ├── ballistics.test.js             # (+ ballistics-{cards,custom-form,init,io-tabs,profiles,render,selection,share})
 │   ├── physics/
 │   │   ├── engine-async.test.ts
 │   │   └── packed-points.test.ts
 │   ├── e2e/
-│   │   ├── app.e2e.test.js            # Core E2E smoke tests
-│   │   ├── features.e2e.test.js       # Units, multi-bullet, custom bullet & theme E2E
-│   │   ├── physics.e2e.test.js        # ADR 011, ELEV-1 & drag preview E2E
-│   │   ├── ux-view3d.e2e.test.js      # Mobile UX, chart pin, filters & 3D View E2E
+│   │   ├── app.e2e.test.js            # Core boot, units, custom bullet & JSON roundtrip E2E
+│   │   ├── features.e2e.test.js       # Sprint 23 features, drag model & URL state E2E
+│   │   ├── physics-los.e2e.test.js    # ADR 011, ELEV-1, BC truing & drag preview E2E
+│   │   ├── sweep.e2e.test.js          # 3D trajectory view, sensitivity sweeps & profiles E2E
+│   │   ├── tabs.e2e.test.js           # Tab switching & multi-round comparison E2E
+│   │   ├── ux.e2e.test.js             # Mobile UX, chart pin, theme & bullet filters E2E
 │   │   └── helpers.js                 # Shared Puppeteer E2E helpers
 │   ├── fixtures/
 │   │   └── spa1-golden.json
