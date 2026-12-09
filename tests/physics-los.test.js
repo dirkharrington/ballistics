@@ -213,11 +213,23 @@ describe('ELEV-1 line of sight', () => {
     ...[30, -30, 15].map(bulletCase), ...CONDD_CASES, goldenCase('308-win-168gr condB G1'),
   ];
 
-  /** The engine run and the reference sampled at the engine's own ranges. */
-  function againstReference(bullet, params, variant) {
-    const { points } = simulate(bullet, params);
+  const _simCache = new Map();
+  function cachedSimulate(bullet, params) {
+    const key = JSON.stringify([bullet, params]);
+    let res = _simCache.get(key);
+    if (!res) {
+      res = simulate(bullet, params);
+      _simCache.set(key, res);
+    }
+    return res;
+  }
+
+  /** The engine run and the reference sampled at requested ranges. */
+  function againstReference(bullet, params, variant, customRanges) {
+    const { points } = cachedSimulate(bullet, params);
     expect(points[points.length - 1].rangeMeters).toBeGreaterThanOrEqual(params.maxRangeMeters - 0.1);
-    return { points, reference: losReference(bullet, params, points.map(p => p.rangeMeters), variant) };
+    const ranges = customRanges || points.map(p => p.rangeMeters);
+    return { points, reference: losReference(bullet, params, ranges, variant) };
   }
 
   test.each([...LEVEL_CASES, ...INCLINED_CASES])(
@@ -230,19 +242,21 @@ describe('ELEV-1 line of sight', () => {
   test.each(INCLINED_CASES)(
     'L15: %s rejects a reference with along-path gravity dropped or sign-flipped',
     (_name, bullet, params) => {
+      const { points } = cachedSimulate(bullet, params);
+      const pt600 = nearest(points, 600);
       for (const alongGravity of [0, -1]) {
-        const { points, reference } = againstReference(bullet, params, { alongGravity });
-        const i = points.indexOf(nearest(points, 600));
-        expect(referenceMisses([points[i]], [reference[i]], ['dropCm'])).toHaveLength(1);
+        const reference = losReference(bullet, params, [pt600.rangeMeters], { alongGravity });
+        expect(referenceMisses([pt600], reference, ['dropCm'])).toHaveLength(1);
       }
     }, 20000);
 
   test.each(CONDD_CASES)(
     'L15: %s rejects a reference with the old first-order position update',
     (_name, bullet, params) => {
-      const { points, reference } = againstReference(bullet, params, { position: 'first-order', dt: 0.0005 });
-      const far = referenceMisses(points, reference, ['dropCm']).filter(m => m.range >= 1000);
-      expect(far.length).toBeGreaterThan(0);
+      const { points } = cachedSimulate(bullet, params);
+      const pt1000 = points.find(p => p.rangeMeters >= 1000);
+      const reference = losReference(bullet, params, [pt1000.rangeMeters], { position: 'first-order', dt: 0.0005 });
+      expect(referenceMisses([pt1000], reference, ['dropCm'])).toHaveLength(1);
     }, 20000);
 
   // L19: with a ballistic coefficient of 1e9 drag is negligible, and classic RK4 is exact for
