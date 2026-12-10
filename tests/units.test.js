@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 'use strict';
 
 require('./helpers/memory-storage.js').installMemoryStorage();

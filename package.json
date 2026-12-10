@@ -7,6 +7,7 @@
     "typecheck": "node scripts/typecheck.cjs",
     "test": "node scripts/run-tests.cjs",
     "test:e2e": "node scripts/run-e2e.cjs",
+    "test:mutation": "stryker run",
     "knip": "knip"
   },
   "jest": {
@@ -103,6 +104,7 @@
     "deepmerge": "4.3.1",
     "glob": "14.0.6",
     "minimatch": "11.0.10",
+    "qs": "6.17.2",
     "ws": "8.23.0"
   },
   "devDependencies": {
@@ -110,10 +112,13 @@
     "@babel/plugin-transform-dynamic-import": "^8.1.5",
     "@babel/plugin-transform-modules-commonjs": "^8.1.5",
     "@babel/preset-typescript": "^8.1.5",
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/jest-runner": "^10.1.1",
     "babel-jest": "^30.4.1",
     "expect": "^30.5.2",
     "jest": "^30.4.2",
     "jest-environment-jsdom": "^30.4.1",
+    "jest-environment-node": "^30.5.2",
     "js-yaml": "^5.5.0",
     "knip": "^6.52.0",
     "puppeteer": "^26.0.0",

@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 'use strict';
 
 const fs = require('fs');
@@ -111,5 +111,22 @@ describe('Documentation links, contract references, and CI workflow invariants (
       expect(cache).not.toContain('restore-keys');
       expect(s).toMatch(/name: Install\n\s+if: [^\n]*steps\.nm-cache\.outputs\.cache-hit != 'true'\n\s+run: npm ci/);
     }
+  });
+
+  test('mutation.yml runs one read-only job per stryker.config.mjs module on the CI Node version (TEST-1)', () => {
+    const wf = fs.readFileSync(path.join(ROOT, '.github/workflows/mutation.yml'), 'utf8');
+    const config = fs.readFileSync(path.join(ROOT, 'stryker.config.mjs'), 'utf8');
+    const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    const block = config.match(/const MODULES = \{([\s\S]*?)\n\};/)[1];
+    const keys = [...block.matchAll(/^\s+'?([a-z-]+)'?:/gm)].map((m) => m[1]);
+    const matrix = wf.match(/module: \[([^\]]+)\]/)[1].split(',').map((k) => k.trim());
+    expect(keys).toHaveLength(7);
+    expect(matrix).toEqual(keys);
+    expect(wf).toMatch(/STRYKER_MODULE: \$\{\{ matrix\.module \}\}/);
+    expect(wf).toMatch(/^permissions:\n\s+contents: read\n/m);
+    expect(wf).not.toMatch(/pull_request|push:/);
+    for (const uses of wf.match(/uses: \S+/g)) expect(uses).toMatch(/@[0-9a-f]{40}$/);
+    const nodeVersions = (s) => [...s.matchAll(/node-version: '([^']+)'/g)].map((m) => m[1]);
+    expect(new Set([...nodeVersions(ci), ...nodeVersions(wf)]).size).toBe(1);
   });
 });

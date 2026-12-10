@@ -4267,9 +4267,26 @@ First deletion pass (audit steps 1–3, in part): theme-toggle repeats in `tests
 
 ---
 
-### TEST-1 · Stryker mutation baseline on the safety modules · Test / DX · Size M [Should Have]
+### ~~TEST-1 · Stryker mutation baseline on the safety modules · Test / DX · Size M [Should Have]~~ ✅ Done
 
 StrykerJS with the Jest runner and `perTest` coverage analysis on `app/physics/engine.ts`, `app/io.js`, `app/url-state.js`, `app/custom-bullets.js`, `app/import-migrate.js`, `app/drag-csv.js` and the DOPE code in `app/tools.js`. Record a baseline score before any further cuts; a test that kills no unique mutant is a deletion candidate, and the score must not drop afterwards. Slow on the RK4 engine: scope it and run it nightly or incrementally, not in the PR gate.
+
+**Baseline (9 Dec 2026, StrykerJS 10.1.1, `ignoreStatic`, full run 96 min on 14 local cores):**
+
+| Module | Score % | Killed | Timeout | Survived | No coverage | Errors |
+|---|---:|---:|---:|---:|---:|---:|
+| `app/physics/engine.ts` | 79.03 | 1534 | 426 | 520 | 0 | 160 |
+| `app/custom-bullets.js` | 84.94 | 880 | 39 | 163 | 0 | 5 |
+| `app/drag-csv.js` | 85.23 | 127 | 0 | 22 | 0 | 0 |
+| `app/import-migrate.js` | 94.10 | 264 | 7 | 17 | 0 | 0 |
+| `app/io.js` | 86.51 | 319 | 8 | 51 | 0 | 0 |
+| `app/tools.js` (lines 17–358, DOPE) | 73.57 | 383 | 15 | 143 | 0 | 0 |
+| `app/url-state.js` | 74.93 | 255 | 11 | 88 | 1 | 0 |
+| **All** | **80.94** | 3762 | 506 | 1004 | 1 | 165 |
+
+Errors are mutants that crash the run and are left out of the score. Later test deletions must not lower a module's score.
+
+**How it runs:** `npm run test:mutation` runs every module; `STRYKER_MODULE=<key> npm run test:mutation` runs one (keys in `stryker.config.mjs`). `.github/workflows/mutation.yml` runs nightly and on demand, one job per module, never on PRs. Each job keeps Stryker's incremental file in the Actions cache, uploads the HTML and JSON report, and writes the score to the job summary. The JSON report lists which tests kill each mutant (`killedBy`), which is how to find deletion candidates. The 28 node-environment test files now name `tests/helpers/jest-env-node.cjs`, which is `jest-environment-node` except inside Stryker workers; without it those files report no per-test coverage and the dry run stops. Stryker's tsconfig rewrite is skipped because TypeScript 7 has no JS API (see the config comment).
 
 ---
 

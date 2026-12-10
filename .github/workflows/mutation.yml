@@ -1,0 +1,96 @@
+name: Mutation
+
+# Nightly StrykerJS run on the safety modules (TEST-1), one job per module (the
+# STRYKER_MODULE keys in stryker.config.mjs). Not a PR gate: a full run takes far
+# longer than the unit suite. The score and the per-test kill report are
+# uploaded as an artifact and written to the job summary; the baseline is in
+# BACKLOG.md (TEST-1). Run it by hand from the Actions tab, or locally with
+# `npm run test:mutation`.
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # 03:17 UTC daily
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation
+  cancel-in-progress: false
+
+jobs:
+  stryker:
+    name: Stryker (${{ matrix.module }})
+    runs-on: ubuntu-24.04
+    # engine.ts is about half the mutants: roughly 4 hours on a 4-vCPU runner on a
+    # cold incremental cache, well under the 6-hour job limit.
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [engine, io, url-state, custom-bullets, import-migrate, drag-csv, tools]
+    env:
+      STRYKER_MODULE: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node
+        id: setup-node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24.22.3'
+
+      # Same key as ci.yml: restored only on an exact lockfile + Node version match.
+      - name: Cache node_modules
+        id: nm-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: node_modules
+          key: ${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-nm-${{ hashFiles('package-lock.json') }}
+
+      - name: Install
+        if: steps.nm-cache.outputs.cache-hit != 'true'
+        run: npm ci
+
+      # Stryker's incremental file: later runs re-test only mutants whose code or
+      # covering tests changed. Each run saves a new entry; the newest is restored.
+      - name: Restore incremental results
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: reports/stryker-incremental-${{ matrix.module }}.json
+          key: stryker-incremental-${{ matrix.module }}-${{ github.run_id }}
+          restore-keys: stryker-incremental-${{ matrix.module }}-
+
+      - name: Run Stryker
+        run: npm run test:mutation
+
+      - name: Write score to job summary
+        if: always()
+        run: |
+          node -e '
+            const fs = require("fs");
+            const file = `reports/mutation-${process.env.STRYKER_MODULE}/mutation.json`;
+            if (!fs.existsSync(file)) { console.log("No mutation report."); process.exit(0); }
+            const { files } = JSON.parse(fs.readFileSync(file, "utf8"));
+            const rows = [];
+            let killed = 0, detected = 0, total = 0;
+            for (const [name, { mutants }] of Object.entries(files)) {
+              const valid = mutants.filter(m => !["CompileError", "RuntimeError", "Ignored"].includes(m.status));
+              const det = valid.filter(m => m.status === "Killed" || m.status === "Timeout").length;
+              killed += det; total += valid.length;
+              rows.push(`| ${name} | ${valid.length} | ${det} | ${(100 * det / (valid.length || 1)).toFixed(2)} |`);
+            }
+            const out = [`## Mutation score: ${process.env.STRYKER_MODULE}`, "", "| File | Mutants | Killed or timed out | Score % |", "|---|---:|---:|---:|", ...rows,
+              `| **All** | ${total} | ${killed} | **${(100 * killed / (total || 1)).toFixed(2)}** |`].join("\n");
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, out + "\n");
+          '
+
+      - name: Upload mutation report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutation-report-${{ matrix.module }}
+          path: reports/mutation-${{ matrix.module }}/
+          retention-days: 30
+          if-no-files-found: ignore

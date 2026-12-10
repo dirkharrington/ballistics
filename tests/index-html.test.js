@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 const { readFileSync } = require('fs');
 const { resolve } = require('path');
 

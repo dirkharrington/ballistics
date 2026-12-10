@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 'use strict';
 
 // TEST-4: one boundary table generated from `app/param-schema.js`, run against every
