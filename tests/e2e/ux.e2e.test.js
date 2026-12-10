@@ -3,13 +3,10 @@ const { setupPageErrors, loadApp, waitForResults } = require('./helpers.js');
 setupPageErrors();
 
 describe('app experience & mobile UX (Sprint 26)', () => {
-  afterEach(async () => {
-    await page.setViewport({ width: 1280, height: 900 });
-  });
-
   it('mobile viewport keeps header controls visible and opens/closes #sidebar via #paramsToggle, #sidebarCloseBtn, and Escape', async () => {
-    await page.setViewport({ width: 375, height: 667 });
-    await loadApp(true);
+    try {
+      await page.setViewport({ width: 375, height: 667 });
+      await loadApp(true);
 
     const headerControls = await page.evaluate(() => {
       return ['unitToggle', 'themeToggle'].map(id => {
@@ -68,11 +65,14 @@ describe('app experience & mobile UX (Sprint 26)', () => {
       { timeout: 3000 },
     );
     await page.keyboard.press('Escape');
-    await page.waitForFunction(
-      () => !document.getElementById('sidebar')?.classList.contains('open'),
-      { timeout: 3000 },
-    );
-    expect(await page.$eval('#paramsToggle', el => el.getAttribute('aria-expanded'))).toBe('false');
+      await page.waitForFunction(
+        () => !document.getElementById('sidebar')?.classList.contains('open'),
+        { timeout: 3000 },
+      );
+      expect(await page.$eval('#paramsToggle', el => el.getAttribute('aria-expanded'))).toBe('false');
+    } finally {
+      await page.setViewport({ width: 1280, height: 900 });
+    }
   });
 
   describe('clean desktop UX checks', () => {

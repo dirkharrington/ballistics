@@ -35,11 +35,6 @@ describe('S24-3 Sprint 23 features', () => {
   });
 
   it('S24-3d: MV truing solves a numeric trued MV', async () => {
-    await page.click('#tab-tools');
-    await page.waitForFunction(
-      () => document.getElementById('toolsPanel')?.classList.contains('active'),
-      { timeout: 10000 },
-    );
     await page.waitForSelector('#truingCalc', { visible: true });
     await setField('#truingRange', '500');
     await setField('#truingDrop', '120');

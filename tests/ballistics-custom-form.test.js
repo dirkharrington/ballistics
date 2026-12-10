@@ -38,8 +38,8 @@ afterAll(() => {
 });
 describe('S23-4: MV truing wiring', () => {
   const { simulate: realSimulate } = require('../app/physics/engine.ts');
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-  const tick = () => new Promise(r => { jest.useRealTimers(); setTimeout(r, 0); });
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const tick = flush;
 
   async function setup() {
     mod._setBullets(mod.getBuiltInBullets());
@@ -157,8 +157,8 @@ describe('S23-4: MV truing wiring', () => {
 });
 
 describe('S24-4: BC truing wiring', () => {
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-  const tick = () => new Promise(r => { jest.useRealTimers(); setTimeout(r, 0); });
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const tick = flush;
   const bulletId = '308-win-168gr';
 
   async function openTools(simulated) {

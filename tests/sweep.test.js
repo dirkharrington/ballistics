@@ -119,7 +119,7 @@ function makeResult(bullet) {
 }
 
 /** Drain all pending microtasks and timers. */
-const drain = () => new Promise(r => setTimeout(r, 0));
+const drain = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
 beforeEach(() => {
   buildSweepDOM();

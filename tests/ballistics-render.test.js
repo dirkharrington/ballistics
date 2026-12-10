@@ -44,7 +44,7 @@ describe('shared render & tool card integration', () => {
 // S25-14: FRHP card integration tests
 // ─────────────────────────────────────────────────────────────────────────────
 describe('S25-14: FRHP card integration', () => {
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
   function makeFrhpResults(maxRange = 1000, step = 100) {
     const points = [];
@@ -153,7 +153,7 @@ describe('BUG-LASTREQ', () => {
     el('zeroRange').value = String(zero);
     await mod.runSimulation();
     jest.runAllTimers();
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
   }
 
   async function failingRun(zero) {
@@ -172,7 +172,7 @@ describe('BUG-LASTREQ', () => {
       readAsText() { this.onload({ target: { result: json } }); },
     }));
     await mod.importResultsFromFile({ size: json.length });
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
   }
 
   test('a failed first run leaves no settings behind', async () => {
@@ -186,7 +186,7 @@ describe('BUG-LASTREQ', () => {
     expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
 
     await mod.setUnitSystem('imperial');
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zeroed at 109 yd');
     expect(zeroRows()).toEqual(['109 (zero)']);
   });
@@ -198,7 +198,7 @@ describe('BUG-LASTREQ', () => {
     el('truingRange').value = '90';
     el('truingDrop').value = '1';
     el('truingCalc').click();
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
     expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
   });
 
@@ -210,7 +210,7 @@ describe('BUG-LASTREQ', () => {
     simulateAsync.mockImplementationOnce(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
     await Promise.all([superseded, mod.runSimulation()]);
     jest.runAllTimers();
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
     expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
   });
 
@@ -223,7 +223,7 @@ describe('BUG-LASTREQ', () => {
     await importFile();
     for (const sys of ['metric', 'imperial', 'metric']) {
       await mod.setUnitSystem(sys);
-      await flushMicrotasks(10);
+      await flushMicrotasks(4);
       expect(subtitle('dropChart')).toBe('zero range not recorded');
       expect(subtitle('windChart')).toBe('wind not recorded');
       expect(zeroRows()).toEqual([]);
@@ -235,7 +235,7 @@ describe('BUG-LASTREQ', () => {
     await importFile();
     await failingRun(200);
     await mod.setUnitSystem('imperial');
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zero range not recorded');
   });
 
@@ -244,7 +244,7 @@ describe('BUG-LASTREQ', () => {
     await importFile();
     await run(200);
     await mod.setUnitSystem('imperial');
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zeroed at 219 yd');
     expect(zeroRows()).toHaveLength(1);
   });
@@ -253,7 +253,7 @@ describe('BUG-LASTREQ', () => {
     await run(100);
     await importFile();
     await mod.clearSweep();
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zero range not recorded');
   });
 
@@ -264,7 +264,7 @@ describe('BUG-LASTREQ', () => {
     el('truingRange').value = '90';
     el('truingDrop').value = '1';
     el('truingCalc').click();
-    await flushMicrotasks(10);
+    await flushMicrotasks(4);
     expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
   });
 });

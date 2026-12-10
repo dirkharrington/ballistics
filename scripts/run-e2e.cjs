@@ -122,7 +122,7 @@ function compileFileWrapper(code, filePath, extraParams = []) {
   );
 }
 
-async function runE2eFile(filePath, helpersCode, expect, browser) {
+async function runE2eFile(filePath, helpersCode, expect, browser, useDefaultContext = false) {
   const relPath = path.relative(path.resolve(__dirname, '..'), filePath);
   const t0 = performance.now();
   const root = createSuiteNode('');
@@ -149,7 +149,9 @@ async function runE2eFile(filePath, helpersCode, expect, browser) {
   const beforeEach = fn => { current.beforeEach.push(fn); };
   const afterEach = fn => { current.afterEach.push(fn); };
 
-  const context = await browser.createBrowserContext();
+  const context = useDefaultContext
+    ? browser.defaultBrowserContext()
+    : await browser.createBrowserContext();
   const failures = [];
   let passed = 0;
   let failed = 0;
@@ -296,7 +298,7 @@ async function main() {
       .map(name => path.join(E2E_DIR, name));
 
     const results = await Promise.all(
-      files.map((f, idx) => runE2eFile(f, helpersCode, expect, assignBrowser(idx, browsers))),
+      files.map((f, idx) => runE2eFile(f, helpersCode, expect, assignBrowser(idx, browsers), idx < browsers.length)),
     );
 
     let passedSuites = 0;

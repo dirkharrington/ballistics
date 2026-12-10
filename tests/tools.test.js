@@ -8,8 +8,8 @@ const {
   initFrhpTool, renderFrhpTool,
 } = require('../app/tools.js');
 
-function flushPromises() {
-  return new Promise(r => setTimeout(r, 0));
+async function flushPromises() {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
