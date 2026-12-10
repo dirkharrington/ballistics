@@ -1,8 +1,10 @@
 /** @jest-environment node */
+'use strict';
+
 // S25-13: read-only reference Cd curves (contract s25-13-drag-preview.md §8.1)
-import { G1_CD_TABLE } from 'virtual:physics-tables';
-import { REFERENCE_DRAG_MODELS, referenceCdCurve } from '../app/drag-tables.js';
-import { referenceDragTable } from '../app/physics/engine.ts';
+const { G1_CD_TABLE } = require('virtual:physics-tables');
+const { REFERENCE_DRAG_MODELS, referenceCdCurve } = require('../app/drag-tables.js');
+const { referenceDragTable } = require('../app/physics/engine.ts');
 
 describe('S25-13: referenceCdCurve', () => {
   test('DT1 G1 shape', () => {

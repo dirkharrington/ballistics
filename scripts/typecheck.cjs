@@ -18,7 +18,7 @@ function runTsc(args) {
   });
 }
 
-async function main() {
+async function runTypecheck() {
   const [appTs, nodeTs, unusedJs] = await Promise.all([
     runTsc(['-p', 'tsconfig.json']),
     runTsc(['-p', 'tsconfig.node.json']),
@@ -34,10 +34,19 @@ async function main() {
     .filter(line => UNUSED_DIAG_RE.test(line));
   if (unusedDiags.length > 0) errors.push(unusedDiags.join('\n'));
 
-  if (errors.length > 0) {
-    console.error(errors.filter(Boolean).join('\n'));
-    process.exit(1);
-  }
+  return {
+    code: errors.length > 0 ? 1 : 0,
+    out: errors.filter(Boolean).join('\n'),
+  };
 }
 
-main();
+if (require.main === module) {
+  runTypecheck().then(res => {
+    if (res.code !== 0) {
+      if (res.out) console.error(res.out);
+      process.exit(res.code);
+    }
+  });
+}
+
+module.exports = { runTypecheck };

@@ -1,4 +1,7 @@
+/** @jest-environment node */
 'use strict';
+
+require('./helpers/memory-storage.js').installMemoryStorage();
 
 const {
   PROFILES_STORAGE_KEY,

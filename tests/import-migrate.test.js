@@ -1,3 +1,4 @@
+/** @jest-environment node */
 // ELEV-2: result-file versions and legacy migration (contract §6, tests I1–I17, I20).
 // Every number here is stored data from an older export or is computed by hand from the
 // contract's rules. Nothing depends on the current physics engine or the golden fixture.
@@ -36,16 +37,17 @@ const importOne = async item => (await importPayload([item])).results[0];
 /** Export results with the real exporter and return the file text. */
 function exportText(results) {
   const origBlob = global.Blob;
+  const origDoc = global.document;
   const parts = [];
   global.Blob = jest.fn(p => { parts.push(p[0]); return {}; });
   global.URL.createObjectURL = jest.fn(() => 'blob:x');
   global.URL.revokeObjectURL = jest.fn();
-  HTMLAnchorElement.prototype.click = jest.fn();
+  global.document = { createElement: () => ({ click: jest.fn(), href: '', download: '' }) };
   try {
     io.exportJSON(results);
   } finally {
     global.Blob = origBlob;
-    delete HTMLAnchorElement.prototype.click;
+    global.document = origDoc;
   }
   return parts[0];
 }

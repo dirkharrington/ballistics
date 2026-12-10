@@ -15,8 +15,8 @@ beforeEach(() => {
   history.replaceState(null, '', '/');
 });
 
-function flushPromises() {
-  return new Promise(r => setTimeout(r, 0));
+async function flushPromises() {
+  for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -2025,3 +2025,4 @@ describe('BUG-STALE-TOOLS: emptying the DOPE card', () => {
     expect(document.getElementById('dopeClickNote').textContent).toBe('');
   });
 });
+

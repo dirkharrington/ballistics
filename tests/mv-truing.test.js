@@ -1,8 +1,8 @@
-import {
+const {
   validateTruingInput, truedBulletName, truedBulletFields,
   initMvTruing, setToolsUnitSystem,
-} from '../app/tools.js';
-import { mountAppDOM } from './helpers/dom-fixture.js';
+} = require('../app/tools.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 
 describe('validateTruingInput', () => {
   test('accepts metric cm', () => {

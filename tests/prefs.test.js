@@ -386,3 +386,4 @@ describe('pushRecentCombo and loadRecentCombos', () => {
     }
   });
 });
+

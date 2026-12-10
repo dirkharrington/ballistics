@@ -1,4 +1,7 @@
+/** @jest-environment node */
 'use strict';
+
+require('./helpers/memory-storage.js').installMemoryStorage();
 
 const {
   UNIT_SYSTEMS,
@@ -142,7 +145,7 @@ describe('loadUnitSystem and saveUnitSystem', () => {
 
 describe('writeMetricInputValue and readMetricInputValue', () => {
   test('round-trips without drift when untouched in imperial and honors direct value edits', () => {
-    const input = document.createElement('input');
+    const input = { value: '', dataset: {} };
     writeMetricInputValue(null, 'range', 100);
 
     writeMetricInputValue(input, 'range', 100, 'imperial');

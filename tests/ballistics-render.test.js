@@ -11,12 +11,13 @@ const {
 } = require('chart.js');
 
 jest.mock('../app/physics/engine-async.ts', () => {
-  const actualEngine = jest.requireActual('../app/physics/engine.ts');
+  let actualEngine;
+  const getActualEngine = () => (actualEngine ??= jest.requireActual('../app/physics/engine.ts'));
   return {
     simulateAsync: jest.fn(),
     solveBCAsync: jest.fn(),
-    solveTruedMVAsync: jest.fn(p => Promise.resolve(actualEngine.solveTruedMV(p))),
-    solveTruedBCAsync: jest.fn(p => Promise.resolve(actualEngine.solveTruedBC(p))),
+    solveTruedMVAsync: jest.fn(p => Promise.resolve(getActualEngine().solveTruedMV(p))),
+    solveTruedBCAsync: jest.fn(p => Promise.resolve(getActualEngine().solveTruedBC(p))),
     energyProfileAsync: jest.fn(),
     prewarmPhysicsWorker: jest.fn(),
   };
@@ -35,7 +36,7 @@ describe('shared render & tool card integration', () => {
     });
   });
 
-  afterEach(() => {
+  afterAll(() => {
     jest.useRealTimers();
   });
 
@@ -43,7 +44,7 @@ describe('shared render & tool card integration', () => {
 // S25-14: FRHP card integration tests
 // ─────────────────────────────────────────────────────────────────────────────
 describe('S25-14: FRHP card integration', () => {
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
+  const flush = async () => { for (let i = 0; i < 4; i++) await Promise.resolve(); };
 
   function makeFrhpResults(maxRange = 1000, step = 100) {
     const points = [];
@@ -152,7 +153,7 @@ describe('BUG-LASTREQ', () => {
     el('zeroRange').value = String(zero);
     await mod.runSimulation();
     jest.runAllTimers();
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
   }
 
   async function failingRun(zero) {
@@ -171,7 +172,7 @@ describe('BUG-LASTREQ', () => {
       readAsText() { this.onload({ target: { result: json } }); },
     }));
     await mod.importResultsFromFile({ size: json.length });
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
   }
 
   test('a failed first run leaves no settings behind', async () => {
@@ -185,7 +186,7 @@ describe('BUG-LASTREQ', () => {
     expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
 
     await mod.setUnitSystem('imperial');
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zeroed at 109 yd');
     expect(zeroRows()).toEqual(['109 (zero)']);
   });
@@ -197,7 +198,7 @@ describe('BUG-LASTREQ', () => {
     el('truingRange').value = '90';
     el('truingDrop').value = '1';
     el('truingCalc').click();
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
     expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
   });
 
@@ -209,7 +210,7 @@ describe('BUG-LASTREQ', () => {
     simulateAsync.mockImplementationOnce(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
     await Promise.all([superseded, mod.runSimulation()]);
     jest.runAllTimers();
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
     expect(mod._getState().lastReq.zeroRangeMeters).toBe(100);
   });
 
@@ -222,7 +223,7 @@ describe('BUG-LASTREQ', () => {
     await importFile();
     for (const sys of ['metric', 'imperial', 'metric']) {
       await mod.setUnitSystem(sys);
-      await flushMicrotasks(30);
+      await flushMicrotasks(4);
       expect(subtitle('dropChart')).toBe('zero range not recorded');
       expect(subtitle('windChart')).toBe('wind not recorded');
       expect(zeroRows()).toEqual([]);
@@ -234,7 +235,7 @@ describe('BUG-LASTREQ', () => {
     await importFile();
     await failingRun(200);
     await mod.setUnitSystem('imperial');
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zero range not recorded');
   });
 
@@ -243,7 +244,7 @@ describe('BUG-LASTREQ', () => {
     await importFile();
     await run(200);
     await mod.setUnitSystem('imperial');
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zeroed at 219 yd');
     expect(zeroRows()).toHaveLength(1);
   });
@@ -252,7 +253,7 @@ describe('BUG-LASTREQ', () => {
     await run(100);
     await importFile();
     await mod.clearSweep();
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
     expect(subtitle('dropChart')).toBe('zero range not recorded');
   });
 
@@ -263,7 +264,7 @@ describe('BUG-LASTREQ', () => {
     el('truingRange').value = '90';
     el('truingDrop').value = '1';
     el('truingCalc').click();
-    await flushMicrotasks(30);
+    await flushMicrotasks(4);
     expect(el('truingError').textContent).toBe('Observed range must be beyond your zero range (100 m).');
   });
 });
@@ -299,7 +300,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
   async function run() {
     await mod.runSimulation();
     jest.runAllTimers();
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
   }
 
   function expectFilled() {
@@ -335,7 +336,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
     expectFilled();
     expect(el('solveBcBtn').disabled).toBe(false);
     deselect();
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
     expectEmpty();
     expect(el('solveBcBtn').disabled).toBe(true);
   });
@@ -347,7 +348,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
     expectFilled();
     await openCharts();
     mod.clearSelection();
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
     expectEmpty();
   });
 
@@ -356,7 +357,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
     await run();
     await openTools();
     mod.clearSelection();
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
     el('clickValue').dispatchEvent(new Event('change'));
     el('mpbrVitalCm').dispatchEvent(new Event('input'));
     el('frhpTargetCm').dispatchEvent(new Event('input'));
@@ -367,7 +368,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
     await run();
     mod.clearSelection();
     await openTools();
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
     expectEmpty();
   });
 
@@ -379,7 +380,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
     const rendering = mod.renderResults(results, {});
     mod.clearSelection();
     await rendering;
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
     expectEmpty();
   });
 
@@ -388,7 +389,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
     await openTools();
     await run();
     mod.clearSelection();
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
     mod._setSelectedIds(new Set(['308-win-168gr']));
     await run();
     expectFilled();
@@ -400,7 +401,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
     await openTools();
     await run();
     mod.clearSelection();
-    await flushMicrotasks(30);
+    await flushMicrotasks(10);
     expectFilled();
   });
 
@@ -420,7 +421,7 @@ describe('BUG-STALE-TOOLS: tool cards', () => {
       expect(el('dopeTable').textContent).toContain('Range (m)');
 
       await mod.setUnitSystem('imperial');
-      await flushMicrotasks(30);
+      await flushMicrotasks(10);
     } finally {
       jest.dontMock('../app/sweep.js');
     }

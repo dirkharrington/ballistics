@@ -24,6 +24,8 @@ const config: KnipConfig = {
   vite: {
     config: ['vite.config.mjs'],
   },
+  // Transitive dep of babel-jest used by scripts/jest-run-precompile.cjs
+  ignoreDependencies: ['babel-plugin-istanbul'],
 };
 
 export default config;

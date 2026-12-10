@@ -1,10 +1,10 @@
-import {
+const {
   toClicks, clickValueToMoa, clickLabel, formatElevClicks, formatWindClicks,
   syncClickCustomVisibility, readClickValue, MOA_PER_MRAD, CLICK_PRESETS, CLICK_VALUE_IDS,
-} from '../app/clicks.js';
-import { PREF_KEYS, PREF_DEFAULTS, DOM_ID_FOR_PREF, savePrefs, loadPrefs } from '../app/prefs.js';
-import { mountAppDOM } from './helpers/dom-fixture.js';
-import { saveProfile, loadProfiles } from '../app/profiles.js';
+} = require('../app/clicks.js');
+const { PREF_KEYS, PREF_DEFAULTS, DOM_ID_FOR_PREF, savePrefs, loadPrefs } = require('../app/prefs.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
+const { saveProfile, loadProfiles } = require('../app/profiles.js');
 
 describe('toClicks', () => {
   test('positive input rounds to nearest click', () => {

@@ -1,7 +1,7 @@
 /** @jest-environment node */
 'use strict';
 
-import {
+const {
   Scene,
   PerspectiveCamera,
   WebGLRenderer,
@@ -30,7 +30,7 @@ import {
   Group,
   Box3,
   OrbitControls,
-} from '../app/view3d-loader.js';
+} = require('../app/view3d-loader.js');
 
 describe('S28-1 view3d-loader re-exports', () => {
   test('exposes every named Three.js primitive and OrbitControls needed for lazy 3D rendering', () => {

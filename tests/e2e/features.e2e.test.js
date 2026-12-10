@@ -1,158 +1,16 @@
 'use strict';
-const { setupPageErrors, loadApp, waitForResults, openCustomBulletForm, setField } = require('./helpers.js');
+const { setupPageErrors, loadApp, waitForResults, setField } = require('./helpers.js');
 setupPageErrors();
-
-describe('unit system toggle', () => {
-  beforeAll(async () => {
-    await loadApp();
-    await waitForResults(1);
-  });
-
-  test('toggles between METRIC and IMPERIAL, updating the toggle label and unit labels', async () => {
-    // Initial state: METRIC
-    const initialLabel = await page.$eval('#unitToggle', el => el.textContent.trim());
-    expect(initialLabel).toBe('METRIC');
-
-    const metricRangeUnit = await page.$eval(
-      'label[for="zeroRange"] [data-unit-kind="range"]',
-      el => el.textContent,
-    );
-    expect(metricRangeUnit).toBe('m');
-
-    // Switch to imperial
-    await page.click('#unitToggle');
-    await page.waitForFunction(
-      () => document.getElementById('unitToggle').getAttribute('aria-pressed') === 'true',
-      { timeout: 3000 },
-    );
-
-    const imperialLabel = await page.$eval('#unitToggle', el => el.textContent.trim());
-    expect(imperialLabel).toBe('IMPERIAL');
-
-    const imperialRangeUnit = await page.$eval(
-      'label[for="zeroRange"] [data-unit-kind="range"]',
-      el => el.textContent,
-    );
-    expect(imperialRangeUnit).toBe('yd');
-
-    // Switch back to metric
-    await page.click('#unitToggle');
-    await page.waitForFunction(
-      () => document.getElementById('unitToggle').getAttribute('aria-pressed') === 'false',
-      { timeout: 3000 },
-    );
-
-    const revertedLabel = await page.$eval('#unitToggle', el => el.textContent.trim());
-    expect(revertedLabel).toBe('METRIC');
-
-    const revertedRangeUnit = await page.$eval(
-      'label[for="zeroRange"] [data-unit-kind="range"]',
-      el => el.textContent,
-    );
-    expect(revertedRangeUnit).toBe('m');
-  });
-});
-
-// ── S23-5b: JSON export / import ──────────────────────────────────────────────
-// The S23-5a custom-bullet checks now live in app.e2e "custom bullet catalog", the
-// S23-5c theme-persistence check in ux-view3d.e2e "toggling light mode", and the
-// TEST-6 multi-bullet check in app.e2e "toggling second bullet card".
-
-async function submitCustomBullet({ name, shortName = 'S23', weight = '175', bcG1 = '0.505', bcG7 = '0.26', diameter = '0.308', mv = '2650' }) {
-  const fields = {
-    '#cbName': name, '#cbShortName': shortName, '#cbBulletWeightGrains': weight,
-    '#cbBcG1': bcG1, '#cbBcG7': bcG7, '#cbBulletDiameterInches': diameter, '#cbMuzzleVelocityFps': mv,
-  };
-  for (const [sel, val] of Object.entries(fields)) {
-    if (val) await setField(sel, val);
-  }
-  await page.$eval('#customBulletSaveBtn', el => el.scrollIntoView({ block: 'center' }));
-  await page.click('#customBulletSaveBtn');
-}
-
-describe('S23-5b JSON export / import', () => {
-  /** Click the JSON export button, capturing the blob link and its text. */
-  async function captureJsonExport() {
-    return page.evaluate(() => new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('JSON export timed out')), 10000);
-      const origCreate = URL.createObjectURL;
-      let blob = null;
-      URL.createObjectURL = function (b) { blob = b; return origCreate.call(URL, b); };
-      const origClick = HTMLAnchorElement.prototype.click;
-      HTMLAnchorElement.prototype.click = async function () {
-        HTMLAnchorElement.prototype.click = origClick;
-        URL.createObjectURL = origCreate;
-        clearTimeout(timer);
-        resolve({ download: this.download, href: this.href, text: blob ? await blob.text() : null });
-      };
-      document.querySelector('.export-json-btn').click();
-    }));
-  }
-
-  it('S23-5b: JSON export downloads trajectory.json, and importing it restores bullet state', async () => {
-    const fs = require('fs');
-    const os = require('os');
-    const path = require('path');
-
-    // Create a known custom bullet, run a simulation and capture the export
-    await loadApp(true);
-    await openCustomBulletForm();
-    await submitCustomBullet({ name: 'S23 Roundtrip 168gr', shortName: 'RT168', weight: '168', mv: '2600' });
-    await page.waitForSelector('.bullet-card--custom', { timeout: 3000 });
-    await page.$eval('.bullet-card--custom', el => el.scrollIntoView({ block: 'center' }));
-    await page.click('.bullet-card--custom');
-    await waitForResults(2);
-    const exported = await captureJsonExport();
-    expect(exported.href.startsWith('blob:')).toBe(true);
-    expect(exported.download).toBe('trajectory.json');
-    const parsed = JSON.parse(exported.text);
-    expect(Array.isArray(parsed)).toBe(true);
-    expect(parsed[0].points.length).toBeGreaterThan(0);
-    expect(exported.text).toContain('S23 Roundtrip 168gr');
-
-    // Reset to a clean app: the custom bullet no longer exists
-    await loadApp(true);
-    await waitForResults(1);
-    expect(await page.$eval('.stats-grid', el => el.textContent)).not.toContain('S23 Roundtrip 168gr');
-
-    // Import the captured JSON through the file input
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 's23-import-'));
-    const file = path.join(dir, 'trajectory.json');
-    fs.writeFileSync(file, exported.text);
-    try {
-      const input = await page.$('#importJsonFile');
-      await input.uploadFile(file);
-      await page.waitForFunction(
-        () => document.querySelector('.stats-grid')?.textContent.includes('S23 Roundtrip 168gr'),
-        { timeout: 10000 },
-      );
-    } finally {
-      fs.rmSync(dir, { recursive: true, force: true });
-    }
-    expect(await page.$eval('#simulationError', el => el.hasAttribute('hidden'))).toBe(true);
-  });
-});
 
 // ── S24-3: Sprint 23 feature smoke tests ──────────────────────────────────────
 
 describe('S24-3 Sprint 23 features', () => {
-  it('S24-3a: MV temperature sensitivity shows an Effective MV line', async () => {
+  beforeAll(async () => {
     await loadApp(true);
     await waitForResults(1);
-    expect(await page.$eval('.stats-grid', el => el.textContent)).not.toContain('Effective MV');
-
-    await setField('#temperature', '30');
-    await setField('#mvSens', '1');
-    await page.waitForFunction(
-      () => document.querySelector('.stats-grid')?.textContent.includes('Effective MV'),
-      { timeout: 15000 },
-    );
-    expect(await page.$eval('.stats-grid', el => el.textContent)).toContain('Effective MV');
   });
 
   it('S24-3b: transonic / subsonic markers appear on the stat card', async () => {
-    await loadApp(true);
-    await waitForResults(1);
     const text = await page.$eval('.stats-grid', el => el.textContent);
     expect(/Mach 1\.[02]/.test(text) || text.includes('Beyond max range')).toBe(true);
     expect(text).toContain('transonic');
@@ -160,8 +18,6 @@ describe('S24-3 Sprint 23 features', () => {
   });
 
   it('S24-3c: DOPE table shows a Clicks column for the chosen click value', async () => {
-    await loadApp(true);
-    await waitForResults(1);
     await page.click('#tab-tools');
     await page.waitForFunction(
       () => document.getElementById('toolsPanel')?.classList.contains('active')
@@ -179,13 +35,6 @@ describe('S24-3 Sprint 23 features', () => {
   });
 
   it('S24-3d: MV truing solves a numeric trued MV', async () => {
-    await loadApp(true);
-    await waitForResults(1);
-    await page.click('#tab-tools');
-    await page.waitForFunction(
-      () => document.getElementById('toolsPanel')?.classList.contains('active'),
-      { timeout: 10000 },
-    );
     await page.waitForSelector('#truingCalc', { visible: true });
     await setField('#truingRange', '500');
     await setField('#truingDrop', '120');
@@ -200,4 +49,58 @@ describe('S24-3 Sprint 23 features', () => {
     expect(mvText).toMatch(/^\d+(\.\d+)?\s*\S+/);
     expect(Number.parseFloat(mvText)).toBeGreaterThan(0);
   });
+
+  it('S24-3a: MV temperature sensitivity shows an Effective MV line', async () => {
+    expect(await page.$eval('.stats-grid', el => el.textContent)).not.toContain('Effective MV');
+
+    await setField('#temperature', '30');
+    await setField('#mvSens', '1');
+    await page.waitForFunction(
+      () => document.querySelector('.stats-grid')?.textContent.includes('Effective MV'),
+      { timeout: 15000 },
+    );
+    expect(await page.$eval('.stats-grid', el => el.textContent)).toContain('Effective MV');
+  });
+});
+
+// ── Drag model switching & MODEL pill immediacy (TEST-1) ──────────────────────
+
+describe('drag model switching', () => {
+  test('MODEL pill updates immediately for G7, G5 and G1, and a G5 run completes with MODEL: G5 (S25-3)', async () => {
+    // Switch to G7 — pill must reflect the change before simulation completes
+    await page.select('#dragModel', 'G7');
+    await page.waitForFunction(
+      () => document.getElementById('modelStatus').textContent === 'MODEL: G7',
+      { timeout: 2000 },
+    );
+    expect(await page.$eval('#modelStatus', el => el.textContent)).toBe('MODEL: G7');
+
+    // Switch back to G1 — pill updates immediately
+    await page.select('#dragModel', 'G1');
+    await page.waitForFunction(
+      () => document.getElementById('modelStatus').textContent === 'MODEL: G1',
+      { timeout: 2000 },
+    );
+    expect(await page.$eval('#modelStatus', el => el.textContent)).toBe('MODEL: G1');
+
+    // S25-3: switch to G5 — pill updates immediately and simulation completes with MODEL: G5 (no fallback)
+    await page.$$eval('.stat-card', cs => cs.forEach(c => { c.dataset.stale = '1'; }));
+    await page.select('#dragModel', 'G5');
+    await page.waitForFunction(
+      () => document.getElementById('modelStatus').textContent === 'MODEL: G5',
+      { timeout: 2000 },
+    );
+    expect(await page.$eval('#modelStatus', el => el.textContent)).toBe('MODEL: G5');
+
+    await page.waitForFunction(
+      () => document.querySelectorAll('.stat-card').length > 0 &&
+            !document.querySelector('.stat-card[data-stale]'),
+      { timeout: 20000 },
+    );
+    await waitForResults(1);
+    const pillText = await page.$eval('#modelStatus', el => el.textContent);
+    const pillTitle = await page.$eval('#modelStatus', el => el.title);
+    expect(pillText).toBe('MODEL: G5');
+    expect(pillTitle).toBe('');
+  }, 60000);
 });

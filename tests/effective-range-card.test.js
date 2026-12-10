@@ -40,7 +40,7 @@ const output = () => $('effRangeResults').textContent;
 const values = () => [...document.querySelectorAll('#effRangeResults .tool-value')].map(e => e.textContent);
 const rows = () => [...document.querySelectorAll('#effRangeResults tbody tr')]
   .map(tr => [...tr.cells].map(c => c.textContent));
-const flush = () => new Promise(r => setTimeout(r, 0));
+const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
 
 const type = value => {
   $('effRangeThreshold').value = value;

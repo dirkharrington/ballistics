@@ -12,17 +12,17 @@ const {
 } = require('chart.js');
 
 jest.mock('../app/physics/engine-async.ts', () => {
-  const actualEngine = jest.requireActual('../app/physics/engine.ts');
+  let actualEngine;
+  const getActualEngine = () => (actualEngine ??= jest.requireActual('../app/physics/engine.ts'));
   return {
     simulateAsync: jest.fn(),
     solveBCAsync: jest.fn(),
-    solveTruedMVAsync: jest.fn(p => Promise.resolve(actualEngine.solveTruedMV(p))),
-    solveTruedBCAsync: jest.fn(p => Promise.resolve(actualEngine.solveTruedBC(p))),
+    solveTruedMVAsync: jest.fn(p => Promise.resolve(getActualEngine().solveTruedMV(p))),
+    solveTruedBCAsync: jest.fn(p => Promise.resolve(getActualEngine().solveTruedBC(p))),
     energyProfileAsync: jest.fn(),
     prewarmPhysicsWorker: jest.fn(),
   };
 });
-const { simulate } = require('../app/physics/engine.ts');
 const { simulateAsync, energyProfileAsync } = require('../app/physics/engine-async.ts');
 const { packEnergySamples } = require('../app/physics/packed-points.ts');
 const { _setCharts } = require('../app/charts.js');
@@ -38,7 +38,7 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterAll(() => {
   jest.useRealTimers();
 });
 

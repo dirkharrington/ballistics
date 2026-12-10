@@ -9,12 +9,13 @@ const {
 } = require('chart.js');
 
 jest.mock('../app/physics/engine-async.ts', () => {
-  const actualEngine = jest.requireActual('../app/physics/engine.ts');
+  let actualEngine;
+  const getActualEngine = () => (actualEngine ??= jest.requireActual('../app/physics/engine.ts'));
   return {
     simulateAsync: jest.fn(),
     solveBCAsync: jest.fn(),
-    solveTruedMVAsync: jest.fn(p => Promise.resolve(actualEngine.solveTruedMV(p))),
-    solveTruedBCAsync: jest.fn(p => Promise.resolve(actualEngine.solveTruedBC(p))),
+    solveTruedMVAsync: jest.fn(p => Promise.resolve(getActualEngine().solveTruedMV(p))),
+    solveTruedBCAsync: jest.fn(p => Promise.resolve(getActualEngine().solveTruedBC(p))),
     prewarmPhysicsWorker: jest.fn(),
   };
 });
@@ -32,13 +33,13 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => {
+afterAll(() => {
   jest.useRealTimers();
 });
 describe('S23-4: MV truing wiring', () => {
   const { simulate: realSimulate } = require('../app/physics/engine.ts');
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-  const tick = () => new Promise(r => { jest.useRealTimers(); setTimeout(r, 0); });
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const tick = flush;
 
   async function setup() {
     mod._setBullets(mod.getBuiltInBullets());
@@ -156,8 +157,8 @@ describe('S23-4: MV truing wiring', () => {
 });
 
 describe('S24-4: BC truing wiring', () => {
-  const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-  const tick = () => new Promise(r => { jest.useRealTimers(); setTimeout(r, 0); });
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const tick = flush;
   const bulletId = '308-win-168gr';
 
   async function openTools(simulated) {

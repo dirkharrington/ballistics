@@ -10,6 +10,21 @@ export { TrajectoryInputError } from './errors.ts';
 import { DRAG_TABLE_LIMITS } from './drag-table-limits.ts';
 
 // ── Physics constants (imperial unit system used by the RK4 engine) ───────────
+const {
+  sqrt: _sqrt,
+  cos: _cos,
+  sin: _sin,
+  abs: _abs,
+  max: _max,
+  min: _min,
+  round: _round,
+  ceil: _ceil,
+  pow: _pow,
+  exp: _exp,
+  atan2: _atan2,
+  PI: _PI,
+} = Math;
+const _isFinite = Number.isFinite;
 const G_FPS2      = 32.174;
 const DT_S        = 0.0005;
 const MIN_VEL_FPS = 100;
@@ -40,7 +55,7 @@ const FPS_PER_MPS = 3.28084;
 
 /** Speed of sound (fps) at ambient temperature — same formula as app/mach.js speedOfSound(). */
 export function soundSpeedFps(tempC: number): number {
-  return 331.3 * Math.sqrt(1 + tempC / 273.15) * FPS_PER_MPS;
+  return 331.3 * _sqrt(1 + tempC / 273.15) * FPS_PER_MPS;
 }
 const FT_PER_M    = 3.28084;
 const M_PER_YARD  = 0.9144;
@@ -54,7 +69,7 @@ export const ZERO_ANGLE_MIN = -0.05;
 export const ZERO_ANGLE_MAX = 0.5;
 
 function isFiniteNumber(v: unknown): v is number {
-  return typeof v === 'number' && Number.isFinite(v);
+  return typeof v === 'number' && _isFinite(v);
 }
 
 function validate(bullet: Bullet, params: TrajectoryParams): void {
@@ -268,7 +283,7 @@ export function findBracket(v: number, ct: CompiledDragTable, idx: number): numb
 export function airDensityRatio(altFt: number, tempF: number): number {
   const stdTemp    = ATMOSPHERE.stdTempF - ATMOSPHERE.lapseRatePer1000Ft * (altFt / 1000);
   const tempRatio  = (ATMOSPHERE.rankineOffset + stdTemp) / (ATMOSPHERE.rankineOffset + tempF);
-  const pressRatio = Math.pow(1 - ATMOSPHERE.pressureCoeff * altFt, ATMOSPHERE.pressureExp);
+  const pressRatio = _pow(1 - ATMOSPHERE.pressureCoeff * altFt, ATMOSPHERE.pressureExp);
   return pressRatio * tempRatio;
 }
 
@@ -290,10 +305,10 @@ export function stationAirDensityRatio(
   const tempK = tempC + 273.15;
   const pPa = pressureHpa != null
     ? pressureHpa * 100
-    : 101325 * Math.pow(1 - ATMOSPHERE.pressureCoeff * altFt, ATMOSPHERE.pressureExp);
+    : 101325 * _pow(1 - ATMOSPHERE.pressureCoeff * altFt, ATMOSPHERE.pressureExp);
   const rh = (humidityPercent ?? 0) / 100;
-  const esPa = 610.78 * Math.exp((17.27 * tempC) / (tempC + 237.3));
-  const pv = Math.min(rh * esPa, pPa * 0.99);
+  const esPa = 610.78 * _exp((17.27 * tempC) / (tempC + 237.3));
+  const pv = _min(rh * esPa, pPa * 0.99);
   const pd = pPa - pv;
   const rhoActual = pd / (287.058 * tempK) + pv / (461.495 * tempK);
   const rhoSeaLevel = 101325 / (287.058 * 288.15);
@@ -311,7 +326,7 @@ export function stabilityFactor(diameterMm: number, weightGrams: number, twistIn
 
 /** Litz empirical spin drift, in INCHES, at time of flight tofSec. @internal */
 export function spinDriftInches(sg: number, tofSec: number): number {
-  return 1.25 * (sg + 1.2) * Math.pow(tofSec, 1.83);
+  return 1.25 * (sg + 1.2) * _pow(tofSec, 1.83);
 }
 
 /** Per-point add-ons computed alongside the RK4 samples. @internal */
@@ -363,13 +378,13 @@ function evalHeightAtZero(
 
   const halfDt  = 0.5 * DT_S;
   const sixthDt = DT_S / 6;
-  let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
+  let vx = mvFps * _cos(angle), vy = mvFps * _sin(angle);
   let x = 0, y = 0;
   let prevX = 0, prevY = 0;
   let idx = startIdx;
 
   while (x < zeroFt) {
-    const v1 = Math.sqrt(vx * vx + vy * vy);
+    const v1 = _sqrt(vx * vx + vy * vy);
     // horizontal-speed stop: guarantees termination under terminal-velocity fall (ADR 011)
     if (vx < 50) break;
     prevX = x;
@@ -387,7 +402,7 @@ function evalHeightAtZero(
     const ay1 = -vy * k1 - G_FPS2;
 
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
-    const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
+    const v2  = _sqrt(vx2 * vx2 + vy2 * vy2);
     let i2 = idx, drag2: number;
     if (v2 <= vMin) { drag2 = fMin; }
     else if (v2 >= vMax) { drag2 = fMax; }
@@ -401,7 +416,7 @@ function evalHeightAtZero(
     const ay2 = -vy2 * k2 - G_FPS2;
 
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
-    const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
+    const v3  = _sqrt(vx3 * vx3 + vy3 * vy3);
     let i3 = idx, drag3: number;
     if (v3 <= vMin) { drag3 = fMin; }
     else if (v3 >= vMax) { drag3 = fMax; }
@@ -415,7 +430,7 @@ function evalHeightAtZero(
     const ay3 = -vy3 * k3 - G_FPS2;
 
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
-    const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
+    const v4  = _sqrt(vx4 * vx4 + vy4 * vy4);
     let i4 = idx, drag4: number;
     if (v4 <= vMin) { drag4 = fMin; }
     else if (v4 >= vMax) { drag4 = fMax; }
@@ -452,12 +467,12 @@ function findZeroAngleCompiled(
   const estT = zeroFt / mvFps;
   const warm = hintAngle !== undefined
     ? hintAngle
-    : Math.atan2(sightHtFt + 0.5 * G_FPS2 * estT * estT, zeroFt);
+    : _atan2(sightHtFt + 0.5 * G_FPS2 * estT * estT, zeroFt);
   if (warm >= ZERO_ANGLE_MIN && warm <= ZERO_ANGLE_MAX) {
     const f0 = evalHeightAtZero(warm, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-    if (Math.abs(f0) <= 1e-9) return warm;
+    if (_abs(f0) <= 1e-9) return warm;
     // Slight over-relaxation (1.25x Newton) accounts for sub-unity dh/dtheta under drag so [warm, x1] brackets immediately
-    const x1 = Math.min(ZERO_ANGLE_MAX, Math.max(ZERO_ANGLE_MIN, warm - 1.25 * (f0 / zeroFt)));
+    const x1 = _min(ZERO_ANGLE_MAX, _max(ZERO_ANGLE_MIN, warm - 1.25 * (f0 / zeroFt)));
     const f1 = evalHeightAtZero(x1, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
     if (f0 < 0 && f1 >= 0) {
       lo = warm; hi = x1; hit = true;
@@ -474,7 +489,7 @@ function findZeroAngleCompiled(
     let fHi = evalHeightAtZero(hi, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
     while (fHi < 0 && hi < ZERO_ANGLE_MAX) {       // upward expansion 0.05 → 0.1 → 0.2 → 0.4 → 0.5
       lo = hi; fLo = fHi;
-      hi = Math.min(hi * 2, ZERO_ANGLE_MAX);
+      hi = _min(hi * 2, ZERO_ANGLE_MAX);
       fHi = evalHeightAtZero(hi, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
     }
     if (fHi < 0) return Number.NaN;
@@ -489,7 +504,7 @@ function findZeroAngleCompiled(
       ? secant
       : (lo + hi) / 2;
     const fMid = evalHeightAtZero(mid, mvFps, kDrag, zeroFt, ct, startIdx) - sightHtFt;
-    if (Math.abs(fMid) <= 1e-9) { lo = hi = mid; break; }
+    if (_abs(fMid) <= 1e-9) { lo = hi = mid; break; }
     xPrev = xCurr; fPrev = fCurr;
     xCurr = mid;   fCurr = fMid;
     if (fMid < 0) lo = mid; else hi = mid;
@@ -540,8 +555,8 @@ export function integrateTrajectoryFps(
   const sixthDt       = DT_S / 6;
   const halfMassOverG = 0.5 * (wLbs / G_FPS2);
   // gravity resolved along and across the line of sight; level fire gives exactly (0, G_FPS2)
-  const cosLos        = Math.cos(losAngleRad);
-  const sinLos        = Math.sin(losAngleRad);
+  const cosLos        = _cos(losAngleRad);
+  const sinLos        = _sin(losAngleRad);
   const gAlong        = G_FPS2 * sinLos;
   const gPerp         = G_FPS2 * cosLos;
   const sg = extras.stabilityFactor ?? null;
@@ -553,7 +568,7 @@ export function integrateTrajectoryFps(
   // sideways forcing f = cA·vx + cB·vy (LOS-frame velocities), from 2Ω(sin λ·u_h − cos λ cos az·w)
   const cA = corOn ? ck * cosLos - cwk * sinLos : 0;
   const cB = corOn ? -ck * sinLos - cwk * cosLos : 0;
-  let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
+  let vx = mvFps * _cos(angle), vy = mvFps * _sin(angle);
   let x = 0, y = 0, t = 0;
   let cv = 0, cz = 0;   // sideways Coriolis velocity (ft/s) and position (ft), positive = right
   let ev = 0, ez = 0;   // Eötvös velocity and position perpendicular to the LOS (ft/s, ft), positive = high
@@ -569,7 +584,7 @@ export function integrateTrajectoryFps(
 
   while (x <= maxStopFt || !done) {
     const rangeYd = x / 3;
-    const vel     = Math.sqrt(vx * vx + vy * vy);
+    const vel     = _sqrt(vx * vx + vy * vy);
 
     if (!done && rangeYd >= nextYd - 0.01) {
       const energy    = halfMassOverG * vel * vel;
@@ -577,16 +592,16 @@ export function integrateTrajectoryFps(
       const vacuumTof = horizFt / muzzleHorizFps;
       const windDrift = windFps * (t - vacuumTof) * 12;
       const point: TrajectoryPoint = {
-        rangeMeters:     Math.round(rangeYd * M_PER_YARD * 10) / 10,
-        dropCm:          Math.round((y - sightHtFt) * 12 * CM_PER_INCH * 10) / 10 + 0,
-        velocityMps:     Math.round(vel / FPS_PER_MPS * 10) / 10,
-        energyJoules:    Math.round(energy * J_PER_FTLB * 10) / 10,
-        windDriftCm:     Math.round(windDrift * CM_PER_INCH * 10) / 10 + 0,
-        timeOfFlightSec: Math.round(t * 10000) / 10000,
-        spinDriftCm:     sg == null ? 0 : Math.round(spinDriftInches(sg, t) * CM_PER_INCH * 10) / 10
+        rangeMeters:     _round(rangeYd * M_PER_YARD * 10) / 10,
+        dropCm:          _round((y - sightHtFt) * 12 * CM_PER_INCH * 10) / 10 + 0,
+        velocityMps:     _round(vel / FPS_PER_MPS * 10) / 10,
+        energyJoules:    _round(energy * J_PER_FTLB * 10) / 10,
+        windDriftCm:     _round(windDrift * CM_PER_INCH * 10) / 10 + 0,
+        timeOfFlightSec: _round(t * 10000) / 10000,
+        spinDriftCm:     sg == null ? 0 : _round(spinDriftInches(sg, t) * CM_PER_INCH * 10) / 10
       };
-      if (ck != null) point.coriolisDeflectionCm = Math.round(cz * 12 * CM_PER_INCH * 10) / 10 + 0;
-      if (ek != null) point.coriolisVerticalCm   = Math.round(ez * 12 * CM_PER_INCH * 10) / 10 + 0;
+      if (ck != null) point.coriolisDeflectionCm = _round(cz * 12 * CM_PER_INCH * 10) / 10 + 0;
+      if (ek != null) point.coriolisVerticalCm   = _round(ez * 12 * CM_PER_INCH * 10) / 10 + 0;
       points.push(point);
       if (rangeYd >= maxRangeYd - 0.01) done = true;
       nextYd += stepYd;
@@ -616,7 +631,7 @@ export function integrateTrajectoryFps(
     const ay1 = -vy * k1 - gPerp;
 
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
-    const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
+    const v2  = _sqrt(vx2 * vx2 + vy2 * vy2);
     let i2 = idx, drag2: number;
     if (v2 <= vMin) { drag2 = fMin; }
     else if (v2 >= vMax) { drag2 = fMax; }
@@ -630,7 +645,7 @@ export function integrateTrajectoryFps(
     const ay2 = -vy2 * k2 - gPerp;
 
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
-    const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
+    const v3  = _sqrt(vx3 * vx3 + vy3 * vy3);
     let i3 = idx, drag3: number;
     if (v3 <= vMin) { drag3 = fMin; }
     else if (v3 >= vMax) { drag3 = fMax; }
@@ -644,7 +659,7 @@ export function integrateTrajectoryFps(
     const ay3 = -vy3 * k3 - gPerp;
 
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
-    const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
+    const v4  = _sqrt(vx4 * vx4 + vy4 * vy4);
     let i4 = idx, drag4: number;
     if (v4 <= vMin) { drag4 = fMin; }
     else if (v4 >= vMax) { drag4 = fMax; }
@@ -715,7 +730,7 @@ function prepareSim(bullet: Bullet, params: TrajectoryParams) {
 
   // V4: RK4 stability guard (ADR 011 §3.9) — must run before zero finder
   const v4MaxCd = dragModel === 'custom'
-    ? Math.max(...params.customDragTable!.map(r => r.cd))
+    ? _max(...params.customDragTable!.map(r => r.cd))
     : MAX_CD_REF[dragModel as ReferenceDragModel];
   if (CD_TO_RETARD * rho * v4MaxCd * mvFps * DT_S / divisor > STABILITY_LIMIT) {
     const v4Field = dragModel === 'custom' ? 'bullet.bulletDiameterMm' : (
@@ -729,7 +744,7 @@ function prepareSim(bullet: Bullet, params: TrajectoryParams) {
   }
 
   const sightHtFt = (params.sightHeightMm ?? 38.1) / 25.4 / 12;
-  const losRad    = (params.shootingAngleDegrees ?? 0) * Math.PI / 180;
+  const losRad    = (params.shootingAngleDegrees ?? 0) * _PI / 180;
   // zeroed once, on level ground: the bore-to-sight angle does not depend on the shooting angle
   const zeroFt    = params.zeroRangeMeters * FT_PER_M;
   const startIdx  = findBracket(mvFps, ct, ct.last);
@@ -745,26 +760,26 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
   const twist  = params.twistRateInchesPerTurn;
   const lat = params.latitudeDeg;
   const az  = params.azimuthDeg;
-  const latRad = lat == null ? 0 : lat * Math.PI / 180;
-  const azRad  = az  == null ? 0 : az  * Math.PI / 180;
+  const latRad = lat == null ? 0 : lat * _PI / 180;
+  const azRad  = az  == null ? 0 : az  * _PI / 180;
   const coriolisOn = lat != null && az != null;
   const extras: PointExtras = {
     stabilityFactor: twist == null
       ? null
       : stabilityFactor(bullet.bulletDiameterMm, bullet.bulletWeightGrams, twist),
-    coriolisK:  coriolisOn ? 2 * EARTH_OMEGA_RADS * Math.sin(latRad) : null,
-    coriolisWK: coriolisOn ? 2 * EARTH_OMEGA_RADS * Math.cos(latRad) * Math.cos(azRad) : null,
+    coriolisK:  coriolisOn ? 2 * EARTH_OMEGA_RADS * _sin(latRad) : null,
+    coriolisWK: coriolisOn ? 2 * EARTH_OMEGA_RADS * _cos(latRad) * _cos(azRad) : null,
     eotvosK:    params.includeEotvos === true && coriolisOn
-      ? 2 * EARTH_OMEGA_RADS * Math.cos(latRad) * Math.sin(azRad)
+      ? 2 * EARTH_OMEGA_RADS * _cos(latRad) * _sin(azRad)
       : null,
   };
 
   const totalWindMph  = params.windSpeedKph * MPH_PER_KPH;
-  const windDirRad    = ((params.windDirectionDeg ?? 90) * Math.PI) / 180;
+  const windDirRad    = ((params.windDirectionDeg ?? 90) * _PI) / 180;
   // windDirectionDeg is where the wind comes FROM, relative to the line of fire (0 = headwind,
   // 90 = from the shooter's right). The integrator takes crosswind as positive toward the right,
   // and wind from the right blows the bullet left, hence the minus sign.
-  const windMph       = -totalWindMph * Math.sin(windDirRad);
+  const windMph       = -totalWindMph * _sin(windDirRad);
   const maxRangeYd = params.maxRangeMeters / M_PER_YARD;
   const stepYd     = params.stepMeters / M_PER_YARD;
   const { points, maxOrdIn, maxOrdRangeYd, supersonicLimYd } =
@@ -773,19 +788,19 @@ export function simulate(bullet: Bullet, params: TrajectoryParams): TrajectoryRe
   let densityAltitudeMeters: number;
   if (params.pressureHpa == null && params.humidityPercent == null) {
     const isa = 15 - 0.0065 * params.altitudeMeters;   // ISA temperature at altitude (°C/m lapse)
-    densityAltitudeMeters = Math.round(params.altitudeMeters + 36.2 * (params.temperatureC - isa));
+    densityAltitudeMeters = _round(params.altitudeMeters + 36.2 * (params.temperatureC - isa));
     // 36.2 = 118.8 ft/°C × 0.3048 m/ft
   } else {
-    densityAltitudeMeters = Math.round((1 - Math.pow(rho, 1 / 4.255876)) / 2.25577e-5) + 0;
+    densityAltitudeMeters = _round((1 - _pow(rho, 1 / 4.255876)) / 2.25577e-5) + 0;
   }
 
   return {
     bullet,
     request:                params,
     points,
-    maxOrdinateCm:          Math.round(maxOrdIn * CM_PER_INCH * 10) / 10 + 0,
-    maxOrdinateRangeMeters: Math.round(maxOrdRangeYd * M_PER_YARD * 10) / 10,
-    supersonicLimitMeters:  Math.round(supersonicLimYd * M_PER_YARD * 10) / 10,
+    maxOrdinateCm:          _round(maxOrdIn * CM_PER_INCH * 10) / 10 + 0,
+    maxOrdinateRangeMeters: _round(maxOrdRangeYd * M_PER_YARD * 10) / 10,
+    supersonicLimitMeters:  _round(supersonicLimYd * M_PER_YARD * 10) / 10,
     densityAltitudeMeters,
     dragModel
   };
@@ -810,13 +825,13 @@ function evalDropCmAtRangeCompiled(
 
   const halfDt    = 0.5 * DT_S;
   const sixthDt   = DT_S / 6;
-  let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
+  let vx = mvFps * _cos(angle), vy = mvFps * _sin(angle);
   let x = 0, y = 0;
   let prevX = 0, prevY = 0;
   let idx = startIdx;
 
   while (x < targetFt) {
-    const vel = Math.sqrt(vx * vx + vy * vy);
+    const vel = _sqrt(vx * vx + vy * vy);
     // horizontal-speed stop: guarantees termination under terminal-velocity fall (ADR 011)
     if (vx < MIN_VEL_FPS) return null;
     prevX = x;
@@ -835,7 +850,7 @@ function evalDropCmAtRangeCompiled(
     const ay1 = -vy * k1 - gPerp;
 
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
-    const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
+    const v2  = _sqrt(vx2 * vx2 + vy2 * vy2);
     let i2 = idx, drag2: number;
     if (v2 <= vMin) { drag2 = fMin; }
     else if (v2 >= vMax) { drag2 = fMax; }
@@ -849,7 +864,7 @@ function evalDropCmAtRangeCompiled(
     const ay2 = -vy2 * k2 - gPerp;
 
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
-    const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
+    const v3  = _sqrt(vx3 * vx3 + vy3 * vy3);
     let i3 = idx, drag3: number;
     if (v3 <= vMin) { drag3 = fMin; }
     else if (v3 >= vMax) { drag3 = fMax; }
@@ -863,7 +878,7 @@ function evalDropCmAtRangeCompiled(
     const ay3 = -vy3 * k3 - gPerp;
 
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
-    const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
+    const v4  = _sqrt(vx4 * vx4 + vy4 * vy4);
     let i4 = idx, drag4: number;
     if (v4 <= vMin) { drag4 = fMin; }
     else if (v4 >= vMax) { drag4 = fMax; }
@@ -901,7 +916,7 @@ export function simulateEnergyProfile(bullet: Bullet, params: TrajectoryParams):
 
   const maxRangeYd = params.maxRangeMeters / M_PER_YARD;
   const stepYd     = params.stepMeters / M_PER_YARD;
-  const estSamples = Math.ceil(maxRangeYd / stepYd) + 4;
+  const estSamples = _ceil(maxRangeYd / stepYd) + 4;
   const buf = new Float64Array(estSamples * 2);
   let len = 0;
 
@@ -911,10 +926,10 @@ export function simulateEnergyProfile(bullet: Bullet, params: TrajectoryParams):
   const halfDt   = 0.5 * DT_S;
   const sixthDt  = DT_S / 6;
   const energyFactor = 0.5 * (wLbs / G_FPS2) * J_PER_FTLB;
-  const gAlong   = G_FPS2 * Math.sin(losRad);
-  const gPerp    = G_FPS2 * Math.cos(losRad);
+  const gAlong   = G_FPS2 * _sin(losRad);
+  const gPerp    = G_FPS2 * _cos(losRad);
 
-  let vx = mvFps * Math.cos(angle), vy = mvFps * Math.sin(angle);
+  let vx = mvFps * _cos(angle), vy = mvFps * _sin(angle);
   let x = 0, y = 0;
   let nextYd = 0;
   let idx = startIdx;
@@ -923,11 +938,11 @@ export function simulateEnergyProfile(bullet: Bullet, params: TrajectoryParams):
 
   while (x <= maxStopFt || !done) {
     const rangeYd = x / 3;
-    const vel     = Math.sqrt(vx * vx + vy * vy);
+    const vel     = _sqrt(vx * vx + vy * vy);
 
     if (!done && rangeYd >= nextYd - 0.01) {
-      buf[len++] = Math.round(rangeYd * M_PER_YARD * 10) / 10;
-      buf[len++] = Math.round(energyFactor * vel * vel * 10) / 10;
+      buf[len++] = _round(rangeYd * M_PER_YARD * 10) / 10;
+      buf[len++] = _round(energyFactor * vel * vel * 10) / 10;
       if (rangeYd >= maxRangeYd - 0.01) done = true;
       nextYd += stepYd;
     }
@@ -945,7 +960,7 @@ export function simulateEnergyProfile(bullet: Bullet, params: TrajectoryParams):
     const ay1 = -vy * k1 - gPerp;
 
     const vx2 = vx + halfDt * ax1, vy2 = vy + halfDt * ay1;
-    const v2  = Math.sqrt(vx2 * vx2 + vy2 * vy2);
+    const v2  = _sqrt(vx2 * vx2 + vy2 * vy2);
     let i2 = idx, drag2: number;
     if (v2 <= vMin) { drag2 = fMin; }
     else if (v2 >= vMax) { drag2 = fMax; }
@@ -959,7 +974,7 @@ export function simulateEnergyProfile(bullet: Bullet, params: TrajectoryParams):
     const ay2 = -vy2 * k2 - gPerp;
 
     const vx3 = vx + halfDt * ax2, vy3 = vy + halfDt * ay2;
-    const v3  = Math.sqrt(vx3 * vx3 + vy3 * vy3);
+    const v3  = _sqrt(vx3 * vx3 + vy3 * vy3);
     let i3 = idx, drag3: number;
     if (v3 <= vMin) { drag3 = fMin; }
     else if (v3 >= vMax) { drag3 = fMax; }
@@ -973,7 +988,7 @@ export function simulateEnergyProfile(bullet: Bullet, params: TrajectoryParams):
     const ay3 = -vy3 * k3 - gPerp;
 
     const vx4 = vx + DT_S * ax3, vy4 = vy + DT_S * ay3;
-    const v4  = Math.sqrt(vx4 * vx4 + vy4 * vy4);
+    const v4  = _sqrt(vx4 * vx4 + vy4 * vy4);
     let i4 = idx, drag4: number;
     if (v4 <= vMin) { drag4 = fMin; }
     else if (v4 >= vMax) { drag4 = fMax; }
@@ -1059,7 +1074,7 @@ export function solveBC(params: SolveBCParams): number | null {
   // Feasible lower bound (ADR 011 §3.9 + §4.1 item 6): start from the stability floor, then
   // double lo until the projectile reaches targetFt (targetFt > zeroFt is already guaranteed above).
   const bcStable = CD_TO_RETARD * rho * MAX_CD_REF.G1 * mvFps * DT_S / STABILITY_LIMIT;
-  let lo = Math.max(0.001, bcStable), hi = 1.5;
+  let lo = _max(0.001, bcStable), hi = 1.5;
   if (lo >= hi) return null;
 
   // Evaluate hi = 1.5 first to anchor the upper endpoint & zero-angle hint
@@ -1092,12 +1107,12 @@ export function solveBC(params: SolveBCParams): number | null {
   if (!hasBracketLo) {
     let resLo = evalDropCmAtRangeCompiled(mvFps, lo, rho, zeroFt, sightHtFt, targetFt, g1Ct, startIdx, 0, G_FPS2, hintAngle);
     while (resLo === null) {
-      lo = Math.min(lo * 2, hi);
+      lo = _min(lo * 2, hi);
       resLo = evalDropCmAtRangeCompiled(mvFps, lo, rho, zeroFt, sightHtFt, targetFt, g1Ct, startIdx, 0, G_FPS2, hintAngle);
     }
     hintAngle = resLo.angle;
     fLo = resLo.dropCm - measuredDropCm;
-    if (fLo >= 0) return Math.round(lo * 10000) / 10000;
+    if (fLo >= 0) return _round(lo * 10000) / 10000;
     xPrev = hi; fPrev = fHi; xCurr = lo; fCurr = fLo;
   }
 
@@ -1115,7 +1130,7 @@ export function solveBC(params: SolveBCParams): number | null {
     hintAngle = resMid.angle;
     const fMid = resMid.dropCm - measuredDropCm;
     xPrev = xCurr; fPrev = fCurr; xCurr = mid; fCurr = fMid;
-    if (Math.abs(fMid) <= SOLVE_BC_PATH_TOL_CM) break;
+    if (_abs(fMid) <= SOLVE_BC_PATH_TOL_CM) break;
     if (fMid < 0) {
       lo = mid;
       fLo = fMid;
@@ -1128,7 +1143,7 @@ export function solveBC(params: SolveBCParams): number | null {
       prevSide = 1;
     }
   }
-  return Math.round(mid * 10000) / 10000;
+  return _round(mid * 10000) / 10000;
 }
 
 /** Precomputed setup context for fast truing evaluations. */
@@ -1158,9 +1173,9 @@ function buildTruingCtx(bullet: Bullet, simReq: TrajectoryParams, rangeM: number
     : referenceDragTable(dragModel, soundFps);
   const ct = getCompiledDragTable(dragTable);
   const v4MaxCd = dragModel === 'custom'
-    ? Math.max(...simReq.customDragTable!.map(r => r.cd))
+    ? _max(...simReq.customDragTable!.map(r => r.cd))
     : MAX_CD_REF[dragModel as ReferenceDragModel];
-  const losRad = (simReq.shootingAngleDegrees ?? 0) * Math.PI / 180;
+  const losRad = (simReq.shootingAngleDegrees ?? 0) * _PI / 180;
   return {
     rho,
     divisor,
@@ -1169,8 +1184,8 @@ function buildTruingCtx(bullet: Bullet, simReq: TrajectoryParams, rangeM: number
     zeroFt: simReq.zeroRangeMeters * FT_PER_M,
     targetFt: rangeM * FT_PER_M,
     sightHtFt: (simReq.sightHeightMm ?? 38.1) / 25.4 / 12,
-    gAlong: G_FPS2 * Math.sin(losRad),
-    gPerp:  G_FPS2 * Math.cos(losRad),
+    gAlong: G_FPS2 * _sin(losRad),
+    gPerp:  G_FPS2 * _cos(losRad),
   };
 }
 
@@ -1206,7 +1221,7 @@ export function solveTruedMV(params: TruingMVParams): number | null {
   ) {
     return null;
   }
-  const steps = Math.ceil(rangeM / 500);
+  const steps = _ceil(rangeM / 500);
   const simReq: TrajectoryParams = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
   validate(bullet, simReq);
 
@@ -1228,11 +1243,11 @@ export function solveTruedMV(params: TruingMVParams): number | null {
     const margin = 1e-4 * span;
     let secant = Number.NaN;
     if (i === 0) {
-      secant = Math.min(hi - 1, Math.max(lo + 1, bullet.muzzleVelocityMps));
-    } else if (hasTwo && Number.isFinite(dPrev) && dCurr !== dPrev) {
+      secant = _min(hi - 1, _max(lo + 1, bullet.muzzleVelocityMps));
+    } else if (hasTwo && _isFinite(dPrev) && dCurr !== dPrev) {
       const uP = 1 / (xPrev * xPrev), uC = 1 / (xCurr * xCurr);
       const uNext = uC - dCurr * ((uC - uP) / (dCurr - dPrev));
-      if (uNext > 0) secant = 1 / Math.sqrt(uNext);
+      if (uNext > 0) secant = 1 / _sqrt(uNext);
     }
     const mid = (secant > lo + margin && secant < hi - margin)
       ? secant
@@ -1240,8 +1255,8 @@ export function solveTruedMV(params: TruingMVParams): number | null {
     const rMid = evalTruingDrop(ctx, mid, ctx.divisor, hintAngle);
     hintAngle = rMid.angle;
     const dMid = rMid.dropCm - observedDropCm;
-    if (Math.abs(dMid) <= 0.05) return mid;
-    if (Number.isFinite(dMid)) {
+    if (_abs(dMid) <= 0.05) return mid;
+    if (_isFinite(dMid)) {
       xPrev = xCurr; dPrev = dCurr; xCurr = mid; dCurr = dMid; hasTwo = xPrev !== xCurr;
     } else {
       hasTwo = false;
@@ -1254,7 +1269,7 @@ export function solveTruedMV(params: TruingMVParams): number | null {
     } else {
       hi = mid;
       dHigh = dMid;
-      if (prevSide === -1 && Number.isFinite(dLow)) dLow *= 0.5;
+      if (prevSide === -1 && _isFinite(dLow)) dLow *= 0.5;
       prevSide = -1;
     }
   }
@@ -1274,7 +1289,7 @@ export function solveTruedBC(params: TruingBCParams): number | null {
   ) {
     return null;
   }
-  const steps = Math.ceil(rangeM / 500);
+  const steps = _ceil(rangeM / 500);
   const simReq: TrajectoryParams = { ...req, maxRangeMeters: rangeM, stepMeters: rangeM / steps };
   const bcField = req.dragModel === 'G7'
     ? 'ballisticCoefficientG7'
@@ -1323,7 +1338,7 @@ export function solveTruedBC(params: TruingBCParams): number | null {
     } else {
       hi = mid;
       fHi = fMid;
-      if (prevSide === -1 && Number.isFinite(fLo)) fLo *= 0.5;
+      if (prevSide === -1 && _isFinite(fLo)) fLo *= 0.5;
       prevSide = -1;
     }
   }

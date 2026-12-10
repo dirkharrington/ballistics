@@ -1,6 +1,6 @@
 'use strict';
 
-import {
+const {
   isWebGLAvailable,
   initView3D,
   renderView3D,
@@ -16,7 +16,7 @@ import {
   destroyView3D,
   _getView3DState,
   VIEW3D_SCALE_KEY,
-} from '../app/view3d.js';
+} = require('../app/view3d.js');
 
 const { mountAppFragment } = require('./helpers/dom-fixture.js');
 const threeMock = require('three');

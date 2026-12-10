@@ -1,12 +1,12 @@
-import {
+const {
   effectiveMV, validateMvSens, applyMvSensitivity, showMvSensError,
   MV_REF_TEMP_C, MV_SENS_LIMITS,
-} from '../app/mv-sens.js';
-import { toDisplay, fromDisplay, unitLabel } from '../app/units.js';
-import { PREF_KEYS, PREF_DEFAULTS, DOM_ID_FOR_PREF, savePrefs, loadPrefs } from '../app/prefs.js';
-import { mountAppDOM } from './helpers/dom-fixture.js';
-import { saveProfile, loadProfiles, isValidProfile } from '../app/profiles.js';
-import { encodeState, decodeState } from '../app/url-state.js';
+} = require('../app/mv-sens.js');
+const { toDisplay, fromDisplay, unitLabel } = require('../app/units.js');
+const { PREF_KEYS, PREF_DEFAULTS, DOM_ID_FOR_PREF, savePrefs, loadPrefs } = require('../app/prefs.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
+const { saveProfile, loadProfiles, isValidProfile } = require('../app/profiles.js');
+const { encodeState, decodeState } = require('../app/url-state.js');
 
 describe('effectiveMV', () => {
   test('positive sensitivity: hotter than reference raises MV', () => {
