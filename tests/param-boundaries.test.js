@@ -76,6 +76,12 @@ describe('decodeState follows the schema for every numeric URL key', () => {
       expect([key, value, decoded]).toEqual([key, value, expected ? value : undefined]);
     }
   });
+
+  test('ignores text that is not a number for every numeric key', () => {
+    for (const key of urlNumericKeys) {
+      expect([key, decodeState(`?${key}=bad`).params[key]]).toEqual([key, undefined]);
+    }
+  });
 });
 
 // ── Consumer: saved profiles (isValidProfile) ─────────────────────────────────
