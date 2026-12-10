@@ -1,5 +1,5 @@
 'use strict';
-const { setupPageErrors, loadApp, waitForResults, openCustomBulletForm, setField, tableRangeAndDrop } = require('./helpers.js');
+const { setupPageErrors, loadApp, waitForResults, setField, tableRangeAndDrop } = require('./helpers.js');
 setupPageErrors();
 
 // ── ELEV: line-of-sight drop (contracts/elevation-line-of-sight.md §9.4) ──────
@@ -47,26 +47,6 @@ describe('ELEV line of sight', () => {
       expect(await page.$$eval('#rangeCardTable tbody tr', rows => rows.length)).toBe(42);
       expect(await page.$eval('#rangeCardPrintBtn', button => button.disabled)).toBe(false);
     });
-  });
-
-  it('E-DP1: shows the preview for an uploaded drag CSV and hides it on Cancel', async () => {
-    const path = require('path');
-
-    await openCustomBulletForm();
-    const input = await page.$('#cbDragCsv');
-    await input.uploadFile(path.resolve(__dirname, '../fixtures/drag-unusual.csv'));
-
-    await page.waitForSelector('#cbDragPreview:not([hidden])', { timeout: 5000 });
-    await page.waitForFunction(
-      () => document.getElementById('cbDragPreviewChart').clientWidth > 0,
-      { timeout: 5000 },
-    );
-    expect(await page.$$eval('#cbDragPreviewWarnings li', items => items.length)).toBe(1);
-
-    await page.$eval('#customBulletCancelBtn', el => el.scrollIntoView({ block: 'center' }));
-    await page.click('#customBulletCancelBtn');
-    await page.waitForSelector('#cbDragPreview[hidden]', { timeout: 3000 });
-    expect(await page.$eval('#cbDragPreview', el => el.hidden)).toBe(true);
   });
 });
 

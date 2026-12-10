@@ -2295,3 +2295,542 @@ describe('BUG-STALE-TOOLS: emptying the DOPE card', () => {
     expect(document.getElementById('dopeTable').textContent).toBe('');
   });
 });
+
+// ── Merged from mv-sens.test.js ───────────────────────────────────────────────
+
+describe('mv-sens', () => {
+  const {
+    effectiveMV, validateMvSens, applyMvSensitivity, showMvSensError,
+    MV_REF_TEMP_C, MV_SENS_LIMITS,
+  } = require('../app/mv-sens.js');
+  const { toDisplay, fromDisplay, unitLabel } = require('../app/units.js');
+  const { PREF_KEYS, PREF_DEFAULTS, DOM_ID_FOR_PREF, savePrefs, loadPrefs } = require('../app/prefs.js');
+  const { saveProfile, loadProfiles, isValidProfile } = require('../app/profiles.js');
+  const { encodeState, decodeState } = require('../app/url-state.js');
+
+  describe('effectiveMV', () => {
+    test('positive sensitivity: hotter than reference raises MV', () => {
+      expect(effectiveMV(800, 1, 25)).toBe(810);
+    });
+    test('positive sensitivity: colder lowers MV', () => {
+      expect(effectiveMV(800, 1, -5)).toBe(780);
+    });
+    test('negative sensitivity inverts the effect', () => {
+      expect(effectiveMV(800, -0.5, 35)).toBe(790);
+    });
+    test('zero sensitivity returns nominal at any temperature', () => {
+      expect(effectiveMV(800, 0, -40)).toBe(800);
+      expect(effectiveMV(800, 0, 60)).toBe(800);
+    });
+    test('at the reference temperature MV is unchanged', () => {
+      expect(effectiveMV(800, 2.5, MV_REF_TEMP_C)).toBe(800);
+    });
+    test('custom reference temperature', () => {
+      expect(effectiveMV(800, 1, 20, 20)).toBe(800);
+      expect(effectiveMV(800, 1, 30, 20)).toBe(810);
+    });
+    test('boundary temperatures', () => {
+      expect(effectiveMV(800, 1, -50)).toBe(735);
+      expect(effectiveMV(800, 1, 60)).toBe(845);
+    });
+  });
+
+  describe('validateMvSens', () => {
+    test('empty / null / whitespace means zero', () => {
+      expect(validateMvSens('')).toEqual({ ok: true, value: 0 });
+      expect(validateMvSens(null)).toEqual({ ok: true, value: 0 });
+      expect(validateMvSens(undefined, 'imperial')).toEqual({ ok: true, value: 0 });
+      expect(validateMvSens('   ')).toEqual({ ok: true, value: 0 });
+    });
+    test('accepts values inside and on the metric limit', () => {
+      expect(validateMvSens('0.5', 'metric')).toEqual({ ok: true, value: 0.5 });
+      expect(validateMvSens('5.5', 'metric').ok).toBe(true);
+      expect(validateMvSens('-5.5', 'metric').ok).toBe(true);
+    });
+    test('rejects values beyond the metric limit', () => {
+      const r = validateMvSens('5.51', 'metric');
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/m\/s\/°C/);
+      expect(validateMvSens('-5.51').ok).toBe(false);
+    });
+    test('imperial limit is ±10.025 fps/°F', () => {
+      expect(validateMvSens('10', 'imperial').ok).toBe(true);
+      expect(validateMvSens('-10', 'imperial').ok).toBe(true);
+      const r = validateMvSens('10.1', 'imperial');
+      expect(r.ok).toBe(false);
+      expect(r.error).toMatch(/fps\/°F/);
+      expect(MV_SENS_LIMITS).toEqual({ metric: 5.5, imperial: 10.025 });
+    });
+    test('rejects non-numeric and non-finite input', () => {
+      expect(validateMvSens('abc').ok).toBe(false);
+      expect(validateMvSens('Infinity').ok).toBe(false);
+      expect(validateMvSens('NaN').ok).toBe(false);
+    });
+    test('unknown unit system falls back to metric', () => {
+      expect(validateMvSens('5.6', 'bogus').ok).toBe(false);
+    });
+  });
+
+  describe('applyMvSensitivity', () => {
+    const bullet = { id: 'x', muzzleVelocityMps: 800 };
+    test('returns the same object when sensitivity is zero or absent', () => {
+      expect(applyMvSensitivity(bullet, 0, 30)).toBe(bullet);
+      expect(applyMvSensitivity(bullet, undefined, 30)).toBe(bullet);
+    });
+    test('returns a copy with effective and nominal MV; original untouched', () => {
+      const out = applyMvSensitivity(bullet, 1, 25);
+      expect(out).not.toBe(bullet);
+      expect(out.muzzleVelocityMps).toBe(810);
+      expect(out.nominalMuzzleVelocityMps).toBe(800);
+      expect(bullet.muzzleVelocityMps).toBe(800);
+    });
+  });
+
+  describe('showMvSensError', () => {
+    beforeEach(() => {
+      document.body.innerHTML = '<input id="mvSens"><small id="mvSens-error"></small>';
+    });
+    test('sets message and aria-invalid, then clears', () => {
+      expect(showMvSensError('bad')).toBe(true);
+      expect(document.getElementById('mvSens-error').textContent).toBe('bad');
+      expect(document.getElementById('mvSens').getAttribute('aria-invalid')).toBe('true');
+      expect(showMvSensError('')).toBe(false);
+      expect(document.getElementById('mvSens-error').textContent).toBe('');
+      expect(document.getElementById('mvSens').hasAttribute('aria-invalid')).toBe(false);
+    });
+    test('tolerates missing elements', () => {
+      document.body.innerHTML = '';
+      expect(showMvSensError('x')).toBe(true);
+      expect(showMvSensError(undefined)).toBe(false);
+    });
+  });
+
+  describe('unit conversion', () => {
+    test('labels', () => {
+      expect(unitLabel('mvSens', 'metric')).toBe('m/s/°C');
+      expect(unitLabel('mvSens', 'imperial')).toBe('fps/°F');
+    });
+    test('1 fps/°F ≈ 0.5486 m/s/°C and round-trips', () => {
+      expect(fromDisplay('mvSens', 1, 'imperial')).toBeCloseTo(0.5486, 4);
+      expect(toDisplay('mvSens', 0.5486, 'imperial')).toBe(1);
+      expect(toDisplay('mvSens', fromDisplay('mvSens', 2.5, 'imperial'), 'imperial')).toBe(2.5);
+    });
+    test('metric is passthrough', () => {
+      expect(toDisplay('mvSens', 0.7, 'metric')).toBe(0.7);
+    });
+  });
+
+  describe('preferences', () => {
+    beforeEach(() => {
+      localStorage.clear();
+      document.body.innerHTML = '<input id="mvSens" value="0">';
+    });
+    test('key, default and DOM id', () => {
+      expect(PREF_KEYS.mvSens).toBe('bv_mvSens');
+      expect(PREF_DEFAULTS.mvSens).toBe(0);
+      expect(DOM_ID_FOR_PREF.mvSens).toBe('mvSens');
+    });
+    test('loadPrefs returns numeric default when absent', () => {
+      expect(loadPrefs().mvSens).toBe(0);
+    });
+    test('metric round-trip', () => {
+      document.getElementById('mvSens').value = '1.25';
+      savePrefs(new Set(), null, 'metric');
+      expect(localStorage.getItem('bv_mvSens')).toBe('1.25');
+      expect(loadPrefs().mvSens).toBe(1.25);
+    });
+    test('imperial entry is stored as canonical metric', () => {
+      document.getElementById('mvSens').value = '2';
+      savePrefs(new Set(), null, 'imperial');
+      expect(Number(localStorage.getItem('bv_mvSens'))).toBeCloseTo(1.0973, 4);
+    });
+  });
+
+  describe('profile round-trip', () => {
+    const base = {
+      bulletIds: ['a'], dragModel: 'G1', zero: 100, maxRange: 1000, wind: 0, windDir: 90,
+      altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0,
+    };
+    beforeEach(() => localStorage.clear());
+    test('mvSens is saved and reloaded', () => {
+      expect(saveProfile('hot', { ...base, mvSens: 0.75 }).ok).toBe(true);
+      expect(loadProfiles()[0].params.mvSens).toBe(0.75);
+    });
+    test('absent mvSens remains absent (old profiles still valid)', () => {
+      expect(saveProfile('old', base).ok).toBe(true);
+      expect(loadProfiles()[0].params.mvSens).toBeUndefined();
+    });
+    test('out-of-range mvSens is rejected', () => {
+      expect(saveProfile('bad', { ...base, mvSens: 7 }).ok).toBe(false);
+      expect(isValidProfile({ name: 'x', params: { ...base, mvSens: 'a' } })).toBe(false);
+    });
+  });
+
+  describe('share URL param', () => {
+    const state = {
+      bulletIds: ['a'], zero: 100, maxRange: 1000, wind: 0, windDir: 90, altitude: 0,
+      temp: 15, step: 25, sightHeight: 38.1, angle: 0, dragModel: 'G1',
+    };
+    test('encoded when present, omitted when absent', () => {
+      expect(new URLSearchParams(encodeState({ ...state, mvSens: 0.549 })).get('mvSens')).toBe('0.549');
+      expect(new URLSearchParams(encodeState(state)).has('mvSens')).toBe(false);
+    });
+    test('decode round-trip incl. negative', () => {
+      expect(decodeState('?mvSens=-1.5').params.mvSens).toBe(-1.5);
+      expect(decodeState('?mvSens=0.549').params.mvSens).toBe(0.549);
+    });
+    test('out-of-range or malformed values are dropped', () => {
+      expect(decodeState('?mvSens=99').params.mvSens).toBeUndefined();
+      expect(decodeState('?mvSens=abc').params.mvSens).toBeUndefined();
+    });
+  });
+});
+
+// ── Merged from mv-truing.test.js ─────────────────────────────────────────────
+
+describe('mv-truing', () => {
+  const {
+    validateTruingInput, truedBulletName, truedBulletFields,
+    initMvTruing, setToolsUnitSystem: setToolsUnit,
+  } = require('../app/tools.js');
+
+  describe('validateTruingInput', () => {
+    test('accepts metric cm', () => {
+      expect(validateTruingInput('300', '45', 'cm', 'metric')).toEqual({ ok: true, rangeM: 300, dropCm: 45 });
+    });
+    test('converts MOA to cm', () => {
+      const r = validateTruingInput('100', '1', 'moa', 'metric');
+      expect(r.ok).toBe(true);
+      expect(r.dropCm).toBeCloseTo(2.909, 2);
+    });
+    test('converts imperial yards and inches', () => {
+      const r = validateTruingInput('100', '10', 'cm', 'imperial');
+      expect(r.rangeM).toBeCloseTo(91.44, 2);
+      expect(r.dropCm).toBeCloseTo(25.4, 1);
+    });
+    test('rejects missing, zero, negative, non-finite or oversize range', () => {
+      for (const bad of ['', null, '0', '-5', 'abc', 'Infinity']) {
+        expect(validateTruingInput(bad, '10', 'cm').ok).toBe(false);
+      }
+      expect(validateTruingInput('5001', '10', 'cm').error).toMatch(/at most/);
+    });
+    test('rejects missing / non-finite drop; allows zero and negative', () => {
+      for (const bad of ['', null, 'x', 'NaN']) {
+        expect(validateTruingInput('100', bad, 'cm').ok).toBe(false);
+      }
+      expect(validateTruingInput('100', '0', 'cm').ok).toBe(true);
+      expect(validateTruingInput('100', '-3', 'cm').dropCm).toBe(-3);
+    });
+  });
+
+  describe('trued bullet naming and fields', () => {
+    test('appends (trued) and does not stack suffixes', () => {
+      expect(truedBulletName('Foo')).toBe('Foo (trued)');
+      expect(truedBulletName('Foo (trued)')).toBe('Foo (trued)');
+    });
+    test('truncates long names to fit 64 chars', () => {
+      const n = truedBulletName('x'.repeat(100));
+      expect(n.length).toBe(64);
+      expect(n.endsWith(' (trued)')).toBe(true);
+    });
+    test('fields convert to custom-bullet form units', () => {
+      const f = truedBulletFields({
+        name: 'Base', shortName: 'B', bulletWeightGrams: 10.89, ballisticCoefficient: 0.475,
+        ballisticCoefficientG7: 0.24, bulletDiameterMm: 7.82, muzzleVelocityMps: 807,
+      }, 800);
+      expect(f).toEqual({
+        name: 'Base (trued)', shortName: 'B*', bulletWeightGrains: '168.06', ballisticCoefficientG1: '0.475',
+        ballisticCoefficientG7: '0.24', ballisticCoefficientG5: '', bulletDiameterInches: '0.308', muzzleVelocityFps: '2624.7',
+      });
+    });
+    test('missing short name / G7 BC fall back; long short names are clipped', () => {
+      const f = truedBulletFields({
+        name: 'A very long bullet name', bulletWeightGrams: 5, ballisticCoefficient: 0.3,
+        ballisticCoefficientG7: null, bulletDiameterMm: 6, muzzleVelocityMps: 900,
+      }, 900);
+      expect(f.ballisticCoefficientG7).toBe('');
+      expect(f.shortName).toBe('A very long bul*');
+      expect(f.shortName.length).toBeLessThanOrEqual(16 + 1);
+    });
+
+    test('non-null G5 BC is converted to string', () => {
+      const f = truedBulletFields({
+        name: 'Base', shortName: 'B', bulletWeightGrams: 10.89, ballisticCoefficient: 0.475,
+        ballisticCoefficientG7: null, ballisticCoefficientG5: 0.21, bulletDiameterMm: 7.82, muzzleVelocityMps: 807,
+      }, 800);
+      expect(f.ballisticCoefficientG5).toBe('0.21');
+    });
+  });
+
+  describe('initMvTruing UI', () => {
+    const bullet = { id: 'b', name: 'Base', muzzleVelocityMps: 800 };
+    const req = { maxRangeMeters: 1000, stepMeters: 25 };
+    let deps;
+    const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+    const fill = (range, drop, unit = 'cm') => {
+      document.getElementById('truingRange').value = range;
+      document.getElementById('truingDrop').value = drop;
+      document.getElementById('truingDropUnit').value = unit;
+    };
+
+    beforeEach(() => {
+      document.body.innerHTML = `
+        <section id="mvTruingCard">
+          <input id="truingRange"><input id="truingDrop">
+          <select id="truingDropUnit"><option value="cm">cm</option><option value="moa">MOA</option></select>
+          <button id="truingCalc"></button><small id="truingError"></small>
+          <div id="truingResult" style="display:none"><span id="truingMV"></span><span id="truingDelta"></span>
+            <button id="truingApply"></button><span id="truingApplyMsg"></span></div>
+        </section>`;
+      setToolsUnit('metric');
+      deps = {
+        getContext: jest.fn(() => ({ bullet, baseBullet: bullet, req })),
+        solveTruedMV: jest.fn(({ observedDropCm }) => Promise.resolve(1000 - observedDropCm * 10)),
+        saveTrued: jest.fn(() => ({ ok: true, name: 'Base (trued)' })),
+      };
+      initMvTruing(deps);
+    });
+
+    test('validation errors are shown and nothing is computed', async () => {
+      fill('', '10');
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingError').textContent).toMatch(/range/i);
+      expect(deps.getContext).not.toHaveBeenCalled();
+    });
+
+    test('no simulation context shows guidance', async () => {
+      deps.getContext.mockReturnValue(null);
+      fill('300', '20');
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingError').textContent).toMatch(/run a simulation/i);
+    });
+
+    test('sets disabled and aria-busy while solving and restores on completion', async () => {
+      let resolveSolve;
+      deps.solveTruedMV.mockReturnValueOnce(new Promise(r => { resolveSolve = r; }));
+      const calcBtn = document.getElementById('truingCalc');
+      fill('300', '25');
+      calcBtn.click();
+      expect(calcBtn.disabled).toBe(true);
+      expect(calcBtn.getAttribute('aria-busy')).toBe('true');
+      resolveSolve(750);
+      await flush();
+      expect(calcBtn.disabled).toBe(false);
+      expect(calcBtn.hasAttribute('aria-busy')).toBe(false);
+    });
+
+    test('worker rejection shows error message or falls back when message is empty', async () => {
+      deps.solveTruedMV.mockRejectedValueOnce(new Error('worker nope'));
+      fill('300', '20');
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingError').textContent).toBe('worker nope');
+
+      deps.solveTruedMV.mockRejectedValueOnce(null);
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingError').textContent).toMatch(/physics engine/i);
+    });
+
+    test('solves, shows MV and delta, then applies to bullet', async () => {
+      fill('300', '25'); // 25 cm drop -> mv 750
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingError').textContent).toBe('');
+      expect(document.getElementById('truingResult').style.display).toBe('');
+      expect(Math.abs(parseFloat(document.getElementById('truingMV').textContent) - 750)).toBeLessThan(1);
+      expect(document.getElementById('truingMV').textContent).toMatch(/ m\/s$/);
+      expect(document.getElementById('truingDelta').textContent).toMatch(/^-50(\.\d)? m\/s vs nominal$|^-49\.\d m\/s vs nominal$/);
+      document.getElementById('truingApply').click();
+      expect(deps.saveTrued).toHaveBeenCalledWith(bullet, expect.closeTo(750, 0));
+      expect(document.getElementById('truingApplyMsg').textContent).toContain('Base (trued)');
+    });
+
+    test('positive delta gets a plus sign; imperial uses fps', async () => {
+      setToolsUnit('imperial');
+      fill('328.084', '3.937'); // 300 m, 10 cm -> mv 900
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingMV').textContent).toMatch(/fps$/);
+      expect(document.getElementById('truingDelta').textContent).toMatch(/^\+\d/);
+    });
+
+    test('unbracketed drop returning null shows an error and hides the result', async () => {
+      deps.solveTruedMV.mockResolvedValueOnce(null);
+      fill('300', '-5000');
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingError').textContent).toMatch(/No muzzle velocity/);
+      expect(document.getElementById('truingResult').style.display).toBe('none');
+    });
+
+    test('apply failure shows the message; apply without a result is a no-op', async () => {
+      document.getElementById('truingApply').click();
+      expect(deps.saveTrued).not.toHaveBeenCalled();
+      fill('300', '25');
+      document.getElementById('truingCalc').click();
+      await flush();
+      deps.saveTrued.mockReturnValue({ ok: false, message: 'nope' });
+      document.getElementById('truingApply').click();
+      expect(document.getElementById('truingApplyMsg').textContent).toBe('nope');
+      deps.saveTrued.mockReturnValue({ ok: false });
+      document.getElementById('truingApply').click();
+      expect(document.getElementById('truingApplyMsg').textContent).toBe('Could not save bullet.');
+    });
+
+    test('solved MV above 5000 fps is rejected with an out-of-range error', async () => {
+      fill('300', '-55'); // 1550 m/s > 1524 m/s (5000 fps)
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingError').textContent).toMatch(/out of range/i);
+      expect(document.getElementById('truingResult').style.display).toBe('none');
+    });
+
+    test('a new calculation clears a previous result', async () => {
+      fill('300', '25');
+      document.getElementById('truingCalc').click();
+      await flush();
+      fill('', '25');
+      document.getElementById('truingCalc').click();
+      await flush();
+      expect(document.getElementById('truingResult').style.display).toBe('none');
+      document.getElementById('truingApply').click();
+      expect(deps.saveTrued).not.toHaveBeenCalled();
+    });
+  });
+});
+
+// ── Merged from mach.test.js ──────────────────────────────────────────────────
+
+describe('mach', () => {
+  const {
+    speedOfSound, findMachCrossing, resultSpeedOfSound,
+    formatMach, machRangeText, TRANSONIC_MACH, SUBSONIC_MACH,
+  } = require('../app/mach.js');
+  const { renderStatCards } = require('../app/charts.js');
+  const { exportCSV, exportJSON, exportMarkdown } = require('../app/io.js');
+  const { renderTable } = require('../app/table.js');
+  const { computeAdjustments, escapeHtml } = require('../app/prefs.js');
+
+  const mkResult = (velocities, temp = 15, step = 100) => ({
+    bullet: { id: 'b', name: 'B', muzzleVelocityMps: velocities[0], muzzleEnergyJoules: 1, bulletWeightGrams: 10, ballisticCoefficient: 0.4 },
+    request: temp === undefined ? undefined : { temperatureC: temp },
+    supersonicLimitMeters: 0, maxOrdinateCm: 0, maxOrdinateRangeMeters: 0,
+    points: velocities.map((v, i) => ({
+      rangeMeters: i * step, dropCm: -i, velocityMps: v, energyJoules: 100, windDriftCm: 0, timeOfFlightSec: i * 0.1,
+    })),
+  });
+
+  describe('speedOfSound', () => {
+    test('0 °C', () => expect(speedOfSound(0)).toBeCloseTo(331.3, 5));
+    test('15 °C', () => expect(speedOfSound(15)).toBeCloseTo(340.3, 0));
+    test('20 °C', () => expect(speedOfSound(20)).toBeCloseTo(343.2, 0));
+  });
+
+  describe('findMachCrossing', () => {
+    const sos = 340;
+    test('interpolates a normal crossing', () => {
+      // Mach 1.0 -> 340. 440 @ 0, 240 @ 100 => crossing at 50 m
+      expect(findMachCrossing([{ range: 0, velocity: 440 }, { range: 100, velocity: 240 }], 1, sos)).toBeCloseTo(50, 6);
+    });
+    test('already subsonic at row 0 returns null', () => {
+      expect(findMachCrossing([{ range: 0, velocity: 300 }, { range: 100, velocity: 250 }], 1, sos)).toBeNull();
+    });
+    test('never subsonic returns null', () => {
+      expect(findMachCrossing([{ range: 0, velocity: 900 }, { range: 100, velocity: 800 }], 1, sos)).toBeNull();
+    });
+    test('exact step boundary returns that row range', () => {
+      expect(findMachCrossing([{ range: 0, velocity: 500 }, { range: 100, velocity: 340 }, { range: 200, velocity: 300 }], 1, sos)).toBe(100);
+    });
+    test('single row returns null', () => {
+      expect(findMachCrossing([{ range: 0, velocity: 900 }], 1, sos)).toBeNull();
+      expect(findMachCrossing([], 1, sos)).toBeNull();
+    });
+    test('Mach 1.2 threshold', () => {
+      expect(findMachCrossing([{ range: 0, velocity: 508 }, { range: 100, velocity: 308 }], 1.2, sos)).toBeCloseTo(50, 6);
+    });
+  });
+
+  describe('resultSpeedOfSound / formatMach', () => {
+    test('uses request temperature, defaults to 15 °C', () => {
+      expect(resultSpeedOfSound(mkResult([800], 0))).toBeCloseTo(331.3, 5);
+      expect(resultSpeedOfSound(mkResult([800], undefined))).toBeCloseTo(speedOfSound(15), 6);
+      expect(resultSpeedOfSound({ request: {} })).toBeCloseTo(speedOfSound(15), 6);
+      expect(resultSpeedOfSound(undefined)).toBeCloseTo(speedOfSound(15), 6);
+    });
+    test('IO-IMPORT-TEMP: an imported result uses its top-level temperature, 0 °C included', () => {
+      expect(resultSpeedOfSound({ temperatureC: 0 })).toBeCloseTo(331.3, 5);
+      expect(resultSpeedOfSound({ temperatureC: 38 })).toBeCloseTo(speedOfSound(38), 6);
+      expect(resultSpeedOfSound({ request: { temperatureC: 10 }, temperatureC: 38 })).toBeCloseTo(speedOfSound(10), 6);
+      expect(resultSpeedOfSound({ temperatureC: '38' })).toBeCloseTo(speedOfSound(15), 6);
+    });
+    test('formatMach gives two decimals', () => {
+      expect(formatMach(340, 340)).toBe('1.00');
+      expect(formatMach(510, 340)).toBe('1.50');
+    });
+  });
+
+  describe('machRangeText', () => {
+    test('crossing in metric and imperial', () => {
+      const r = mkResult([600, 500, 400, 300, 200]); // sos ≈ 340.3
+      // sos ≈ 340.3: 400 -> 300 between 200 m and 300 m, crossing ≈ 260 m
+      expect(machRangeText(r, SUBSONIC_MACH, 'metric')).toBe('260 m');
+      expect(machRangeText(r, TRANSONIC_MACH, 'imperial')).toMatch(/yd$/);
+    });
+    test('beyond max range', () => {
+      expect(machRangeText(mkResult([900, 800]), 1)).toBe('Beyond max range');
+    });
+    test('already below at muzzle', () => {
+      expect(machRangeText(mkResult([300, 250]), 1)).toBe('At muzzle');
+    });
+    test('empty points are beyond range', () => {
+      expect(machRangeText({ request: {}, points: [] }, 1)).toBe('Beyond max range');
+    });
+  });
+
+  describe('stat cards, table, exports include Mach', () => {
+    const results = [mkResult([600, 500, 400, 300])];
+    test('stat card shows transonic and subsonic', () => {
+      const wrap = document.createElement('div');
+      renderStatCards(results, wrap);
+      expect(wrap.textContent).toMatch(/transonic \(Mach 1\.2, ambient\)/);
+      expect(wrap.textContent).toMatch(/subsonic \(Mach 1\.0, ambient\)/);
+      expect(wrap.textContent).toMatch(/\d+ m\s+subsonic/);
+    });
+    test('table row has Mach cell', () => {
+      document.body.innerHTML = '<table id="dataTable"><thead><tr></tr></thead><tbody id="tableBody"></tbody></table>';
+      renderTable(results, 'metric');
+      expect(document.getElementById('tableBody').textContent).toContain('1.76'); // 600/340.3
+    });
+    describe('exports', () => {
+      let blobs;
+      beforeEach(() => {
+        blobs = [];
+        global.URL.createObjectURL = jest.fn(b => { blobs.push(b); return 'blob:x'; });
+        global.URL.revokeObjectURL = jest.fn();
+        HTMLAnchorElement.prototype.click = jest.fn();
+      });
+      const text = b => new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsText(b); });
+      test('CSV', async () => {
+        exportCSV(results, computeAdjustments, 'metric');
+        const t = await text(blobs[0]);
+        expect(t.split('\n')[0]).toMatch(/,Mach$/);
+        expect(t.split('\n')[1]).toMatch(/,1\.76$/);
+      });
+      test('Markdown', async () => {
+        exportMarkdown(results, { computeAdjustments, escapeHtml });
+        const t = await text(blobs[0]);
+        expect(t).toContain('| Mach |');
+        expect(t).toMatch(/\| 1\.76 \|/);
+      });
+      test('JSON', async () => {
+        exportJSON(results);
+        const parsed = JSON.parse(await text(blobs[0]));
+        expect(parsed[0].points[0].mach).toBe(1.76);
+        expect(results[0].points[0].mach).toBeUndefined();
+      });
+    });
+  });
+});

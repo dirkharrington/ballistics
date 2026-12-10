@@ -238,7 +238,7 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | Functions | 100 % |
 | Lines | 100 % |
 
-### Test suites (56 Jest unit suites + 6 Puppeteer E2E suites)
+### Test suites (51 Jest unit suites + 6 Puppeteer E2E suites)
 
 | File | What it covers |
 |---|---|
@@ -252,8 +252,7 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/physics/los-reference.js` | Test helper: independent full-RK4 reference integrator used by line-of-sight & Coriolis tests |
 | `tests/ballistics.test.js` | Core UI orchestration, delegated sidebar events, auto-compute, simulation queue & roving nav |
 | `tests/ballistics-init.test.js` | Initialization, first-visit defaults, physics notice lifecycle & input debounce/persistence |
-| `tests/ballistics-selection.test.js` | Bullet catalog selection, search, quick-filter chips, recent combos & unit sync |
-| `tests/ballistics-profiles.test.js` | Profile selector bar wiring, click settings & unit-system state integration |
+| `tests/ballistics-selection.test.js` | Bullet catalog selection, search, quick-filter chips, recent combos, unit sync & profile selector bar wiring |
 | `tests/ballistics-custom-form.test.js` | Custom bullet drawer validation, CRUD wiring & truing save integration |
 | `tests/ballistics-render.test.js` & `tests/ballistics-cards.test.js` | Tool-tab flush wiring, FRHP/range-card/drag-preview lazy loading, `lastReq` & stale-card guards |
 | `tests/ballistics-io-tabs.test.js` | Tab switching, keyboard navigation & lazy chunk loading (`io`, `tools`, `drag-csv`, `sweep`, `view3d`) |
@@ -264,13 +263,13 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/range-card.test.js` | Printable range card formatting, provenance checks, continuation rows & print isolation |
 | `tests/effective-range.test.js` & `tests/effective-range-card.test.js` | Effective range threshold solver & card UI rendering across 37 bullets |
 | `tests/frhp.test.js` | First-round hit probability (FRHP) dispersion model & card rendering |
-| `tests/prefs.test.js` & `tests/clicks.test.js` | Preference persistence, theme toggle, click presets, toast & aria-live helpers |
+| `tests/prefs.test.js` | Preference persistence, theme toggle, click presets, toast & aria-live helpers |
 | `tests/units.test.js` & `tests/elev-display.test.js` | Metric / Imperial converters, drift-free input helpers & elevation unit formatting |
 | `tests/profiles.test.js` & `tests/param-schema.test.js` | Named rifle profile CRUD & normalized input schema |
 | `tests/custom-bullets.test.js` & `tests/import-migrate.test.js` | Custom bullet CRUD, persistence & legacy `bv_customRounds` migration |
 | `tests/bullet-catalog.test.js` & `tests/drag-tables.test.js` | Build-time `catalog-projection.cjs` & `physics-tables-projection.cjs` YAML projections |
 | `tests/sw.test.js` | Service Worker install, immutable chunk copy, navigation preload & fetch intercept |
-| `tests/tools.test.js`, `tests/mach.test.js`, `tests/mv-sens.test.js`, `tests/mv-truing.test.js`, `tests/wind-direction.test.js` | DOPE card, MPBR/BC/MV truing, MOA/MRAD, Mach, MV temp sensitivity & wind clock converters |
+| `tests/tools.test.js` & `tests/wind-direction.test.js` | DOPE card, MPBR/BC/MV truing, MOA/MRAD, Mach, MV temp sensitivity & wind clock converters |
 | `tests/io.test.js`, `tests/provenance.test.js`, `tests/presets.test.js` | CSV/JSON/Markdown/PNG export, sanitized JSON import, provenance & preset checks |
 | `tests/url-state.test.js` | URL-encoded state round-trips |
 | `tests/drag-csv.test.js` & `tests/drag-preview.test.js` | Custom `Mach,CD` CSV drag table parsing, validation & preview chart |
@@ -340,12 +339,12 @@ ballistics/
 │       ├── favicon.svg
 │       └── manifest.json
 │
-├── tests/                             # 56 Jest unit & 6 Puppeteer E2E suites
+├── tests/                             # 51 Jest unit & 6 Puppeteer E2E suites
 │   ├── helpers/
 │   │   ├── dom-fixture.js             # Shared real app/index.html DOM mount & reset helpers
 │   │   └── physics-fixture.js         # Shared physics test constants & bracket assertions
 │   ├── physics-engine.test.js         # (+ physics-solvers, physics-truing-atmo, physics-adr011, physics-los, physics-accuracy)
-│   ├── ballistics.test.js             # (+ ballistics-{cards,custom-form,init,io-tabs,profiles,render,selection,share})
+│   ├── ballistics.test.js             # (+ ballistics-{cards,custom-form,init,io-tabs,render,selection,share})
 │   ├── physics/
 │   │   ├── engine-async.test.ts
 │   │   └── packed-points.test.ts
