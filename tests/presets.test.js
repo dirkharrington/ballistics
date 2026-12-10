@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 const { ATMOSPHERIC_PRESETS } = require('../app/presets.js');
 
 describe('ATMOSPHERIC_PRESETS', () => {

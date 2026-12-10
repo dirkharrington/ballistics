@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 // ELEV-2: result-file versions and legacy migration (contract §6, tests I1–I17, I20).
 // Every number here is stored data from an older export or is computed by hand from the
 // contract's rules. Nothing depends on the current physics engine or the golden fixture.

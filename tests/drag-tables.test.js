@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 'use strict';
 
 // S25-13: read-only reference Cd curves (contract s25-13-drag-preview.md §8.1)

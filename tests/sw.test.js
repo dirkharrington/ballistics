@@ -1,5 +1,5 @@
 /**
- * @jest-environment node
+ * @jest-environment ./tests/helpers/jest-env-node.cjs
  */
 // Tests for app/sw.js
 // Use Node environment: Node 18+ has built-in Response/fetch; sw.js doesn't need DOM.

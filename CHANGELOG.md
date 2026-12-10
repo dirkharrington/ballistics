@@ -6,6 +6,7 @@ All notable changes are documented here following [Keep a Changelog](https://kee
 
 ### Added
 
+- Mutation testing with StrykerJS on the physics engine, import/export, share URLs, custom bullets, drag CSV and DOPE code: `npm run test:mutation`, and a nightly workflow (one job per module, not a PR gate) that uploads the report. Baseline score 80.94 %, recorded per module in BACKLOG.md. (TEST-1)
 - Interactive lazy-loaded Three.js **3D View** (`#tab-3d`, `app/view3d.js`, `app/view3d-math.js`, `app/view3d-loader.js`): Mach-regime-colored 3D trajectory tube (`+X` right / `+Y` up / `-Z` downrange), dashed optical line-of-sight, downrange target plate + wind vector indicator, ghost multi-round overlays & milestones, 5 camera presets with `300 ms` easing (`prefers-reduced-motion` aware) + `OrbitControls`, `bv_view3dScale` exaggeration (`Auto` / `1×` / `10×` / `25×`), projectile playback + range scrubber + telemetry HUD (`textContent`-only), light/dark + Metric/Imperial sync, PNG export, WebGL fallback, and isolated `three` bundle chunk excluded from SW precache (`S28-1`–`S28-9`).
 - `knip` dead-code / unused-export / phantom-dependency gate integrated into CI and `npm run knip`, plus `scripts/check-unused-locals.cjs` check on JS/TS modules (`S16`–`S22`).
 - `G5` drag model selection, reactive `MODEL` status pill (with G1 fallback tooltip), incremental Chart.js diffing, and Recent Combinations quick-reselect (`HIST-1`).

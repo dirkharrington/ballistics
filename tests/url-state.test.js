@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 const {
   URL_PARAM_KEYS, URL_BULLET_KEY, MAX_URL_BULLETS,
   encodeState, decodeState, mergeIntoSearch,

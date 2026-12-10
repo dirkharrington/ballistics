@@ -4,3 +4,7 @@ coverage/
 .jest-cache/
 .claude/
 **/.DS_Store
+
+# Mutation testing (TEST-1)
+.stryker-tmp/
+reports/

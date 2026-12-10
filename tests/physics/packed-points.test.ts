@@ -1,4 +1,4 @@
-/** @jest-environment node */
+/** @jest-environment ./tests/helpers/jest-env-node.cjs */
 import { POINT_STRIDE, packPoints, unpackPoints, packEnergySamples } from '../../app/physics/packed-points.ts';
 import { simulate } from '../../app/physics/engine.ts';
 import type { TrajectoryPoint } from '../../app/physics/types.ts';
