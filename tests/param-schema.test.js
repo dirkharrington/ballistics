@@ -25,19 +25,9 @@ describe('param-schema constants', () => {
 });
 
 describe('isNumericParamValid', () => {
-  test('validates strictMin and inclusive bounds plus unknown/non-finite inputs', () => {
+  // Bounds for every rule: tests/param-boundaries.test.js (TEST-4).
+  test('rejects a key with no rule', () => {
     expect(isNumericParamValid('unknown', 10)).toBe(false);
-    expect(isNumericParamValid('zero', '100')).toBe(false);
-    expect(isNumericParamValid('zero', NaN)).toBe(false);
-    expect(isNumericParamValid('zero', 0)).toBe(false);
-    expect(isNumericParamValid('zero', 0.1)).toBe(true);
-    expect(isNumericParamValid('zero', 3000)).toBe(true);
-    expect(isNumericParamValid('zero', 3000.1)).toBe(false);
-
-    expect(isNumericParamValid('wind', -0.1)).toBe(false);
-    expect(isNumericParamValid('wind', 0)).toBe(true);
-    expect(isNumericParamValid('wind', 200)).toBe(true);
-    expect(isNumericParamValid('wind', 200.1)).toBe(false);
   });
 });
 

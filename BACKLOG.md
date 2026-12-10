@@ -4294,9 +4294,13 @@ Global coverage stays at 100/100/100/100 (decision of 8 Dec 2026): no per-path r
 
 ---
 
-### TEST-4 · Schema-driven parameter tests and the engine/schema parity decision · Test / Physics · Size S [Should Have]
+### ~~TEST-4 · Schema-driven parameter tests and the engine/schema parity decision · Test / Physics · Size S [Should Have]~~ ✅ Done
 
-Generate one boundary table from `REQUIRED_/OPTIONAL_NUMERIC_PARAMS` (`app/param-schema.js`) for `physics-engine`, `url-state` and profile validation, with one delegation test per consumer. `validate()` in `app/physics/engine.ts` keeps its own bounds that differ from the schema (sight height ≤ 150 mm accepts 0 and negatives; no upper limit on wind or altitude). Not reachable from the UI today; add a parity test so each difference is deliberate, or have the engine read the schema.
+`tests/param-boundaries.test.js` builds one boundary table from `REQUIRED_/OPTIONAL_NUMERIC_PARAMS` (each edge, one step either side, ±1e9, NaN, ±Infinity and a numeric string) and runs it against `isNumericParamValid`, share-URL decoding (`decodeState`; `windDir` limited to the 8 cardinal steps), saved-profile validation (`isValidProfile`) and the engine's `validate()`.
+
+**Decision: parity test, the engine keeps its own bounds.** The engine matches the schema everywhere except three differences, each listed with the contract that makes it deliberate: wind has no upper limit (`contracts/spa1-ts-engine.md` rule 7), altitude has no upper limit (`contracts/engine-accuracy.md` D7), and sight height accepts 0 and negatives (`contracts/spa1-ts-engine.md`). Having the engine read the schema would change those contracts, which needs the architect. An unlisted difference, or a listed one that stops occurring, fails the test; a new schema key must be mapped to an engine field or marked UI-only (`mvSens`, `clickValueCustom`). Only a `TrajectoryInputError` naming the field under test counts as a rejection, since an extreme accepted value can still make the zero unreachable.
+
+The per-key URL boundary tests in `tests/url-state.test.js` and the bound checks in `tests/param-schema.test.js` were folded into the table. Jest 2,712 → 2,729 tests (37 added, 20 removed); coverage stays 100/100/100/100; `istanbul ignore` count stays 17. Checked by breaking each consumer in turn (engine temperature limit, an engine wind limit, profile range checks, URL validation, a schema `strictMin`): each break fails the new tests.
 
 ---
 
