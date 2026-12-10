@@ -23,7 +23,6 @@ jest.mock('../app/physics/engine-async.ts', () => {
     prewarmPhysicsWorker: jest.fn(),
   };
 });
-const { simulate } = require('../app/physics/engine.ts');
 const { simulateAsync, energyProfileAsync } = require('../app/physics/engine-async.ts');
 const { packEnergySamples } = require('../app/physics/packed-points.ts');
 const { _setCharts } = require('../app/charts.js');

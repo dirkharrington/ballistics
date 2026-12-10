@@ -9,16 +9,17 @@ const { Worker } = require('worker_threads');
 const WORKER_CODE = `
 const fs = require('fs');
 const { parentPort, workerData } = require('worker_threads');
-const babelJest = require(workerData.babelJestPath);
-const transformer = (babelJest.default || babelJest).createTransformer();
+const babel = require(workerData.babelCorePath);
 
 parentPort.on('message', task => {
   try {
     const src = fs.readFileSync(task.absPath, 'utf8');
-    const out = transformer.process(src, task.absPath, {
-      config: workerData.projectCfg,
-      configString: '',
-      instrument: task.instrument,
+    const out = babel.transformSync(src, {
+      filename: task.absPath,
+      cwd: workerData.rootDir,
+      plugins: task.instrument
+        ? [[workerData.istanbulPath, { cwd: workerData.rootDir, exclude: [] }]]
+        : [],
     });
     fs.writeFileSync(task.outPath, out.code, 'utf8');
     parentPort.postMessage({ ok: true });
@@ -42,12 +43,6 @@ function collectFiles(rootDir) {
   const physDir = path.join(rootDir, 'app/physics');
   for (const name of fs.readdirSync(physDir)) {
     if (name.endsWith('.ts') && !name.endsWith('.d.ts')) files.push(`app/physics/${name}`);
-  }
-  const physTestDir = path.join(rootDir, 'tests/physics');
-  if (fs.existsSync(physTestDir)) {
-    for (const name of fs.readdirSync(physTestDir)) {
-      if (name.endsWith('.test.ts')) files.push(`tests/physics/${name}`);
-    }
   }
   return files;
 }
@@ -74,19 +69,16 @@ module.exports = async function jestRunPrecompile(globalConfig, projectConfig) {
     const instrument = collectCov && covSet.has(relPath);
     return {
       absPath,
+      size: fs.statSync(absPath).size,
       instrument,
       outPath: outKeyPath(outDir, absPath, instrument),
     };
-  });
+  }).sort((a, b) => b.size - a.size);
 
-  const workerCount = Math.min(tasks.length, Math.max(2, Math.min(10, os.cpus().length - 2)));
+  const workerCount = Math.min(tasks.length, Math.max(2, Math.min(4, os.cpus().length - 2)));
   if (!process.env.NODE_ENV) process.env.NODE_ENV = 'test';
-  const projectCfg = {
-    rootDir,
-    cwd: (projectConfig && projectConfig.cwd) || rootDir,
-    coverageProvider: (projectConfig && projectConfig.coverageProvider) || 'babel',
-  };
-  const babelJestPath = require.resolve('babel-jest');
+  const babelCorePath = require.resolve('@babel/core');
+  const istanbulPath = require.resolve('babel-plugin-istanbul');
 
   let idx = 0;
   await Promise.all(
@@ -94,7 +86,7 @@ module.exports = async function jestRunPrecompile(globalConfig, projectConfig) {
       const worker = new Worker(WORKER_CODE, {
         eval: true,
         env: { ...process.env, NODE_ENV: process.env.NODE_ENV || 'test' },
-        workerData: { babelJestPath, projectCfg },
+        workerData: { babelCorePath, istanbulPath, rootDir },
       });
       const dispatchNext = () => {
         if (idx >= tasks.length) {
