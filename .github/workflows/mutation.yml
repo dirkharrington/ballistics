@@ -34,6 +34,8 @@ jobs:
       STRYKER_MODULE: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Node
         id: setup-node
@@ -42,9 +44,11 @@ jobs:
           node-version: '24.22.3'
 
       # Same key as ci.yml: restored only on an exact lockfile + Node version match.
-      - name: Cache node_modules
+      # Restore only: this job runs mutated code, so it must never save the
+      # node_modules cache that ci.yml builds and deploys from.
+      - name: Restore node_modules
         id: nm-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: node_modules
           key: ${{ runner.os }}-node-${{ steps.setup-node.outputs.node-version }}-nm-${{ hashFiles('package-lock.json') }}

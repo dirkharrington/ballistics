@@ -124,9 +124,37 @@ describe('Documentation links, contract references, and CI workflow invariants (
     expect(matrix).toEqual(keys);
     expect(wf).toMatch(/STRYKER_MODULE: \$\{\{ matrix\.module \}\}/);
     expect(wf).toMatch(/^permissions:\n\s+contents: read\n/m);
+    expect(wf.match(/^\s*permissions:/gm)).toHaveLength(1);
+    expect(wf).not.toMatch(/:\s*write/);
+    expect(wf).toMatch(/persist-credentials: false/);
+    // node_modules is restore-only here: ci.yml builds and deploys from that cache.
+    for (const step of wf.split(/\n\s+- /).filter((st) => /path: node_modules\n/.test(st))) {
+      expect(step).toMatch(/uses: actions\/cache\/restore@[0-9a-f]{40}/);
+    }
+    expect(wf.split(/\n\s+- /).filter((st) => /path: node_modules\n/.test(st))).toHaveLength(1);
     expect(wf).not.toMatch(/pull_request|push:/);
     for (const uses of wf.match(/uses: \S+/g)) expect(uses).toMatch(/@[0-9a-f]{40}$/);
     const nodeVersions = (s) => [...s.matchAll(/node-version: '([^']+)'/g)].map((m) => m[1]);
     expect(new Set([...nodeVersions(ci), ...nodeVersions(wf)]).size).toBe(1);
+  });
+
+  test('the Stryker line range for app/tools.js still starts at MOA / MRAD and ends before the BC back-calculator (TEST-1)', () => {
+    const config = fs.readFileSync(path.join(ROOT, 'stryker.config.mjs'), 'utf8');
+    const [, from, to] = config.match(/'app\/tools\.js:(\d+)-(\d+)'/).map(Number);
+    const lines = fs.readFileSync(path.join(ROOT, 'app/tools.js'), 'utf8').split('\n');
+    expect(lines[from - 1]).toMatch(/^\/\/ ── MOA \/ MRAD /);
+    expect(lines[to]).toMatch(/^\/\/ ── BC Back-Calculator /);
+  });
+
+  test('no test file uses the stock node environment, which reports no per-test coverage to Stryker (TEST-1)', () => {
+    const offenders = [];
+    (function walk(dir) {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (/\.(js|ts|cjs|mjs)$/.test(entry.name) && /@jest-environment\s+node\b/.test(fs.readFileSync(full, 'utf8'))) offenders.push(path.relative(ROOT, full));
+      }
+    })(path.join(ROOT, 'tests'));
+    expect(offenders).toEqual([]);
   });
 });

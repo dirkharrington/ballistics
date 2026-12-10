@@ -46,6 +46,9 @@ export default {
   // tsconfig.json only has relative in-repo paths, and Jest strips types with Babel
   // without reading it. Naming a file that doesn't exist makes Stryker skip the step.
   tsconfigFile: 'stryker-skip-tsconfig-rewrite.json',
+  // Stryker does not read .gitignore: keep local agent state, build output and
+  // caches out of its sandbox copy.
+  ignorePatterns: ['.claude', 'coverage', 'dist', '.jest-cache', 'reports'],
   tempDirName: '.stryker-tmp',
   cleanTempDir: 'always',
   // Report only; the nightly job records the score instead of failing on it.
