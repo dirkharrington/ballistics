@@ -206,81 +206,7 @@ describe('decodeState – numeric key validation', () => {
     });
   });
 
-  test('ignores zero below min (≤0)', () => {
-    expect(decodeState('?zero=0').params.zero).toBeUndefined();
-    expect(decodeState('?zero=-1').params.zero).toBeUndefined();
-  });
-
-  test('ignores zero above max (>3000)', () => {
-    expect(decodeState('?zero=3001').params.zero).toBeUndefined();
-  });
-
-  test('accepts zero at boundary (3000)', () => {
-    expect(decodeState('?zero=3000').params.zero).toBe(3000);
-  });
-
-  test('ignores maxRange above max (>5000)', () => {
-    expect(decodeState('?maxRange=5001').params.maxRange).toBeUndefined();
-  });
-
-  test('accepts maxRange at boundary (5000)', () => {
-    expect(decodeState('?maxRange=5000').params.maxRange).toBe(5000);
-  });
-
-  test('ignores wind above max (>200)', () => {
-    expect(decodeState('?wind=201').params.wind).toBeUndefined();
-  });
-
-  test('accepts wind=0', () => {
-    expect(decodeState('?wind=0').params.wind).toBe(0);
-  });
-
-  test('ignores altitude above max (>10000)', () => {
-    expect(decodeState('?altitude=10001').params.altitude).toBeUndefined();
-  });
-
-  test('accepts altitude=0', () => {
-    expect(decodeState('?altitude=0').params.altitude).toBe(0);
-  });
-
-  test('ignores temp below min (<-50)', () => {
-    expect(decodeState('?temp=-51').params.temp).toBeUndefined();
-  });
-
-  test('ignores temp above max (>60)', () => {
-    expect(decodeState('?temp=61').params.temp).toBeUndefined();
-  });
-
-  test('accepts temp=-50 and temp=60', () => {
-    expect(decodeState('?temp=-50').params.temp).toBe(-50);
-    expect(decodeState('?temp=60').params.temp).toBe(60);
-  });
-
-  test('ignores step above max (>500)', () => {
-    expect(decodeState('?step=501').params.step).toBeUndefined();
-  });
-
-  test('ignores step=0', () => {
-    expect(decodeState('?step=0').params.step).toBeUndefined();
-  });
-
-  test('ignores sightHeight=0', () => {
-    expect(decodeState('?sightHeight=0').params.sightHeight).toBeUndefined();
-  });
-
-  test('accepts sightHeight at max (150)', () => {
-    expect(decodeState('?sightHeight=150').params.sightHeight).toBe(150);
-  });
-
-  test('accepts angle at boundaries (-45 and 45)', () => {
-    expect(decodeState('?angle=-45').params.angle).toBe(-45);
-    expect(decodeState('?angle=45').params.angle).toBe(45);
-  });
-
-  test('ignores angle outside bounds', () => {
-    expect(decodeState('?angle=-46').params.angle).toBeUndefined();
-    expect(decodeState('?angle=46').params.angle).toBeUndefined();
-  });
+  // Range boundaries for every numeric key: tests/param-boundaries.test.js (TEST-4).
 });
 
 describe('decodeState – windDir validation', () => {
@@ -457,24 +383,6 @@ describe('ENH-2: pressureHpa, humidityPercent, and includeEotvos URL state', () 
     expect(new URLSearchParams(encodeState({ ...BASE_STATE, includeEotvos: true })).get('includeEotvos')).toBe('1');
     expect(new URLSearchParams(encodeState({ ...BASE_STATE, includeEotvos: false })).has('includeEotvos')).toBe(false);
     expect(new URLSearchParams(encodeState({ ...BASE_STATE, includeEotvos: null })).has('includeEotvos')).toBe(false);
-  });
-
-  test('validates pressureHpa within [500, 1100]', () => {
-    expect(decodeState('?pressureHpa=500').params.pressureHpa).toBe(500);
-    expect(decodeState('?pressureHpa=1013.25').params.pressureHpa).toBe(1013.25);
-    expect(decodeState('?pressureHpa=1100').params.pressureHpa).toBe(1100);
-    expect(decodeState('?pressureHpa=499.9').params.pressureHpa).toBeUndefined();
-    expect(decodeState('?pressureHpa=1100.1').params.pressureHpa).toBeUndefined();
-    expect(decodeState('?pressureHpa=bad').params.pressureHpa).toBeUndefined();
-  });
-
-  test('validates humidityPercent within [0, 100]', () => {
-    expect(decodeState('?humidityPercent=0').params.humidityPercent).toBe(0);
-    expect(decodeState('?humidityPercent=55.5').params.humidityPercent).toBe(55.5);
-    expect(decodeState('?humidityPercent=100').params.humidityPercent).toBe(100);
-    expect(decodeState('?humidityPercent=-0.1').params.humidityPercent).toBeUndefined();
-    expect(decodeState('?humidityPercent=100.1').params.humidityPercent).toBeUndefined();
-    expect(decodeState('?humidityPercent=bad').params.humidityPercent).toBeUndefined();
   });
 
   test('decodes includeEotvos "1"/"true" -> true, "0"/"false" -> false, ignores others', () => {
