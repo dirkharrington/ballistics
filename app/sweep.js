@@ -1,3 +1,4 @@
+import { requireEl, optionalEl } from './dom.js';
 import { applyMvSensitivity } from './mv-sens.js';
 import { simulateAsync } from './physics/engine-async.ts';
 import { TrajectoryInputError } from './physics/errors.ts';
@@ -130,10 +131,10 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
     subtitle += ` · ${N} rounds`;
   }
 
-  document.getElementById('emptyState').style.display = 'none';
-  const rc = document.getElementById('resultsContainer');
+  requireEl('emptyState').style.display = 'none';
+  const rc = requireEl('resultsContainer');
   rc.style.display = 'flex';
-  const cc = document.getElementById('chartContainer');
+  const cc = requireEl('chartContainer');
 
   resetCrosshairState();
   _resetReadoutCache();
@@ -204,13 +205,13 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
 
   const { charts } = _getChartState();
   const canReuse = SWEEP_CHART_IDS.every(id =>
-    charts[id] && document.getElementById(id) &&
+    charts[id] && optionalEl(id) &&
     _getChartMeta(id).sweepMode === mode,
   );
 
   if (canReuse) {
     sweepDefs.forEach(def => {
-      const subEl = document.getElementById(def.id).closest('.chart-panel').querySelector('.chart-subtitle');
+      const subEl = requireEl(def.id).closest('.chart-panel').querySelector('.chart-subtitle');
       subEl.textContent = subtitle;
       const meta = _getChartMeta(def.id);
       const datasets = buildSweepDatasets(def, mode === 'multi' ? meta.sweepHidden : null);
@@ -254,7 +255,7 @@ export async function renderSweepCharts(sweepResultsList, sweepParam, { onExport
     const datasets = buildSweepDatasets(def, sweepHidden);
     const meta = { results: sweepResultsList, unitSystem: sys, sweepMode: mode };
     if (mode === 'multi') meta.sweepHidden = sweepHidden;
-    const canvas = document.getElementById(def.id);
+    const canvas = requireEl(def.id);
     const cfg = buildChartConfig(def, datasets, sweepResultsList, { unitSystem: sys });
     if (mode === 'multi') {
       // Chart.js calls generateLabels inside the constructor, before _setChartEntry,
@@ -312,32 +313,32 @@ export async function runSweep({
   if (!selectedIds || selectedIds.size === 0) return;
   _setSimulationError(null);
   const sys        = normalizeUnitSystem(unitSystem);
-  const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
-  const btn        = document.getElementById('sweepBtn');
-  if (btn) btn.querySelector('span').textContent = '⏳ SWEEPING...';
+  const sweepParam = requireEl('sweepParam').value;
+  const btn        = requireEl('sweepBtn');
+  btn.querySelector('span').textContent = '⏳ SWEEPING...';
 
   const ids = [...selectedIds];
 
   const base = lastReq ?? {
     bulletIds:            ids,
-    zeroRangeMeters:      readMetricInputValue(document.getElementById('zeroRange'), 'range', sys),
-    maxRangeMeters:       readMetricInputValue(document.getElementById('maxRange'), 'range', sys),
-    stepMeters:           readMetricInputValue(document.getElementById('step'), 'step', sys),
-    windSpeedKph:         readMetricInputValue(document.getElementById('windSpeed'), 'windSpeed', sys),
-    windDirectionDeg:     +document.getElementById('windDir').value,
-    altitudeMeters:       readMetricInputValue(document.getElementById('altitude'), 'altitude', sys),
-    temperatureC:         readMetricInputValue(document.getElementById('temperature'), 'temp', sys),
-    sightHeightMm:        readMetricInputValue(document.getElementById('sightHeight'), 'sightHeight', sys),
-    shootingAngleDegrees: +document.getElementById('shootingAngle').value,
-    dragModel:            document.getElementById('dragModel').value,
-    mvSensMps:            readMetricInputValue(document.getElementById('mvSens'), 'mvSens', sys, 0),
+    zeroRangeMeters:      readMetricInputValue(requireEl('zeroRange'), 'range', sys),
+    maxRangeMeters:       readMetricInputValue(requireEl('maxRange'), 'range', sys),
+    stepMeters:           readMetricInputValue(requireEl('step'), 'step', sys),
+    windSpeedKph:         readMetricInputValue(requireEl('windSpeed'), 'windSpeed', sys),
+    windDirectionDeg:     +requireEl('windDir').value,
+    altitudeMeters:       readMetricInputValue(requireEl('altitude'), 'altitude', sys),
+    temperatureC:         readMetricInputValue(requireEl('temperature'), 'temp', sys),
+    sightHeightMm:        readMetricInputValue(requireEl('sightHeight'), 'sightHeight', sys),
+    shootingAngleDegrees: +requireEl('shootingAngle').value,
+    dragModel:            requireEl('dragModel').value,
+    mvSensMps:            readMetricInputValue(requireEl('mvSens'), 'mvSens', sys, 0),
   };
 
   // Resolve bullets (filter out missing/null)
   const bullets = ids.map(id => [id, getBulletById?.(id)]).filter(([, b]) => b);
 
   if (bullets.length === 0) {
-    if (btn) btn.querySelector('span').textContent = 'SWEEP';
+    btn.querySelector('span').textContent = 'SWEEP';
     return;
   }
 
@@ -359,7 +360,7 @@ export async function runSweep({
       );
     } catch (err) {
       if (err?.name === 'AbortError') return;
-      if (btn) btn.querySelector('span').textContent = 'SWEEP';
+      btn.querySelector('span').textContent = 'SWEEP';
       /* istanbul ignore else -- simulate only throws TrajectoryInputError */
       if (err instanceof TrajectoryInputError) console.warn('[sweep]', err.message);
       return;
@@ -370,9 +371,8 @@ export async function runSweep({
     await renderSweepCharts(results, sweepParam, { onExportPNG, unitSystem: sys, signal });
     if (signal.aborted) return;
 
-    if (btn) btn.querySelector('span').textContent = 'SWEEP';
-    const clearBtn = document.getElementById('clearSweepBtn');
-    if (clearBtn) clearBtn.style.display = 'block';
+    btn.querySelector('span').textContent = 'SWEEP';
+    requireEl('clearSweepBtn').style.display = 'block';
     return;
   }
 
@@ -435,14 +435,13 @@ export async function runSweep({
 
   const final = slots.filter(Boolean);
   if (final.length === 0) {
-    if (btn) btn.querySelector('span').textContent = 'SWEEP';
+    btn.querySelector('span').textContent = 'SWEEP';
     return;
   }
 
   onSweepStateChange?.(true, final);
-  if (btn) btn.querySelector('span').textContent = 'SWEEP';
-  const clearBtn = document.getElementById('clearSweepBtn');
-  if (clearBtn) clearBtn.style.display = 'block';
+  btn.querySelector('span').textContent = 'SWEEP';
+  requireEl('clearSweepBtn').style.display = 'block';
 }
 
 /** Cancel any running sweep, exit sweep mode and re-render the previous results if present. */
@@ -456,11 +455,9 @@ export async function clearSweep({
   _activeClear?.abort();
   const clearController = new AbortController();
   _activeClear = clearController;
-  const sweepBtnLabel = document.getElementById('sweepBtn')?.querySelector('span');
-  if (sweepBtnLabel) sweepBtnLabel.textContent = 'SWEEP';
+  requireEl('sweepBtn').querySelector('span').textContent = 'SWEEP';
   onSweepStateChange?.(false, null);
-  const clearBtn = document.getElementById('clearSweepBtn');
-  if (clearBtn) clearBtn.style.display = 'none';
+  requireEl('clearSweepBtn').style.display = 'none';
   if (lastResults.length && renderResults) {
     await renderResults(lastResults, lastReq ?? {}, clearController.signal);
     return;
@@ -468,9 +465,7 @@ export async function clearSweep({
   // Nothing to go back to (Sweep was run before any simulation): drop the sweep charts.
   resetCrosshairState();
   destroyCharts();
-  document.getElementById('chartContainer')?.replaceChildren();
-  const emptyState = document.getElementById('emptyState');
-  if (emptyState) emptyState.style.display = '';
-  const resultsContainer = document.getElementById('resultsContainer');
-  if (resultsContainer) resultsContainer.style.display = 'none';
+  requireEl('chartContainer').replaceChildren();
+  requireEl('emptyState').style.display = '';
+  requireEl('resultsContainer').style.display = 'none';
 }

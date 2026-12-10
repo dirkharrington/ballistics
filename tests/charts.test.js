@@ -7,6 +7,7 @@ const {
 
 HTMLCanvasElement.prototype.getContext = jest.fn(() => ({}));
 
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 const {
   BULLET_COLORS, HEX_COLOR_RE, colorFor,
   TRAJECTORY_CHART_IDS, CHART_LOAD_ERROR_MSG,
@@ -23,33 +24,9 @@ const {
 } = require('../app/charts.js');
 
 function buildChartsDOM() {
-  document.body.innerHTML = `
-    <span id="modelStatus">MODEL: G1</span>
-    <div id="simulationError" hidden></div>
-    <div id="emptyState" style="display:block"></div>
-    <div id="resultsContainer" style="display:none">
-      <div id="chartContainer"></div>
-      <div id="rangeReadout" style="display:none">
-        <span id="readoutRange">— m</span>
-        <button type="button" id="readoutPin" aria-pressed="false">PIN</button>
-        <table class="readout-table">
-          <thead>
-            <tr>
-              <th>Round</th>
-              <th>Drop</th>
-              <th>Elev</th>
-              <th>Velocity</th>
-              <th>Energy</th>
-              <th>Wind</th>
-              <th id="readoutSpinHeader" hidden>Spin Drift</th>
-              <th id="readoutCorHeader" hidden>Coriolis</th>
-            </tr>
-          </thead>
-          <tbody id="readoutBody"></tbody>
-        </table>
-      </div>
-    </div>
-  `;
+  mountAppDOM();
+  document.getElementById('emptyState').style.display = 'block';
+  document.getElementById('resultsContainer').style.display = 'none';
 }
 
 function makeResult(count = 3, overrides = {}) {
@@ -206,7 +183,7 @@ describe('plugins (annotationPlugin, crosshairPlugin) & touch forwarder', () => 
 });
 
 describe('updateReadout, crosshair sync, IntersectionObserver, and toggleReadoutPin', () => {
-  test('updateReadout handles missing panel, invalid index, sparse points, Elev holdovers, header parity, and cache rebuild', () => {
+  test('updateReadout handles invalid index, sparse points, Elev holdovers, header parity, and cache rebuild', () => {
     const visibleHeaders = () => [...document.querySelectorAll('.readout-table thead th')].filter(th => !th.hidden).length;
     const visibleRowCells = idx => document.querySelectorAll('#readoutBody tr')[idx].querySelectorAll('td').length;
 
@@ -278,17 +255,12 @@ describe('updateReadout, crosshair sync, IntersectionObserver, and toggleReadout
     expect(visibleRowCells(0)).toBe(6);
     expect(document.querySelectorAll('#readoutBody tr')[0].textContent).toContain('-1.1 MOA / -0.3 MRAD');
 
-    // Cache invalidation when tbody changes and missing optional headers
-    document.getElementById('readoutSpinHeader').remove();
-    document.getElementById('readoutCorHeader').remove();
+    // Cache invalidation when tbody changes
     const freshTbody = document.createElement('tbody');
     freshTbody.id = 'readoutBody';
     document.getElementById('readoutBody').replaceWith(freshTbody);
     updateReadout([res], 0);
     expect(freshTbody.querySelectorAll('tr')).toHaveLength(1);
-
-    document.getElementById('rangeReadout').remove();
-    expect(() => updateReadout([res], 0)).not.toThrow();
   });
 
   test('scheduleCrosshairSync coalesces rAF, handles null index, and IntersectionObserver defers hidden redraws', () => {
@@ -734,11 +706,6 @@ describe('chart performance helpers, stat cards, subtitle, buildChartConfig, and
     syncModelPill('G7', false, fakeResults, req);
     const el = document.getElementById('modelStatus');
     expect(el.title).toContain('usr-abc');
-  });
-
-  test('syncModelPill is a no-op when #modelStatus is absent', () => {
-    document.getElementById('modelStatus').remove();
-    expect(() => syncModelPill('G1')).not.toThrow();
   });
 });
 
@@ -1302,6 +1269,36 @@ describe('A11Y-DARK-CONTRAST: chart axis colours', () => {
     stop();
     _applyChartTheme('dark');
     expect(chart.update).toHaveBeenCalledTimes(1);
+  });
+
+  test('renderCharts rebuilds when the charts are registered but their canvases are gone', async () => {
+    await renderCharts([makeResult(3)]);
+    expect(Object.keys(_getChartState().charts)).toEqual(expect.arrayContaining(TRAJECTORY_CHART_IDS));
+    document.getElementById('chartContainer').replaceChildren();
+    expect(document.getElementById('dropChart')).toBeNull();
+    MockChart.mockClear();
+
+    await expect(renderCharts([makeResult(3)])).resolves.toHaveLength(1);
+    expect(MockChart).toHaveBeenCalledTimes(TRAJECTORY_CHART_IDS.length);
+    for (const id of TRAJECTORY_CHART_IDS) expect(document.getElementById(id)).not.toBeNull();
+  });
+
+  test('a registered chart whose canvas was replaced is still themed; only the legend colour stamp is skipped', () => {
+    const chart = {
+      options: { plugins: { legend: { labels: { color: '#000' } } }, scales: {} },
+      update: jest.fn(),
+    };
+    _setCharts({ dropChart: chart });
+    expect(document.getElementById('dropChart')).toBeNull();
+    expect(() => _applyChartTheme('light')).not.toThrow();
+    expect(chart.options.plugins.legend.labels.color).toBe(getChartThemePalette('light').legendColor);
+    expect(chart.update).toHaveBeenCalledWith('none');
+
+    const canvas = document.createElement('canvas');
+    canvas.id = 'dropChart';
+    document.body.append(canvas);
+    _applyChartTheme('dark');
+    expect(canvas.dataset.legendColor).toBe(getChartThemePalette('dark').legendColor);
   });
 
   test('a followed chart without scales is only redrawn', () => {

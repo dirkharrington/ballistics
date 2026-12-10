@@ -3,6 +3,7 @@ import { normalizeUnitSystem, toDisplay, unitLabel } from './units.js';
 import { resultSpeedOfSound, formatMach } from './mach.js';
 import { EXPORT_VERSION, classifyImportedResult } from './import-migrate.js';
 import { isElevationTrusted, isWindTrusted, formatUnverified } from './provenance.js';
+import { optionalEl } from './dom.js';
 
 const MARKDOWN_FOOTER =
   '_Drop is measured from the line of sight (negative = below). Wind drift: positive = right. Format version 2._';
@@ -188,7 +189,8 @@ export function exportMarkdown(results, { computeAdjustments, escapeHtml, unitSy
  * @param {string} chartId
  */
 export function exportPNG(chartId) {
-  const canvas = document.getElementById(chartId);
+  // The canvas is written by a chart render. An export requested before it exists does nothing.
+  const canvas = optionalEl(chartId);
   if (!canvas) return;
   const a = document.createElement('a');
   a.href = canvas.toDataURL('image/png');

@@ -9,6 +9,7 @@ const { readFileSync } = require('fs');
 const { resolve } = require('path');
 const { simulate } = require('../app/physics/engine.ts');
 const { initDopeCard, renderDopeCard } = require('../app/tools.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 
 const BULLET = {
   id: '308-win-168gr', name: '.308 Win', caliber: '.308',
@@ -77,9 +78,7 @@ describe('engine wind drift direction (positive = right)', () => {
 
 describe('DOPE card wind clicks dial into the wind', () => {
   beforeEach(() => {
-    document.body.innerHTML = `
-      <div id="dopeDistanceRow"></div>
-      <table id="dopeTable"></table>`;
+    mountAppDOM();
     history.replaceState(null, '', '/?dopeDistances=[300,600]');
     initDopeCard();
   });

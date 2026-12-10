@@ -18,6 +18,7 @@ const {
   VIEW3D_SCALE_KEY,
 } = require('../app/view3d.js');
 
+const { mountAppFragment } = require('./helpers/dom-fixture.js');
 const threeMock = require('three');
 const { OrbitControls: OrbitControlsMock } = require('three/addons/controls/OrbitControls.js');
 
@@ -44,38 +45,7 @@ const SAMPLE_POINTS = [
 ];
 
 function setupDom() {
-  document.body.innerHTML = `
-    <div id="view3dCameraBar">
-      <button type="button" data-camera-preset="isometric">Isometric</button>
-      <button type="button" data-camera-preset="shooter">Shooter POV</button>
-      <button type="button" data-camera-preset="side">Side Profile</button>
-      <button type="button" data-camera-preset="top">Top-Down</button>
-      <button type="button" data-camera-preset="target">Target View</button>
-    </div>
-    <select id="view3dScaleSelect">
-      <option value="auto" selected>Auto</option>
-      <option value="1">1×</option>
-      <option value="10">10×</option>
-      <option value="25">25×</option>
-    </select>
-    <button type="button" id="view3dResetCamBtn">Reset</button>
-    <button type="button" id="view3dExportPngBtn">PNG</button>
-    <div id="view3dViewport" tabindex="0">
-      <div id="view3dEmpty">Select rounds to view 3D trajectory</div>
-      <div id="view3dFallback" hidden>WebGL unavailable</div>
-      <div id="view3dHud" hidden></div>
-    </div>
-    <span id="view3dScaleBadge">Scale: Auto</span>
-    <button type="button" id="view3dPlayBtn" aria-pressed="false">▶ Play</button>
-    <select id="view3dSpeedSelect">
-      <option value="1">1×</option>
-      <option value="0.25" selected>0.25×</option>
-      <option value="0.1">0.1×</option>
-      <option value="bad">bad</option>
-    </select>
-    <input type="range" id="view3dScrubber" min="0" max="1000" value="0">
-    <span id="view3dScrubLabel">0 m</span>
-  `;
+  mountAppFragment('view3dPanel');
 }
 
 describe('S28-4 view3d Three.js scene renderer', () => {
@@ -85,10 +55,10 @@ describe('S28-4 view3d Three.js scene renderer', () => {
   let mock2dCtx;
 
   beforeEach(() => {
+    setupDom();
     destroyView3D();
     localStorage.clear();
     delete document.documentElement.dataset.theme;
-    setupDom();
     mock2dCtx = {
       clearRect: jest.fn(),
       fillText: jest.fn(),
@@ -133,11 +103,6 @@ describe('S28-4 view3d Three.js scene renderer', () => {
   });
 
   test('initView3D shows #view3dFallback gracefully when WebGL is absent or WebGLRenderer throws', () => {
-    document.getElementById('view3dViewport').remove();
-    expect(initView3D()).toBe(false);
-    expect(renderView3D([])).toBe(false);
-
-    setupDom();
     HTMLCanvasElement.prototype.getContext = jest.fn(() => null);
     expect(initView3D()).toBe(false);
     expect(document.getElementById('view3dFallback').hidden).toBe(false);
@@ -145,9 +110,6 @@ describe('S28-4 view3d Three.js scene renderer', () => {
     expect(_getView3DState().webglAvailable).toBe(false);
 
     destroyView3D();
-    document.body.innerHTML = '<div id="view3dViewport"></div>';
-    expect(initView3D()).toBe(false);
-
     setupDom();
     HTMLCanvasElement.prototype.getContext = jest.fn(kind => (kind === 'webgl2' ? {} : null));
     jest.spyOn(threeMock, 'WebGLRenderer').mockImplementationOnce(() => {
@@ -161,13 +123,12 @@ describe('S28-4 view3d Three.js scene renderer', () => {
     const origDpr = window.devicePixelRatio;
     Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 0 });
     global.ResizeObserver = undefined;
-    document.body.innerHTML = '<div id="view3dViewport"></div>';
     expect(initView3D()).toBe(true);
     expect(initView3D()).toBe(true);
     expect(_getView3DState().initialized).toBe(true);
     expect(renderView3D([])).toBe(true);
     expect(_getView3DState().activeScale).toBeNull();
-    // Non-empty render without #view3dEmpty or #view3dScaleBadge succeeds cleanly
+    // A non-empty render right after the empty one succeeds cleanly
     expect(renderView3D([makeResult('x', 'Minimal', SAMPLE_POINTS)])).toBe(true);
     Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: origDpr });
 
@@ -221,18 +182,20 @@ describe('S28-4 view3d Three.js scene renderer', () => {
     renderView3D([rSingle], {}, { showOthers: false });
     expect(_getView3DState().focalBulletId).toBe('r3');
 
-    // ResizeObserver handles both non-zero and 0 clientWidth/clientHeight, plus detached viewport
+    // ResizeObserver handles both non-zero and 0 clientWidth/clientHeight
     roCallback();
     Object.defineProperty(viewport, 'clientWidth', { configurable: true, value: 0 });
     Object.defineProperty(viewport, 'clientHeight', { configurable: true, value: 0 });
-    roCallback();
-    viewport.remove();
     roCallback();
 
     destroyView3D();
     destroyView3D();
     expect(_getView3DState().initialized).toBe(false);
     expect(_getView3DState().groupChildCount).toBe(0);
+
+    // A resize notification that arrives after teardown is ignored
+    roCallback();
+    expect(_getView3DState().initialized).toBe(false);
   });
 
   test('handles pauseView3D, resumeView3D, visibilitychange, contextlost/restored, and pagehide', () => {

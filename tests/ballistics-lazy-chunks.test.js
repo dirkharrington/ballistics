@@ -1,6 +1,9 @@
-const {
-  mountAppDOM, setupTestEnv,
-} = require('./helpers/dom-fixture.js');
+// Lazy-chunk wiring tests that load their own copy of app/ballistics.js after
+// jest.resetModules(). They live in their own file because resetModules wipes the
+// module registry: in a shared file, every later test's lazy import() would get fresh
+// chart.js / tools.js / range-card.js copies that its mocks no longer control, so the
+// result would depend on test order. Jest gives each file its own registry.
+const { mountAppDOM, setupTestEnv } = require('./helpers/dom-fixture.js');
 const { flushMicrotasks } = setupTestEnv();
 
 jest.mock('../app/physics/engine-async.ts', () => {
@@ -15,6 +18,7 @@ jest.mock('../app/physics/engine-async.ts', () => {
     prewarmPhysicsWorker: jest.fn(),
   };
 });
+const { simulate } = require('../app/physics/engine.ts');
 
 // ─────────────────────────────────────────────────────────────────────────────
 // S25-12: range card wiring
@@ -66,7 +70,7 @@ describe('S25-12: range card wiring', () => {
     history.replaceState(null, '', '/');
   });
 
-  afterAll(() => {
+  afterEach(() => {
     jest.useRealTimers();
   });
 
@@ -384,9 +388,9 @@ describe('S25-13: drag curve preview wiring', () => {
     expect(el('cbDragPreviewError').textContent).toBe(LOAD_ERROR);
     expect(factoryRuns).toBe(1);
 
-    el('cbDragPreviewError').remove();
     await upload();
     expect(el('cbDragPreview').hidden).toBe(false);
+    expect(el('cbDragPreviewError').textContent).toBe(LOAD_ERROR);
 
     failImport = false;
     await upload();
@@ -449,5 +453,54 @@ describe('S25-13: drag curve preview wiring', () => {
     expect(el('cbDragPreview').hidden).toBe(true);
     expect(el('cbDragPreviewSummary').textContent).toBe('');
     expect(chartJs._mockDestroy).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ─────────────────────────────────────────────────────────────────────────────
+// PERF-28 / S28-3: a failed 3D view chunk reports and retries
+// ─────────────────────────────────────────────────────────────────────────────
+describe('3D view chunk load failure', () => {
+  beforeEach(() => {
+    mountAppDOM();
+    localStorage.clear();
+    history.replaceState(null, '', '/');
+  });
+
+  test('shows simulation error when lazy-loading app/view3d.js rejects cleanly', async () => {
+    jest.resetModules();
+    let fail3d = true;
+    jest.doMock('../app/view3d.js', () => {
+      if (fail3d) throw new Error('network error');
+      return {
+        isWebGLAvailable: jest.fn(() => true),
+        initView3D: jest.fn(() => true),
+        renderView3D: jest.fn(() => true),
+        pauseView3D: jest.fn(),
+        resumeView3D: jest.fn(),
+        destroyView3D: jest.fn(),
+        applyView3DTheme: jest.fn(() => true),
+        setView3DUnitSystem: jest.fn(() => true),
+      };
+    });
+    const isoMod = require('../app/ballistics.js');
+    isoMod.init();
+    const r = simulate(isoMod.getBuiltInBullets()[0], {
+      zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100,
+      windSpeedKph: 0, altitudeMeters: 0, temperatureC: 15,
+    });
+    isoMod._setLastResults([r]);
+
+    // Case 1: switch to 3D without dirty results -> hits switchTab try/catch
+    await isoMod.switchTab('3d');
+    expect(document.getElementById('simulationError').hidden).toBe(false);
+
+    // Case 2: retry with dirty results -> hits _flushView3d try/catch, then recovers when online
+    await isoMod.renderResults([r], { zeroRangeMeters: 100, maxRangeMeters: 200, stepMeters: 100 });
+    expect(document.getElementById('simulationError').textContent).toContain('3D trajectory view');
+
+    fail3d = false;
+    await isoMod.switchTab('3d');
+    expect(document.getElementById('view3dPanel').classList.contains('active')).toBe(true);
+    jest.dontMock('../app/view3d.js');
   });
 });

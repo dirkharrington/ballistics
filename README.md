@@ -238,12 +238,12 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | Functions | 100 % |
 | Lines | 100 % |
 
-### Test suites (51 Jest unit suites + 6 Puppeteer E2E suites)
+### Test suites (58 Jest unit suites + 6 Puppeteer E2E suites)
 
 | File | What it covers |
 |---|---|
 | `tests/physics-engine.test.js` | Input validation, RK4 kinematics, drag clamping, golden fixture, spin drift, Coriolis, custom drag |
-| `tests/physics-solvers.test.js` & `tests/physics-truing-atmo.test.js` | Compiled drag lookup (`findBracket`), `findZeroAngleFps`, `solveBC`, `solveTruedMV`, `solveTruedBC`, atmosphere/Eötvös |
+| `tests/physics-solvers.test.js` | Compiled drag lookup (`findBracket`), `findZeroAngleFps`, `solveBC`, `solveTruedMV`, `solveTruedBC`, atmosphere/Eötvös |
 | `tests/physics-adr011.test.js` | ADR 011 drag calibration & bounded solver contracts (`N1–N19`) |
 | `tests/physics-los.test.js` | ELEV-1 line-of-sight drop, incline invariance, vacuum parabola & Federal GM308M reference checks |
 | `tests/physics-accuracy.test.js` | ENG-ACC trajectory accuracy, `simulateEnergyProfile`, Coriolis 3D reference & steep-angle stability |
@@ -252,10 +252,11 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/physics/los-reference.js` | Test helper: independent full-RK4 reference integrator used by line-of-sight & Coriolis tests |
 | `tests/ballistics.test.js` | Core UI orchestration, delegated sidebar events, auto-compute, simulation queue & roving nav |
 | `tests/ballistics-init.test.js` | Initialization, first-visit defaults, physics notice lifecycle & input debounce/persistence |
-| `tests/ballistics-selection.test.js` | Bullet catalog selection, search, quick-filter chips, recent combos, unit sync & profile selector bar wiring |
+| `tests/ballistics-selection.test.js` | Bullet catalog selection, search, quick-filter chips, recent combos & unit sync |
+| `tests/ballistics-profiles.test.js` | Profile selector bar wiring, click settings & unit-system state integration |
 | `tests/ballistics-custom-form.test.js` | Custom bullet drawer validation, CRUD wiring & truing save integration |
-| `tests/ballistics-render.test.js` & `tests/ballistics-cards.test.js` | Tool-tab flush wiring, FRHP/range-card/drag-preview lazy loading, `lastReq` & stale-card guards |
-| `tests/ballistics-io-tabs.test.js` | Tab switching, keyboard navigation & lazy chunk loading (`io`, `tools`, `drag-csv`, `sweep`, `view3d`) |
+| `tests/ballistics-render.test.js` & `tests/ballistics-lazy-chunks.test.js` | Tool-tab flush wiring, FRHP/range-card/drag-preview lazy loading, `lastReq` & stale-card guards |
+| `tests/ballistics-io-tabs.test.js` & `tests/ballistics-boot-probe.test.js` | Tab switching, keyboard navigation, lazy chunk loading & clean shell boot probe |
 | `tests/ballistics-share.test.js` | Share-URL custom-bullet encoding, effective-range wiring & state restoration |
 | `tests/charts.test.js` | Chart rendering & in-place reuse, viewport crosshair sync, readout & stat cards |
 | `tests/table.test.js` | Data table formatting, sorting, chunked rendering, Eötvös/spin/Coriolis columns |
@@ -263,18 +264,18 @@ All four gates are enforced in every CI run — a failure blocks the build.
 | `tests/range-card.test.js` | Printable range card formatting, provenance checks, continuation rows & print isolation |
 | `tests/effective-range.test.js` & `tests/effective-range-card.test.js` | Effective range threshold solver & card UI rendering across 37 bullets |
 | `tests/frhp.test.js` | First-round hit probability (FRHP) dispersion model & card rendering |
-| `tests/prefs.test.js` | Preference persistence, theme toggle, click presets, toast & aria-live helpers |
+| `tests/prefs.test.js` & `tests/clicks.test.js` | Preference persistence, theme toggle, click presets, toast & aria-live helpers |
 | `tests/units.test.js` & `tests/elev-display.test.js` | Metric / Imperial converters, drift-free input helpers & elevation unit formatting |
 | `tests/profiles.test.js` & `tests/param-schema.test.js` | Named rifle profile CRUD & normalized input schema |
 | `tests/custom-bullets.test.js` & `tests/import-migrate.test.js` | Custom bullet CRUD, persistence & legacy `bv_customRounds` migration |
 | `tests/bullet-catalog.test.js` & `tests/drag-tables.test.js` | Build-time `catalog-projection.cjs` & `physics-tables-projection.cjs` YAML projections |
 | `tests/sw.test.js` | Service Worker install, immutable chunk copy, navigation preload & fetch intercept |
-| `tests/tools.test.js` & `tests/wind-direction.test.js` | DOPE card, MPBR/BC/MV truing, MOA/MRAD, Mach, MV temp sensitivity & wind clock converters |
+| `tests/tools.test.js`, `tests/mach.test.js`, `tests/mv-sens.test.js`, `tests/mv-truing.test.js`, `tests/wind-direction.test.js` | DOPE card, MPBR/BC/MV truing, MOA/MRAD, Mach, MV temp sensitivity & wind clock converters |
 | `tests/io.test.js`, `tests/provenance.test.js`, `tests/presets.test.js` | CSV/JSON/Markdown/PNG export, sanitized JSON import, provenance & preset checks |
 | `tests/url-state.test.js` | URL-encoded state round-trips |
 | `tests/drag-csv.test.js` & `tests/drag-preview.test.js` | Custom `Mach,CD` CSV drag table parsing, validation & preview chart |
 | `tests/fonts.test.js`, `tests/index-html.test.js`, `tests/css-perf.test.js` | Font deduplication, CSP `<meta>`, preloads & CSS compositor/perf hygiene |
-| `tests/static-hygiene.test.js`, `tests/sec-audit.test.js`, `tests/docs-integrity.test.js` | Unused JS locals (`scripts/check-unused-locals.cjs`), DOM sink audit parity & documentation link checks |
+| `tests/static-hygiene.test.js`, `tests/sec-audit.test.js`, `tests/docs-integrity.test.js`, `tests/dom.test.js`, `tests/dom-contract.test.js` | Unused JS locals, DOM sink audit, documentation link checks & required-DOM contract (`TEST-3`) |
 | `tests/view3d-loader.test.js`, `tests/view3d-math.test.js`, `tests/view3d.test.js` | Three.js lazy loader, 3D geometry/camera math & WebGL/fallback scene renderer |
 | `tests/e2e/app.e2e.test.js`, `features.e2e.test.js`, `physics-los.e2e.test.js`, `sweep.e2e.test.js`, `tabs.e2e.test.js`, `ux.e2e.test.js` | Parallel Puppeteer end-to-end smoke suites in shared headless Chrome browsers against built `dist/` (`scripts/run-e2e.cjs`, `scripts/e2e-server.cjs`) |
 
@@ -308,6 +309,7 @@ ballistics/
 │   ├── chart-loader.js                # Named Chart.js exports for Rolldown tree-shaking
 │   ├── charts.js                      # Trajectory chart rendering, reuse & crosshair sync
 │   ├── custom-bullets.js              # Custom bullet catalog management & legacy migration
+│   ├── dom.js                         # Required-DOM (`requireEl`) & optional-DOM (`optionalEl`) helpers
 │   ├── drag-csv.js                    # Custom Mach,CD CSV parser (lazy chunk)
 │   ├── io.js                          # CSV/JSON/Markdown/PNG export & JSON import (lazy chunk)
 │   ├── prefs.js                       # localStorage prefs, theme toggle & DOM feedback
@@ -339,12 +341,12 @@ ballistics/
 │       ├── favicon.svg
 │       └── manifest.json
 │
-├── tests/                             # 51 Jest unit & 6 Puppeteer E2E suites
+├── tests/                             # 58 Jest unit & 6 Puppeteer E2E suites
 │   ├── helpers/
 │   │   ├── dom-fixture.js             # Shared real app/index.html DOM mount & reset helpers
 │   │   └── physics-fixture.js         # Shared physics test constants & bracket assertions
-│   ├── physics-engine.test.js         # (+ physics-solvers, physics-truing-atmo, physics-adr011, physics-los, physics-accuracy)
-│   ├── ballistics.test.js             # (+ ballistics-{cards,custom-form,init,io-tabs,render,selection,share})
+│   ├── physics-engine.test.js         # (+ physics-solvers, physics-adr011, physics-los, physics-accuracy)
+│   ├── ballistics.test.js             # (+ ballistics-{boot-probe,custom-form,init,io-tabs,lazy-chunks,profiles,render,selection,share})
 │   ├── physics/
 │   │   ├── engine-async.test.ts
 │   │   └── packed-points.test.ts

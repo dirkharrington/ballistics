@@ -239,12 +239,18 @@ describe('CSV / JSON / Markdown / PNG exports', () => {
     });
   });
 
-  test('exportPNG skips missing canvas and downloads dataURL when canvas exists', () => {
+  test('exportPNG before the chart exists is a no-op and does not throw', () => {
     const toDataURL = jest.fn(() => 'data:image/png;base64,abc');
     HTMLCanvasElement.prototype.toDataURL = toDataURL;
 
-    io.exportPNG('missing-canvas');
+    expect(() => io.exportPNG('dropChart')).not.toThrow();
     expect(toDataURL).not.toHaveBeenCalled();
+    expect(anchorClick).not.toHaveBeenCalled();
+  });
+
+  test('exportPNG downloads the chart canvas as a PNG data URL', () => {
+    const toDataURL = jest.fn(() => 'data:image/png;base64,abc');
+    HTMLCanvasElement.prototype.toDataURL = toDataURL;
 
     const canvas = document.createElement('canvas');
     canvas.id = 'dropChart';
@@ -364,8 +370,10 @@ describe('importResultsFromFile', () => {
     ['> 10 results', JSON.stringify(Array(11).fill(sampleResults[0])), /more than 10/],
     ['null item', JSON.stringify([null]), /"bullet" and "points"/],
     ['primitive item', JSON.stringify(['x']), /"bullet" and "points"/],
+    ['missing bullet', JSON.stringify([{ points: [] }]), /"bullet" and "points"/],
     ['missing points', JSON.stringify([{ bullet: { id: 'a', name: 'A' } }]), /"bullet" and "points"/],
     ['non-array points', JSON.stringify([{ bullet: { id: 'a', name: 'A' }, points: {} }]), /"points" must be an array/],
+    ['string points', JSON.stringify([{ bullet: { id: 'a', name: 'A' }, points: 'x' }]), /"points" must be an array/],
     ['> 2000 points', JSON.stringify([{ bullet: { id: 'a', name: 'A' }, points: Array(2001).fill({ rangeMeters: 0 }) }]), /more than 2000/],
     ['non-object bullet', JSON.stringify([{ bullet: 'bad', points: [] }]), /bullet must be an object/],
     ['non-string bullet.id', JSON.stringify([{ bullet: { id: 1, name: 'A' }, points: [] }]), /bullet\.id/],
@@ -378,6 +386,7 @@ describe('importResultsFromFile', () => {
     ['null point', JSON.stringify([{ bullet: { id: 'x', name: 'A' }, points: [null] }]), /each point must be an object/],
     ['primitive point', JSON.stringify([{ bullet: { id: 'x', name: 'A' }, points: ['bad'] }]), /each point must be an object/],
     ['non-finite point numeric field', JSON.stringify([{ bullet: { id: 'x', name: 'A' }, points: [{ rangeMeters: 'bad' }] }]), /point\.rangeMeters/],
+    ['Infinity point numeric field (serialised as null)', JSON.stringify([{ bullet: { id: 'x', name: 'A' }, points: [{ rangeMeters: Infinity }] }]), /point\.rangeMeters/],
   ])('rejects %s', async (_label, payload, expectedRe) => {
     mockReaderWithText(payload);
     const setError = jest.fn();
@@ -408,6 +417,25 @@ describe('importResultsFromFile', () => {
       maxOrdinateCm: 5,
       provenance: { elevation: 'unverified', wind: 'verified' },
     }], expect.any(Set));
+  });
+
+  test('a "__proto__" key in the file is never copied and pollutes no prototype', async () => {
+    // Raw JSON text: in an object literal, '__proto__' would set the prototype, not add a key.
+    const payload = '[{"bullet":{"id":"x","name":"X","__proto__":{"polluted":true}},'
+      + '"points":[{"rangeMeters":100,"dropCm":0,"__proto__":{"polluted":true}}]}]';
+    expect(JSON.parse(payload)[0].bullet).toHaveProperty('__proto__');
+    mockReaderWithText(payload);
+    const setError = jest.fn();
+    const onImported = jest.fn().mockResolvedValue(undefined);
+    await io.importResultsFromFile({ size: payload.length }, {
+      hexColorRe: HEX_COLOR_RE, setError, onImported,
+    });
+    expect(setError).toHaveBeenCalledWith(null);
+    const [[[imported]]] = onImported.mock.calls;
+    expect(Object.getPrototypeOf(imported.bullet)).toBe(Object.prototype);
+    expect(Object.getPrototypeOf(imported.points[0])).toBe(Object.prototype);
+    expect(Object.hasOwn(imported.bullet, '__proto__')).toBe(false);
+    expect(({}).polluted).toBeUndefined();
   });
 
   test('accepts null for optional BC fields (G5/G7) and omits them from imported bullet', async () => {

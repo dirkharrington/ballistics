@@ -6,6 +6,7 @@ import {
 import { escapeHtml, loadRecentCombos } from './prefs.js';
 import { toDisplay, unitLabel } from './units.js';
 import { colorFor } from './charts.js';
+import { optionalEl, requireEl } from './dom.js';
 
 /**
  * Create the controller managing `#bulletList`, built-in + custom roving tabindex,
@@ -27,9 +28,7 @@ export function createBulletSelectorController(ctx) {
   }
 
   function _syncBuiltInRovingTabindex(preferredCard = null) {
-    const list = document.getElementById('bulletList');
-    /* istanbul ignore next -- callers pass/ensure #bulletList exists */
-    if (!list) return;
+    const list = requireEl('bulletList');
     const cards = [...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')];
     if (cards.length === 0) return;
     const visible = cards.filter(c => !c.hidden);
@@ -65,10 +64,8 @@ export function createBulletSelectorController(ctx) {
     if (_bulletFilter === 'custom' && customCount === 0) {
       _bulletFilter = 'all';
     }
-    const selChip = document.getElementById('filterChipSelected');
-    if (selChip) selChip.textContent = `Selected (${selectedIds.size})`;
-    const customChip = document.getElementById('filterChipCustom');
-    if (customChip) customChip.hidden = customCount === 0;
+    requireEl('filterChipSelected').textContent = `Selected (${selectedIds.size})`;
+    requireEl('filterChipCustom').hidden = customCount === 0;
     document.querySelectorAll('#bulletFilterChips .filter-chip[data-filter]').forEach(btn => {
       const isActive = btn.dataset.filter === _bulletFilter;
       if (isActive) btn.classList.add('active');
@@ -78,15 +75,14 @@ export function createBulletSelectorController(ctx) {
   }
 
   function filterBulletList() {
-    const input = document.getElementById('bulletSearch');
-    const clearBtn = document.getElementById('bulletSearchClear');
-    const emptyEl = document.getElementById('bulletSearchEmpty');
-    const list = document.getElementById('bulletList');
-    const query = (input?.value ?? '').trim().toLowerCase();
+    const input = requireEl('bulletSearch');
+    const clearBtn = requireEl('bulletSearchClear');
+    const emptyEl = requireEl('bulletSearchEmpty');
+    const list = requireEl('bulletList');
+    const query = input.value.trim().toLowerCase();
     const selectedIds = ctx.getSelectedIds();
 
-    if (clearBtn) clearBtn.hidden = query === '';
-    if (!list) return;
+    clearBtn.hidden = query === '';
 
     const builtIns = [...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')];
     const customs = [...list.querySelectorAll('.bullet-card--custom')];
@@ -114,18 +110,16 @@ export function createBulletSelectorController(ctx) {
       }
     }
 
-    const customGroup = document.getElementById('customBulletGroup');
+    const customGroup = optionalEl('customBulletGroup');
     if (customGroup) {
       customGroup.hidden = (_bulletFilter !== 'all' || query !== '') && visibleCustomCount === 0;
     }
 
-    if (emptyEl) {
-      const hasFilter = query !== '' || _bulletFilter !== 'all';
-      emptyEl.hidden = !hasFilter || visibleCount > 0;
-      emptyEl.textContent = (_bulletFilter === 'selected' && selectedIds.size === 0 && query === '')
-        ? 'No rounds selected'
-        : 'No matching rounds';
-    }
+    const hasFilter = query !== '' || _bulletFilter !== 'all';
+    emptyEl.hidden = !hasFilter || visibleCount > 0;
+    emptyEl.textContent = (_bulletFilter === 'selected' && selectedIds.size === 0 && query === '')
+      ? 'No rounds selected'
+      : 'No matching rounds';
     _syncBuiltInRovingTabindex();
     syncCustomRovingTabindex(customGroup || list);
   }
@@ -191,16 +185,14 @@ export function createBulletSelectorController(ctx) {
 
   function syncSelectionMeta() {
     const selectedIds = ctx.getSelectedIds();
-    const countEl = document.getElementById('selectedCount');
-    if (countEl) countEl.textContent = `${selectedIds.size} / ${ctx.maxSelectedBullets} selected`;
-    const clearBtn = document.getElementById('clearSelectionBtn');
-    if (clearBtn) clearBtn.disabled = selectedIds.size === 0;
+    requireEl('selectedCount').textContent = `${selectedIds.size} / ${ctx.maxSelectedBullets} selected`;
+    requireEl('clearSelectionBtn').disabled = selectedIds.size === 0;
     syncBulletFilterChips();
   }
 
   function renderBulletList() {
     _searchTextCache = new WeakMap();
-    const list = document.getElementById('bulletList');
+    const list = requireEl('bulletList');
     const allBullets = ctx.getBullets();
     const selectedIds = ctx.getSelectedIds();
     const unitSystem = ctx.getUnitSystem();
@@ -247,7 +239,7 @@ export function createBulletSelectorController(ctx) {
 
   function syncSingleBulletCard(id) {
     const selectedIds = ctx.getSelectedIds();
-    const card = document.getElementById('card-' + id);
+    const card = optionalEl('card-' + id);
     if (card) {
       const isActive = selectedIds.has(id);
       card.classList.toggle('active', isActive);
@@ -255,14 +247,14 @@ export function createBulletSelectorController(ctx) {
     }
     syncSelectionMeta();
     syncSelectionFilter();
-    syncCustomDeleteGuards(document.getElementById('bulletList'), selectedIds);
+    syncCustomDeleteGuards(requireEl('bulletList'), selectedIds);
     ctx.onSelectionSynced();
   }
 
   function updateBulletCards() {
     const selectedIds = ctx.getSelectedIds();
     ctx.getBullets().forEach(b => {
-      const card = document.getElementById('card-' + b.id);
+      const card = optionalEl('card-' + b.id);
       if (card) {
         const isActive = selectedIds.has(b.id);
         card.classList.toggle('active', isActive);
@@ -271,12 +263,12 @@ export function createBulletSelectorController(ctx) {
     });
     syncSelectionMeta();
     syncSelectionFilter();
-    syncCustomDeleteGuards(document.getElementById('bulletList'), selectedIds);
+    syncCustomDeleteGuards(requireEl('bulletList'), selectedIds);
     ctx.onSelectionSynced();
   }
 
   function renderRecentPanel() {
-    const details = document.getElementById('recentCombos');
+    const details = requireEl('recentCombos');
     const combos = loadRecentCombos();
     if (combos.length === 0) {
       details.setAttribute('hidden', '');
@@ -300,29 +292,27 @@ export function createBulletSelectorController(ctx) {
 
   function wireEvents(signal) {
     signal.addEventListener('abort', teardownDelegation, { once: true });
-    const searchInput = document.getElementById('bulletSearch');
-    if (searchInput) {
-      searchInput.addEventListener('input', filterBulletList, { signal });
-      searchInput.addEventListener('keydown', e => {
-        if (e.key === 'Escape' && searchInput.value !== '') {
-          e.preventDefault();
-          searchInput.value = '';
-          filterBulletList();
-        }
-      }, { signal });
-    }
-    document.getElementById('bulletSearchClear')?.addEventListener('click', () => {
-      const input = document.getElementById('bulletSearch');
+    const searchInput = requireEl('bulletSearch');
+    searchInput.addEventListener('input', filterBulletList, { signal });
+    searchInput.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && searchInput.value !== '') {
+        e.preventDefault();
+        searchInput.value = '';
+        filterBulletList();
+      }
+    }, { signal });
+    requireEl('bulletSearchClear').addEventListener('click', () => {
+      const input = requireEl('bulletSearch');
       input.value = '';
       filterBulletList();
       input.focus();
     }, { signal });
-    document.getElementById('bulletFilterChips')?.addEventListener('click', e => {
+    requireEl('bulletFilterChips').addEventListener('click', e => {
       const btn = e.target.closest('.filter-chip[data-filter]');
       if (btn) setBulletFilter(btn.dataset.filter);
     }, { signal });
-    document.getElementById('clearSelectionBtn')?.addEventListener('click', ctx.onClearSelection, { signal });
-    document.getElementById('recentCombos')?.addEventListener('click', e => {
+    requireEl('clearSelectionBtn').addEventListener('click', ctx.onClearSelection, { signal });
+    requireEl('recentCombos').addEventListener('click', e => {
       const btn = e.target.closest('.recent-combo-btn');
       if (!btn) return;
       let ids;

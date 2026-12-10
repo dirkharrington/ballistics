@@ -5,16 +5,13 @@ const { resolve } = require('path');
 const {
   initEffectiveRangeTool, renderEffectiveRangeTool, setToolsUnitSystem, _retainedEffectiveRangeSamples,
 } = require('../app/tools.js');
+const { mountAppDOM } = require('./helpers/dom-fixture.js');
 const { fineRequest } = require('../app/effective-range.js');
 const { simulate } = require('../app/physics/engine.ts');
 const { packEnergySamples } = require('../app/physics/packed-points.ts');
 
 const appFile = name => readFileSync(resolve(__dirname, '../app', name), 'utf-8');
 
-/** The real card markup from index.html, so these tests cannot drift from the app shell. */
-const CARD = new DOMParser()
-  .parseFromString(appFile('index.html'), 'text/html')
-  .getElementById('effRangeCard').outerHTML;
 
 const J = ftLb => ftLb * 1.35582;
 const toPoints = pairs => pairs.map(([rangeMeters, ftLb]) => ({ rangeMeters, energyJoules: J(ftLb) }));
@@ -87,7 +84,7 @@ function holdCancellableReplies() {
 let warn;
 
 beforeEach(() => {
-  document.body.innerHTML = CARD;
+  mountAppDOM();
   held = {};
   warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
   sim = jest.fn(bullet => Promise.resolve(bullet.fine));
@@ -171,16 +168,6 @@ describe('safety note contrast', () => {
   test('other tool notes keep their existing colour', () => {
     expect(css).toMatch(/\.tool-note\s*\{\s*color:\s*var\(--text-dim\)/);
   });
-});
-
-test('init and unit changes are no-ops without the card', async () => {
-  document.body.innerHTML = '';
-  expect(() => initEffectiveRangeTool(boundedSim)).not.toThrow();
-  expect(() => renderEffectiveRangeTool([result()], 'metric')).not.toThrow();
-  expect(() => setToolsUnitSystem('metric')).not.toThrow();
-  await flush();
-  expect(document.body.innerHTML).toBe('');
-  expect(sim).not.toHaveBeenCalled();
 });
 
 test.each([[null], [[]]])('results %p replace earlier output with the empty state', async empty => {
@@ -658,7 +645,7 @@ describe('controls', () => {
 describe('controls used before the card was wired', () => {
   /** A fresh, unwired card; then what the user did to it; then the tools chunk arrives. */
   async function useThenWire({ pick, typed }) {
-    document.body.innerHTML = CARD;
+    mountAppDOM();
     if (pick !== undefined) $('effRangePreset').value = pick;
     if (typed !== undefined) $('effRangeThreshold').value = typed;
     initEffectiveRangeTool(boundedSim);

@@ -68,6 +68,12 @@ beforeEach(() => {
   _resetForTest();
 });
 
+// Tests that pin navigator.hardwareConcurrency add an own property; jsdom keeps the real one
+// on the prototype, so deleting the own property restores it whatever the test did.
+afterEach(() => {
+  delete (navigator as { hardwareConcurrency?: number }).hardwareConcurrency;
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 describe('_getWorker — lazy creation', () => {
   test('creates Worker on first simulateAsync call', () => {

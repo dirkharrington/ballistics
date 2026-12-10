@@ -4227,21 +4227,21 @@ In `app/range-card.js` (`_buildSection`), early termination now checks `rawPoint
 
 ## Findings from the wind-drift labelling review (PR #265) and Sprint 25 follow-ups
 
-### BUG-RUN-DESELECT-ABORT · Deselecting every bullet during the first calculation does not stop it · FE · Size XS [Should Have]
+### ~~BUG-RUN-DESELECT-ABORT · Deselecting every bullet during the first calculation does not stop it · FE · Size XS [Should Have]~~ ✅ Done (PR #286)
 
 `_syncAutoComputeAfterSelectionChange` (`app/ballistics.js`) aborts an in-flight run or sweep when a later one supersedes it, but when the very first run is still in flight and the user deselects all bullets, nothing aborts it and its results still render. Abort it as the sweep path does and add a Jest case for the first-run path.
 
 ---
 
-### BUG-SWEEP-STATE-ON-FAIL · A failed run that supersedes a sweep can leave sweep state set · FE · Size XS [Should Have]
+### ~~BUG-SWEEP-STATE-ON-FAIL · A failed run that supersedes a sweep can leave sweep state set · FE · Size XS [Should Have]~~ ✅ Done (PR #286)
 
-When a normal run fails after interrupting a sweep, the sweep flags and legend state are not cleared (`app/sweep.js`, `app/ballistics.js`), so the next render can show sweep chrome over single-run results. Clear sweep state on the failure path and cover it in `tests/sweep.test.js`.
+When a normal run fails after interrupting a sweep, the sweep flags and legend state are not cleared (`app/sweep.js`, `app/ballistics.js`), so the next render can show sweep chrome over single-run results. Clear sweep state on the failure path and cover it in `tests/ballistics-selection.test.js`.
 
 ---
 
-### TEST-ORDER-DEPENDENCE · Two tests fail when Jest runs in random order · Test · Size XS [Should Have]
+### ~~TEST-ORDER-DEPENDENCE · Tests fail when Jest runs in random order · Test · Size XS [Should Have]~~ ✅ Done
 
-`npx jest --randomize` fails the PERF-19 cache test in `tests/engine-async.test.ts` and "initDopeCard … no-op" in `tests/tools.test.js`: each relies on module state left by an earlier test. Reset the state in a `beforeEach` so the suite passes in any order.
+Up to 20 tests in 8 describe blocks failed under `--randomize`, depending on the seed, from three leaks: `tools.js` module state (DOPE distances, unit system, solver hooks) carried between tests, now reset by `_resetToolsState()` in `tests/tools.test.js` and `tests/elev-display.test.js`; `navigator.hardwareConcurrency` overrides in `tests/physics/engine-async.test.ts` were never removed, because jsdom keeps the real value on the prototype; and `jest.resetModules()` in three wiring tests wiped the shared registry, so later lazy imports got `chart.js` / `tools.js` / `range-card.js` copies that the file's mocks did not control. Those tests moved to `tests/ballistics-lazy-chunks.test.js`, which has a registry of its own. Jest config now sets `randomize` and `showSeed`, so every run uses a new order and prints the seed to reproduce a failure (`npx jest --seed=<n>`). 20 seeds pass; coverage stays 100/100/100/100.
 
 ---
 
@@ -4273,13 +4273,22 @@ StrykerJS with the Jest runner and `perTest` coverage analysis on `app/physics/e
 
 ---
 
-### TEST-2 · Delete constant pins and subsumed one-off pins · Test · Size XS [Could Have]
+### ~~TEST-2 · Delete constant pins and subsumed one-off pins · Test · Size XS [Could Have]~~ ✅ Done
 
-Remove tests that only restate a constant (`URL_BULLET_KEY`, `MAX_URL_CB`, `DEFAULT_MAX_URL_LENGTH`, `POINT_STRIDE`, "returns 10 bullets") and pins already covered by other checks (`mach.js removes dead FPS_PER_MPS`, the dead `pulse-border` keyframe, FEAT-2 test 8). Also move the import-validation cases from `tests/ballistics-io-tabs.test.js` into `tests/io.test.js` (keep two wiring tests), and de-duplicate the Coriolis, wind (`physics-engine` L196–L226 vs `wind-direction.test.js`), slow-bullet and `solveBC` round-trip tests.
+Jest 2,763 → 2,731 tests; coverage stays 100/100/100/100, `knip` is clean, and the `istanbul ignore` count is still 28.
+- **Pins deleted:** `URL_CB_KEY`, `MAX_URL_CB`, `DEFAULT_MAX_URL_LENGTH`, `POINT_STRIDE` and "returns 10 bullets". Behaviour tests check each value; for `DEFAULT_MAX_URL_LENGTH`, a new `buildShareQuery` test puts the URL exactly on the 2048-character boundary with no options, because no existing test did (devsecops review of PR #277). `POINT_STRIDE` is shared by pack and unpack, so its exact value is not behaviour; the `mach.js FPS_PER_MPS` pin (the unused-locals check covers it); the `pulse-border` line of the dead-CSS test (the unused-keyframes check covers it; the `.bullet-custom-item` check stays); FEAT-2 tests 7 and 8 (the same checks as `physics-accuracy` C5 and C1).
+- **Wind:** the five wind tests in `physics-engine` are gone; `wind-direction.test.js` checks the same things more strictly.
+- **`solveBC`:** the PERF-17 round trip is folded into N9, which now covers BC 0.15–0.8 at ±0.002 and checks order and 4-decimal rounding.
+- **Import:** 23 validation cases leave `tests/ballistics-io-tabs.test.js`, which keeps two wiring tests. `tests/io.test.js` gains the missing-bullet, string-points and Infinity rows, plus a `__proto__` test that sends the key as raw JSON. The old test built its payload from an object literal, which drops the key.
+- **Kept on purpose:** the `URL_BULLET_KEY` pin (`contracts/url-state.md` exports it, so removing the export needs the architect); FEAT-2 test 6 (exact 0°=360° and 90°=270° equality, checked nowhere else); L11 and A1 (different ranges and the limit case); and the slow-bullet tests. The audit called those duplicates of N11a/N11c, but N11 only checks termination and accepts either outcome, while these pin the exact result.
 
 ---
 
-### TEST-3 · Required-DOM contract, without lowering any coverage threshold · Test / FE · Size S [Could Have]
+### ~~TEST-3 · Required-DOM contract, without lowering any coverage threshold · Test / FE · Size S [Could Have]~~ ✅ Done (Phases 1-5)
+
+**Design (accepted 2026-12-08):** `contracts/required-dom.md` and ADR 014. `requireEl()` throws on a missing required element; `optionalEl()` covers the allowed optional lookups; each phase lowers the `sec-audit` ignore ceiling to the actual count. Five phases, one PR each: (1) `tools.js`, (2) leaf helpers, (3) charts, sweep, drag preview and 3D, (4) sidebar controllers, (5) `ballistics.js`.
+
+**Status:** Done. All five phases landed. Phase 1 (`tools.js`: `app/dom.js`, the registry, the two contract tests; 70 required IDs, 25 coverage-only tests deleted, 5 added, suite 2731 → 2711 tests; `istanbul ignore` count 28 → 26, `sec-audit` ceiling 40 → 26). Phase 2 (`range-card.js`, `clicks.js`, `prefs.js`, `table.js`, `mv-sens.js`, `unit-dom.js`, `io.js`: 9 coverage-only tests deleted, 4 rewritten on the real shell, suite 2711 → 2704 tests; `istanbul ignore` count 26 → 19, `sec-audit` ceiling 26 → 19). Phase 3 (`charts.js`, `sweep.js`, `drag-preview.js`, `view3d.js`: 4 coverage-only tests deleted, 1 added, fixtures moved to the real shell, suite 2704 → 2703 tests, after the devsecops fix commit added 2 tests; 8 chart canvas IDs registered as runtime, the `canReuse` probes and the theme legend stamp stay `optionalEl`; no `istanbul ignore` removed, count stays 19, `sec-audit` ceiling stays 19). Phase 4 (`bullet-selector.js`, `custom-bullet-form.js`, `profile-bar.js`, `params-form.js`: 5 coverage-only tests deleted, 1 added, 4 test segments rewritten on the real shell, duplicate shell IDs no longer inserted, suite 2703 → 2699 tests; `card-<id>` and `#customBulletGroup` stay `optionalEl`; 2 `istanbul ignore` removed, count 19 → 17, `sec-audit` ceiling 19 → 17). Phase 5 (`ballistics.js`, the orchestrator: 3 coverage-only tests deleted, 1 test added for auto-compute off, 1 contract test added for the end state, 2 boot-probe tests added, 7 test segments rewritten on the real shell, suite 2699 → 2700 tests; `#bulletList` boot probe (own test file), `card-<id>` in `toggleBullet` and `saveSharedBullet` stay `optionalEl`, every other lookup is `requireEl`; no `istanbul ignore` removed, count stays 17, `sec-audit` ceiling stays 17). Final state: every app module is in `MIGRATED`, `document.getElementById` appears only in `app/dom.js` (enforced by contract test 3), 2700 tests, 17 `istanbul ignore` directives, coverage 100/100/100/100.
 
 Global coverage stays at 100/100/100/100 (decision of 8 Dec 2026): no per-path relaxation. Add one list of required element IDs, one test that `index.html` has them, and a `requireEl()` helper that fails fast. Then delete the per-element `if (el)` guards (about 75 coverage-only tests go with them) so there is no untestable branch left to cover. Every deletion must keep coverage at 100 % and must not remove a guard that protects against a real runtime condition (storage failure, absent optional UI).
 

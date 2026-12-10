@@ -30,6 +30,7 @@ import {
   UNIT_SYSTEMS, normalizeUnitSystem, setUnitSystemState,
   loadUnitSystem, saveUnitSystem, readMetricInputValue,
 } from './units.js';
+import { optionalEl, requireEl } from './dom.js';
 import { importNoticeLines } from './provenance.js';
 import { ATMOSPHERIC_PRESETS } from './presets.js';
 import { syncClickCustomVisibility } from './clicks.js';
@@ -130,6 +131,7 @@ let _busyToken = 0;
 let sweepMode        = false;
 let sweepResults     = null;
 const _sweepTokens   = new Set(); // busy tokens of the sweeps still running
+const _runTokens     = new Set(); // busy tokens of the runs still computing
 let lastReq         = null;
 let _resultsImported = false;
 let sharedRecords    = [];
@@ -155,7 +157,7 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
   syncUnitToggleUI(unitSystem);
   applyUnitInputs(captured, unitSystem);
 
-  if (bullets.length > 0 && document.getElementById('bulletList')) {
+  if (bullets.length > 0) {
     renderBulletList();
   }
   if (_toolsInitialized) {
@@ -164,7 +166,7 @@ async function setUnitSystem(nextSys, { persist = true } = {}) {
     if (sweepMode && sweepResults) _renderToolCards(toolsMod, lastResults, _reqForResults(), unitSystem);
   }
   if (sweepMode && sweepResults) {
-    const sweepParam = document.getElementById('sweepParam')?.value ?? 'wind';
+    const sweepParam = requireEl('sweepParam').value;
     await renderSweepCharts(sweepResults, sweepParam);
     _view3dMod?.setView3DUnitSystem(unitSystem);
   } else if (lastResults.length > 0) {
@@ -210,8 +212,7 @@ async function _ensureView3dLoaded() {
 }
 
 function _syncView3dBulletSelect(results) {
-  const select = document.getElementById('view3dBulletSelect');
-  if (!select) return;
+  const select = requireEl('view3dBulletSelect');
   select.replaceChildren();
   if (!Array.isArray(results) || results.length === 0) {
     _view3dFocalId = null;
@@ -235,7 +236,7 @@ async function _flushView3d(results, req, sys, { preserveCamera = false } = {}) 
     _view3dDirty = false;
     view3dMod.renderView3D(results, req, {
       focalBulletId: _view3dFocalId,
-      showOthers: Boolean(document.getElementById('view3dShowOthers')?.checked),
+      showOthers: requireEl('view3dShowOthers').checked,
       unitSystem: sys,
       preserveCamera,
     });
@@ -248,7 +249,7 @@ function _clearView3d() {
   _syncView3dBulletSelect([]);
   _view3dPendingReq = null;
   _view3dDirty = true;
-  if (_view3dMod && document.getElementById('view3dPanel')?.classList.contains('active')) {
+  if (_view3dMod && requireEl('view3dPanel').classList.contains('active')) {
     _view3dDirty = false;
     _view3dMod.renderView3D([], {}, { unitSystem });
   }
@@ -298,8 +299,8 @@ function _getBcPrefillContext() {
   if (!bullet) return null;
   return {
     bullet,
-    altitudeMeters: readMetricInputValue(document.getElementById('altitude'), 'altitude', unitSystem, 0),
-    temperatureC:   readMetricInputValue(document.getElementById('temperature'), 'temp', unitSystem, 15),
+    altitudeMeters: readMetricInputValue(requireEl('altitude'), 'altitude', unitSystem, 0),
+    temperatureC:   readMetricInputValue(requireEl('temperature'), 'temp', unitSystem, 15),
   };
 }
 
@@ -417,8 +418,7 @@ function filterBulletList() { bulletSelector.filterBulletList(); }
 function renderBulletList() { bulletSelector.renderBulletList(); }
 
 function _isAutoComputeEnabled() {
-  const el = document.getElementById('autoComputeToggle');
-  return Boolean(el && el.checked);
+  return requireEl('autoComputeToggle').checked;
 }
 
 /** Leave sweep mode: forget the sweep results, hide Clear Sweep and restore the Sweep label. */
@@ -426,14 +426,12 @@ function _resetSweepState() {
   sweepMode = false;
   sweepResults = null;
   _resetSweepLabel();
-  const clearBtn = document.getElementById('clearSweepBtn');
-  if (clearBtn) clearBtn.style.display = 'none';
+  requireEl('clearSweepBtn').style.display = 'none';
 }
 
 /** A sweep cut short by a run or a deselect never reaches its own label reset. */
 function _resetSweepLabel() {
-  const label = document.querySelector('#sweepBtn span');
-  if (label) label.textContent = 'SWEEP';
+  requireEl('sweepBtn').querySelector('span').textContent = 'SWEEP';
 }
 
 function _syncAutoComputeAfterSelectionChange() {
@@ -441,17 +439,15 @@ function _syncAutoComputeAfterSelectionChange() {
     if (_isAutoComputeEnabled()) _scheduleAutoCompute(50);
   } else {
     _scheduleAutoCompute.cancel();
-    if (_isAutoComputeEnabled() && (lastResults.length > 0 || sweepMode || _sweepTokens.size > 0)) {
+    if (_isAutoComputeEnabled() && (lastResults.length > 0 || sweepMode || _sweepTokens.size > 0 || _runTokens.size > 0)) {
       // Cancel a running sweep (or run) so it cannot redraw charts with nothing selected.
       _simAbortController?.abort();
       lastResults = [];
       _syncExportAvailability();
       _resetSweepState();
       resetCrosshairState();
-      const emptyEl = document.getElementById('emptyState');
-      if (emptyEl) emptyEl.style.display = '';
-      const rc = document.getElementById('resultsContainer');
-      if (rc) rc.style.display = 'none';
+      requireEl('emptyState').style.display = '';
+      requireEl('resultsContainer').style.display = 'none';
       _clearToolCards();
       _clearView3d();
     }
@@ -482,7 +478,7 @@ function toggleBullet(id) {
     selectedIds.delete(id);
   } else {
     if (selectedIds.size >= MAX_SELECTED_BULLETS) {
-      const card = document.getElementById('card-' + id);
+      const card = optionalEl('card-' + id);
       if (card) {
         const prevTimer = _limitReachedTimers.get(id);
         if (prevTimer !== undefined) clearTimeout(prevTimer);
@@ -527,25 +523,21 @@ const EMPTY_BUSY_TEXT    = 'Computing trajectories…';
 
 function _beginBusy() {
   const token = ++_busyToken;
-  const bar = document.getElementById('computeProgress');
-  if (bar) bar.classList.add('active');
-  const statusEl = document.getElementById('modelStatus');
+  requireEl('computeProgress').classList.add('active');
+  const statusEl = requireEl('modelStatus');
   statusEl.setAttribute('aria-busy', 'true');
   statusEl.dataset.busy = 'true';
-  const emptyP = document.querySelector('#emptyState p');
-  if (emptyP) emptyP.textContent = EMPTY_BUSY_TEXT;
+  requireEl('emptyState').querySelector('p').textContent = EMPTY_BUSY_TEXT;
   return token;
 }
 
 function _endBusy(token) {
   if (token !== _busyToken) return;
-  const bar = document.getElementById('computeProgress');
-  if (bar) bar.classList.remove('active');
-  const statusEl = document.getElementById('modelStatus');
+  requireEl('computeProgress').classList.remove('active');
+  const statusEl = requireEl('modelStatus');
   statusEl.removeAttribute('aria-busy');
   delete statusEl.dataset.busy;
-  const emptyP = document.querySelector('#emptyState p');
-  if (emptyP) emptyP.textContent = EMPTY_DEFAULT_TEXT;
+  requireEl('emptyState').querySelector('p').textContent = EMPTY_DEFAULT_TEXT;
 }
 
 function _closeExportDropdown({ restoreFocus = false } = {}) {
@@ -565,14 +557,12 @@ function _syncExportAvailability() {
     toggle.disabled = !hasResults;
     if (!hasResults) _closeExportDropdown();
   }
-  const exportBtn = document.getElementById('exportCsvBtn');
-  if (exportBtn) exportBtn.style.display = hasResults ? '' : 'none';
+  requireEl('exportCsvBtn').style.display = hasResults ? '' : 'none';
 }
 
 function resetParameters() {
   resetParameterInputs(unitSystem);
-  const presetSel = document.getElementById('atmoPreset');
-  if (presetSel) presetSel.value = '';
+  requireEl('atmoPreset').value = '';
   showMvSensError('');
   _setSimulationError(null);
   syncModelPill(PREF_DEFAULTS.dragModel);
@@ -593,25 +583,24 @@ async function runSimulation() {
   const extras = readEnvExtras(unitSystem);
   if (extras.error) { _setSimulationError(extras.error); return; }
 
-  const mvSensCheck = validateMvSens(document.getElementById('mvSens')?.value, unitSystem);
+  const mvSensCheck = validateMvSens(requireEl('mvSens').value, unitSystem);
   if (showMvSensError(mvSensCheck.ok ? '' : mvSensCheck.error)) return;
   const mvSensMps = mvSensCheck.value
-    ? readMetricInputValue(document.getElementById('mvSens'), 'mvSens', unitSystem, 0)
+    ? readMetricInputValue(requireEl('mvSens'), 'mvSens', unitSystem, 0)
     : 0;
 
-  const get = id => document.getElementById(id);
   const req = {
     bulletIds:                [...selectedIds],
-    zeroRangeMeters:          readMetricInputValue(get('zeroRange'),   'range',       unitSystem, 0),
-    maxRangeMeters:           readMetricInputValue(get('maxRange'),    'range',       unitSystem, 0),
-    stepMeters:               readMetricInputValue(get('step'),        'step',        unitSystem, 0),
-    windSpeedKph:             readMetricInputValue(get('windSpeed'),   'windSpeed',   unitSystem, 0),
-    windDirectionDeg:         +get('windDir').value,
-    altitudeMeters:           readMetricInputValue(get('altitude'),    'altitude',    unitSystem, 0),
-    temperatureC:             readMetricInputValue(get('temperature'), 'temp',        unitSystem, 0),
-    sightHeightMm:            readMetricInputValue(get('sightHeight'), 'sightHeight', unitSystem, 0),
-    shootingAngleDegrees:     +get('shootingAngle').value,
-    dragModel:                get('dragModel').value,
+    zeroRangeMeters:          readMetricInputValue(requireEl('zeroRange'),   'range',       unitSystem, 0),
+    maxRangeMeters:           readMetricInputValue(requireEl('maxRange'),    'range',       unitSystem, 0),
+    stepMeters:               readMetricInputValue(requireEl('step'),        'step',        unitSystem, 0),
+    windSpeedKph:             readMetricInputValue(requireEl('windSpeed'),   'windSpeed',   unitSystem, 0),
+    windDirectionDeg:         +requireEl('windDir').value,
+    altitudeMeters:           readMetricInputValue(requireEl('altitude'),    'altitude',    unitSystem, 0),
+    temperatureC:             readMetricInputValue(requireEl('temperature'), 'temp',        unitSystem, 0),
+    sightHeightMm:            readMetricInputValue(requireEl('sightHeight'), 'sightHeight', unitSystem, 0),
+    shootingAngleDegrees:     +requireEl('shootingAngle').value,
+    dragModel:                requireEl('dragModel').value,
     mvSensMps,
     ...extras.fields,
   };
@@ -626,12 +615,14 @@ async function runSimulation() {
   _warmChart();
 
   const busyToken = _beginBusy();
+  _runTokens.add(busyToken);
   const signal = _nextSimSignal();
   _resetSweepLabel(); // this run cancels any sweep still running, which never resets its own label
   try {
     const results = await computeClientSide(req, signal);
-    if (signal.aborted) { _endBusy(busyToken); return; }
+    if (signal.aborted) { _runTokens.delete(busyToken); _endBusy(busyToken); return; }
     requestAnimationFrame(() => {
+      _runTokens.delete(busyToken);
       if (signal.aborted) { _endBusy(busyToken); return; }
       _resetSweepState(); // these results replace whatever the sweep drew
       lastReq = req;
@@ -645,14 +636,20 @@ async function runSimulation() {
       Promise.resolve(renderResults(results, req)).finally(() => _endBusy(busyToken));
     });
   } catch (err) {
+    _runTokens.delete(busyToken);
     _endBusy(busyToken);
     if (err?.name === 'AbortError') return;
+    if (signal.aborted) return; // a newer run or sweep owns the screen and the error line now
+    // The failure is the current one: show it before any await, so nothing newer can be overwritten.
     if (err instanceof TrajectoryInputError) {
       _setSimulationError(err.message);
       _setSimStatus(`Simulation failed: ${err.message}`);
     } else {
       console.error(err);
     }
+    // This run cancelled any sweep that started before it and has no results to replace it: leave
+    // sweep mode and take the orphaned sweep charts off screen (redraws the last run, or the empty state).
+    if (sweepMode || [..._sweepTokens].some(t => t < busyToken)) await clearSweep();
   }
 }
 
@@ -677,8 +674,7 @@ function exportJSON() {
 
 /** Hide #importNotice and clear its contents. */
 function _clearImportNotice() {
-  const noticeEl = document.getElementById('importNotice');
-  if (!noticeEl) return;
+  const noticeEl = requireEl('importNotice');
   noticeEl.hidden = true;
   noticeEl.replaceChildren();
 }
@@ -686,8 +682,8 @@ function _clearImportNotice() {
 /** Describe what an imported file corrected or withheld (textContent only). */
 function _showImportNotice(results, correctedThisImport) {
   const lines = importNoticeLines(results, correctedThisImport);
-  const noticeEl = document.getElementById('importNotice');
-  if (!noticeEl || lines.length === 0) return;
+  const noticeEl = requireEl('importNotice');
+  if (lines.length === 0) return;
   noticeEl.hidden = false;
   const children = lines.map(line => {
     const lineEl = document.createElement('p');
@@ -700,7 +696,7 @@ function _showImportNotice(results, correctedThisImport) {
   dismissBtn.textContent = 'Got it';
   dismissBtn.addEventListener('click', () => {
     _clearImportNotice();
-    const focusTarget = document.getElementById('importJsonBtn') ?? document.body;
+    const focusTarget = requireEl('importJsonBtn');
     focusTarget.focus();
   });
   noticeEl.replaceChildren(...children, dismissBtn);
@@ -742,18 +738,18 @@ function exportPNG(chartId) {
 
 // ── Mobile sidebar drawer toggle ──────────────────────────────────────────────
 function openSidebar() {
-  document.getElementById('sidebar').classList.add('open');
-  document.getElementById('sidebarBackdrop').classList.add('open');
-  document.getElementById('paramsToggle').setAttribute('aria-expanded', 'true');
-  document.getElementById('sidebarCloseBtn').focus();
+  requireEl('sidebar').classList.add('open');
+  requireEl('sidebarBackdrop').classList.add('open');
+  requireEl('paramsToggle').setAttribute('aria-expanded', 'true');
+  requireEl('sidebarCloseBtn').focus();
 }
 
 function closeSidebar() {
-  const sidebar = document.getElementById('sidebar');
+  const sidebar = requireEl('sidebar');
   const shouldRestoreFocus = sidebar.contains(document.activeElement);
   sidebar.classList.remove('open');
-  document.getElementById('sidebarBackdrop').classList.remove('open');
-  const toggle = document.getElementById('paramsToggle');
+  requireEl('sidebarBackdrop').classList.remove('open');
+  const toggle = requireEl('paramsToggle');
   toggle.setAttribute('aria-expanded', 'false');
   if (shouldRestoreFocus) toggle.focus();
 }
@@ -770,11 +766,11 @@ async function renderResults(rawResults, req, activeUnits = unitSystem, { preser
   _pendingDopeReq = req;
   _dopeDirty = true;
 
-  if (document.getElementById('dataPanel')?.classList.contains('active')) {
+  if (requireEl('dataPanel').classList.contains('active')) {
     clearTableDirty();
     renderTable(results, sys);
   }
-  if (document.getElementById('toolsPanel')?.classList.contains('active')) {
+  if (requireEl('toolsPanel').classList.contains('active')) {
     try {
       const toolsMod = await _ensureToolsLoaded();
       _dopeDirty = false;
@@ -787,7 +783,7 @@ async function renderResults(rawResults, req, activeUnits = unitSystem, { preser
   _syncView3dBulletSelect(results);
   _view3dPendingReq = req;
   _view3dDirty = true;
-  if (document.getElementById('view3dPanel')?.classList.contains('active')) {
+  if (requireEl('view3dPanel').classList.contains('active')) {
     await _flushView3d(results, req, sys, { preserveCamera: preserveView3dCamera });
   }
 }
@@ -796,7 +792,7 @@ const TAB_ORDER = ['charts', 'data', 'tools', '3d'];
 
 async function switchTab(name, el = null, { sync = true } = {}) {
   const prevTab = activeTab;
-  const targetEl = el ?? document.getElementById('tab-' + name);
+  const targetEl = el ?? requireEl('tab-' + name);
   activeTab = name;
   document.querySelectorAll('.tab').forEach(t => {
     const isTarget = t === targetEl;
@@ -804,10 +800,10 @@ async function switchTab(name, el = null, { sync = true } = {}) {
     t.setAttribute('aria-selected', isTarget ? 'true' : 'false');
     t.setAttribute('tabindex', isTarget ? '0' : '-1');
   });
-  document.getElementById('chartsPanel').classList.toggle('active', name === 'charts');
-  document.getElementById('dataPanel').classList.toggle('active', name === 'data');
-  document.getElementById('toolsPanel')?.classList.toggle('active', name === 'tools');
-  document.getElementById('view3dPanel')?.classList.toggle('active', name === '3d');
+  requireEl('chartsPanel').classList.toggle('active', name === 'charts');
+  requireEl('dataPanel').classList.toggle('active', name === 'data');
+  requireEl('toolsPanel').classList.toggle('active', name === 'tools');
+  requireEl('view3dPanel').classList.toggle('active', name === '3d');
   if (sync) syncUrl();
   if (prevTab === '3d' && name !== '3d') {
     _view3dMod?.pauseView3D();
@@ -846,8 +842,7 @@ async function switchTab(name, el = null, { sync = true } = {}) {
 
 // ── Sweep delegation (lazy-loads app/sweep.js on demand, ENH-7) ───────────────
 function updateSweepButtonVisibility() {
-  const sweepControls = document.getElementById('sweepControls');
-  if (sweepControls) sweepControls.style.display = selectedIds.size > 0 ? 'block' : 'none';
+  requireEl('sweepControls').style.display = selectedIds.size > 0 ? 'block' : 'none';
 }
 
 function runSweep() {
@@ -1019,8 +1014,8 @@ function init() {
   _setMetricVal('mvSens',      'mvSens',      merged.mvSens);
   if (fromUrl.params.pressureHpa     != null) _setMetricVal('pressureHpa', 'pressure', fromUrl.params.pressureHpa);
   if (fromUrl.params.humidityPercent != null) setInputVal('humidityPercent', fromUrl.params.humidityPercent);
-  const eotvosEl = document.getElementById('includeEotvos');
-  if (eotvosEl && fromUrl.params.includeEotvos != null) eotvosEl.checked = Boolean(fromUrl.params.includeEotvos);
+  const eotvosEl = requireEl('includeEotvos');
+  if (fromUrl.params.includeEotvos != null) eotvosEl.checked = Boolean(fromUrl.params.includeEotvos);
 
   syncInitialNonPrefUnitInputs(unitSystem);
 
@@ -1080,14 +1075,12 @@ function init() {
   customForm.syncPanelAvailability();
 
   // Restore auto-compute toggle preference (default true)
-  const autoToggle = document.getElementById('autoComputeToggle');
-  if (autoToggle) {
-    autoToggle.checked = loadAutoComputePref();
-    autoToggle.addEventListener('change', () => {
-      saveAutoComputePref(autoToggle.checked);
-      if (!autoToggle.checked) _scheduleAutoCompute.cancel();
-    }, { signal });
-  }
+  const autoToggle = requireEl('autoComputeToggle');
+  autoToggle.checked = loadAutoComputePref();
+  autoToggle.addEventListener('change', () => {
+    saveAutoComputePref(autoToggle.checked);
+    if (!autoToggle.checked) _scheduleAutoCompute.cancel();
+  }, { signal });
 
   // Persist parameter changes automatically, sync URL, and schedule auto-compute
   const autoParamIds = [
@@ -1096,13 +1089,12 @@ function init() {
   ];
   // Click-size changes persist but never trigger a recompute (DOPE re-renders itself)
   ['clickValue', 'clickValueCustom'].forEach(id => {
-    const el = document.getElementById(id);
+    const el = requireEl(id);
     el.addEventListener('input', _persistInputs, { signal });
     el.addEventListener('change', _persistInputs, { signal });
   });
   autoParamIds.forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
+    const el = requireEl(id);
     const onParamChange = () => {
       delete el.dataset.canonicalMetric;
       delete el.dataset.renderedDisplay;
@@ -1115,18 +1107,18 @@ function init() {
     el.addEventListener('change', onParamChange, { signal });
   });
   syncAdvancedParamGroups({ autoExpand: true });
-  document.getElementById('resetParamsBtn')?.addEventListener('click', resetParameters, { signal });
-  document.getElementById('dragModel')?.addEventListener('change', () => {
-    syncModelPill(document.getElementById('dragModel').value);
+  requireEl('resetParamsBtn').addEventListener('click', resetParameters, { signal });
+  requireEl('dragModel').addEventListener('change', () => {
+    syncModelPill(requireEl('dragModel').value);
   }, { signal });
   window.addEventListener('pagehide', () => _persistInputs.flush(), { signal });
-  document.getElementById('unitToggle')?.addEventListener('click', () => {
+  requireEl('unitToggle').addEventListener('click', () => {
     toggleUnitSystem();
   }, { signal });
 
   // S25-11: Atmospheric presets dropdown
-  const presetSel = document.getElementById('atmoPreset');
-  if (presetSel) {
+  {
+    const presetSel = requireEl('atmoPreset');
     ATMOSPHERIC_PRESETS.forEach((p, i) => {
       const opt = document.createElement('option');
       opt.value = String(i);
@@ -1145,7 +1137,7 @@ function init() {
       if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute();
     }, { signal });
     ['altitude', 'temperature', 'pressureHpa', 'humidityPercent'].forEach(id => {
-      document.getElementById(id)?.addEventListener('input', () => {
+      requireEl(id).addEventListener('input', () => {
         presetSel.value = '';
       }, { signal });
     });
@@ -1157,14 +1149,14 @@ function init() {
   // Static event listeners
   activeTab = 'charts';
   _syncExportAvailability();
-  document.getElementById('exportCsvBtn')?.addEventListener('click', exportCSV, { signal });
+  requireEl('exportCsvBtn').addEventListener('click', exportCSV, { signal });
   document.querySelector('.export-csv-btn')?.addEventListener('click', exportCSV, { signal });
   document.querySelector('.export-json-btn')?.addEventListener('click', exportJSON, { signal });
   document.querySelector('.export-md-btn')?.addEventListener('click', exportMarkdown, { signal });
-  document.getElementById('importJsonBtn')?.addEventListener('click', () => {
-    document.getElementById('importJsonFile')?.click();
+  requireEl('importJsonBtn').addEventListener('click', () => {
+    requireEl('importJsonFile').click();
   }, { signal });
-  document.getElementById('importJsonFile')?.addEventListener('change', e => {
+  requireEl('importJsonFile').addEventListener('change', e => {
     const file = e.target.files?.[0];
     importResultsFromFile(file);
     e.target.value = '';
@@ -1189,17 +1181,17 @@ function init() {
       document.querySelectorAll('.info-tip.tip-open').forEach(b => b.classList.remove('tip-open'));
     }
   }, { signal });
-  document.getElementById('copyLinkBtn')?.addEventListener('click', copyLink, { signal });
+  requireEl('copyLinkBtn').addEventListener('click', copyLink, { signal });
 
-  document.querySelector('#dataTable thead')?.addEventListener('click', e => {
+  requireEl('dataTable').querySelector('thead').addEventListener('click', e => {
     const th = e.target.closest('th[data-sort-key]');
     if (th) onSortHeaderClick(th.dataset.sortKey);
   }, { signal });
 
   // Mobile drawer & tabs
-  document.getElementById('paramsToggle')?.addEventListener('click', openSidebar, { signal });
-  document.getElementById('sidebarCloseBtn')?.addEventListener('click', closeSidebar, { signal });
-  document.getElementById('sidebarBackdrop')?.addEventListener('click', closeSidebar, { signal });
+  requireEl('paramsToggle').addEventListener('click', openSidebar, { signal });
+  requireEl('sidebarCloseBtn').addEventListener('click', closeSidebar, { signal });
+  requireEl('sidebarBackdrop').addEventListener('click', closeSidebar, { signal });
   document.addEventListener('keydown', e => {
     if (e.key !== 'Escape') return;
     if (document.querySelector('.info-tip.tip-open')) {
@@ -1209,8 +1201,7 @@ function init() {
       _closeExportDropdown({ restoreFocus: true });
       return;
     }
-    const sidebar = document.getElementById('sidebar');
-    if (sidebar && sidebar.classList.contains('open')) closeSidebar();
+    if (requireEl('sidebar').classList.contains('open')) closeSidebar();
   }, { signal });
   document.querySelector('.tabs')?.addEventListener('keydown', e => {
     const currentIdx = TAB_ORDER.findIndex(name => e.target?.id === 'tab-' + name);
@@ -1223,22 +1214,22 @@ function init() {
     if (nextIdx === null) return;
     e.preventDefault();
     const nextName = TAB_ORDER[nextIdx];
-    const nextEl = document.getElementById('tab-' + nextName);
+    const nextEl = requireEl('tab-' + nextName);
     nextEl.focus();
     switchTab(nextName, nextEl);
   }, { signal });
-  document.getElementById('tab-charts')?.addEventListener('click', function() { switchTab('charts', this); }, { signal });
-  document.getElementById('tab-data')?.addEventListener('click', function() { switchTab('data', this); }, { signal });
-  document.getElementById('tab-tools')?.addEventListener('click', function() { switchTab('tools', this); }, { signal });
-  document.getElementById('tab-3d')?.addEventListener('click', function() { switchTab('3d', this); }, { signal });
-  document.getElementById('view3dBulletSelect')?.addEventListener('change', e => {
+  requireEl('tab-charts').addEventListener('click', function() { switchTab('charts', this); }, { signal });
+  requireEl('tab-data').addEventListener('click', function() { switchTab('data', this); }, { signal });
+  requireEl('tab-tools').addEventListener('click', function() { switchTab('tools', this); }, { signal });
+  requireEl('tab-3d').addEventListener('click', function() { switchTab('3d', this); }, { signal });
+  requireEl('view3dBulletSelect').addEventListener('change', e => {
     _view3dFocalId = e.target.value || null;
-    if (document.getElementById('view3dPanel')?.classList.contains('active') && lastResults.length > 0) {
+    if (requireEl('view3dPanel').classList.contains('active') && lastResults.length > 0) {
       _flushView3d(lastResults, _view3dPendingReq ?? _reqForResults(), unitSystem);
     }
   }, { signal });
-  document.getElementById('view3dShowOthers')?.addEventListener('change', () => {
-    if (document.getElementById('view3dPanel')?.classList.contains('active') && lastResults.length > 0) {
+  requireEl('view3dShowOthers').addEventListener('change', () => {
+    if (requireEl('view3dPanel').classList.contains('active') && lastResults.length > 0) {
       _flushView3d(lastResults, _view3dPendingReq ?? _reqForResults(), unitSystem);
     }
   }, { signal });
@@ -1250,9 +1241,9 @@ function init() {
 
   // MH-4: Sweep controls (lazy-loads app/sweep.js on interaction)
   updateSweepButtonVisibility();
-  document.getElementById('sweepParam')?.addEventListener('change', () => { _loadSweep().catch(() => {}); }, { signal });
-  document.getElementById('sweepBtn')?.addEventListener('click', runSweep, { signal });
-  document.getElementById('clearSweepBtn')?.addEventListener('click', clearSweep, { signal });
+  requireEl('sweepParam').addEventListener('change', () => { _loadSweep().catch(() => {}); }, { signal });
+  requireEl('sweepBtn').addEventListener('click', runSweep, { signal });
+  requireEl('clearSweepBtn').addEventListener('click', clearSweep, { signal });
 
   // ENH-5: Wire rifle profiles bar and custom bullet form
   initProfileBar({
@@ -1277,7 +1268,7 @@ function init() {
   initThemeToggle();
 
   // Pin button toggles crosshair lock
-  document.getElementById('readoutPin')?.addEventListener('click', toggleReadoutPin, { signal });
+  requireEl('readoutPin').addEventListener('click', toggleReadoutPin, { signal });
 
   if (_isAutoComputeEnabled() && selectedIds.size > 0) _scheduleAutoCompute(0);
 }
@@ -1334,7 +1325,7 @@ export function saveSharedBullet(id) {
   renderBulletList();
   showToast('Saved “' + rec.name + '” to your custom bullets');
 
-  const card = document.getElementById('card-' + id);
+  const card = optionalEl('card-' + id);
   if (card) card.focus();
 }
 
@@ -1364,7 +1355,7 @@ function _resetState() {
   _dopeDirty = false; _pendingDopeReq = null; _toolCardsCleared = false;
   _view3dMod?.destroyView3D();
   _view3dMod = null; _view3dDirty = false; _view3dFocalId = null; _view3dPendingReq = null;
-  sweepMode = false; sweepResults = null; _sweepTokens.clear(); lastReq = null; _resultsImported = false;
+  sweepMode = false; sweepResults = null; _sweepTokens.clear(); _runTokens.clear(); lastReq = null; _resultsImported = false;
   sharedRecords = [];
   unitSystem = UNIT_SYSTEMS.METRIC;
   setUnitSystemState(UNIT_SYSTEMS.METRIC);
@@ -1388,7 +1379,7 @@ function _setSharedRecords(r)       { sharedRecords = r; }
 
 // Auto-initialize in browser (modules are deferred, so DOM is ready).
 // Guard prevents spurious calls when imported by tests before buildDOM().
-if (document.getElementById('bulletList')) {
+if (optionalEl('bulletList')) {
   init();
   prewarmPhysicsWorker();
 }

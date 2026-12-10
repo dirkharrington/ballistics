@@ -60,13 +60,56 @@ describe('Documentation links, contract references, and CI workflow invariants (
     expect(s24Section).not.toContain('docs/adr/011-engine-drag-calibration.md');
   });
 
-  test('ci.yml uploads frontend-dist in frontend-build and downloads it in e2e-smoke without rebuilding', () => {
+  test('ci.yml runs e2e-smoke in parallel with frontend-build and deploys the exact dist/ that E2E tested', () => {
     const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-    expect(ci).toContain('needs: [changes, frontend-build]');
-    expect(ci).toContain('name: frontend-dist');
-    expect(ci).toMatch(/uses:\s*actions\/upload-artifact@[0-9a-f]{40}/);
-    expect(ci).toMatch(/uses:\s*actions\/download-artifact@[0-9a-f]{40}/);
-    const e2eSection = ci.slice(ci.indexOf('  e2e-smoke:'), ci.indexOf('  # ── CodeQL SAST'));
-    expect(e2eSection).not.toContain('npm run build');
+    const section = (start, end) => ci.slice(ci.indexOf(start), ci.indexOf(end));
+    const buildSection = section('  frontend-build:', '  e2e-smoke:');
+    const e2eSection = section('  e2e-smoke:', '  # ── CodeQL SAST');
+    const deploySection = ci.slice(ci.indexOf('  deploy:'));
+
+    // Neither job waits for another: each runs the shared path filter itself,
+    // and E2E builds dist/ itself instead of waiting for the unit-test job.
+    for (const s of [buildSection, e2eSection]) {
+      expect(s).not.toMatch(/^    needs:/m);
+      expect(s).toMatch(/uses: dorny\/paths-filter@[0-9a-f]{40}[^\n]*\n\s+id: filter\n\s+with:\n\s+filters: \.github\/path-filters\.yml/);
+      expect(s).not.toContain('needs.changes.outputs');
+    }
+    expect(e2eSection).not.toContain('frontend-build');
+    const buildAt = e2eSection.indexOf('npm run build');
+    const e2eAt = e2eSection.indexOf('npm run test:e2e');
+    const pagesAt = e2eSection.indexOf('upload-pages-artifact@');
+    expect(buildAt).toBeGreaterThan(-1);
+    // The Pages artifact is uploaded from the E2E job, after the smoke suite, from the same dist/.
+    expect(e2eAt).toBeGreaterThan(buildAt);
+    expect(pagesAt).toBeGreaterThan(e2eAt);
+    expect(e2eSection).toMatch(/upload-pages-artifact@[0-9a-f]{40}[^\n]*\n\s+with:\n\s+path: dist/);
+    expect(buildSection).not.toContain('upload-pages-artifact');
+
+    // Deploy still requires every gate.
+    expect(deploySection).toContain('needs: [changes, frontend-build, e2e-smoke, codeql, trivy]');
+    // ...and every path filter must agree, so a job that skipped its work can't stand in for a real run.
+    for (const s of [buildSection, e2eSection]) {
+      expect(s).toMatch(/^    outputs:\n(?:\s+#[^\n]*\n)*\s+frontend: \$\{\{ steps\.filter\.outputs\.frontend \}\}/m);
+    }
+    for (const need of ['changes', 'frontend-build', 'e2e-smoke']) {
+      expect(deploySection).toContain(`needs.${need}.outputs.frontend == 'true'`);
+    }
+  });
+
+  test('ci.yml restores node_modules only on an exact lockfile + Node match and then skips npm ci', () => {
+    const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
+    for (const job of ['  frontend-build:', '  e2e-smoke:']) {
+      const end = job === '  frontend-build:' ? '  e2e-smoke:' : '  # ── CodeQL SAST';
+      const s = ci.slice(ci.indexOf(job), ci.indexOf(end));
+      const cache = s.slice(s.indexOf('name: Cache node_modules'), s.indexOf('name: Cache npm download cache'));
+      expect(cache).toContain('id: nm-cache');
+      expect(cache).toContain('path: node_modules');
+      expect(cache).toContain("hashFiles('package-lock.json')");
+      // The Node version in the key comes from setup-node, not a second hard-coded copy.
+      expect(cache).toContain('${{ steps.setup-node.outputs.node-version }}');
+      expect(s).toMatch(/name: Set up Node\n\s+id: setup-node/);
+      expect(cache).not.toContain('restore-keys');
+      expect(s).toMatch(/name: Install\n\s+if: [^\n]*steps\.nm-cache\.outputs\.cache-hit != 'true'\n\s+run: npm ci/);
+    }
   });
 });

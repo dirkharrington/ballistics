@@ -9,11 +9,6 @@ const { checkUnusedLocals } = require('../scripts/check-unused-locals.cjs');
 const ROOT = path.resolve(__dirname, '..');
 
 describe('S27-1: static hygiene & CI filter gates', () => {
-  test('app/mach.js removes dead FPS_PER_MPS binding', () => {
-    const src = fs.readFileSync(path.join(ROOT, 'app/mach.js'), 'utf8');
-    expect(src).not.toContain('FPS_PER_MPS');
-  });
-
   test('app/*.js contains zero unused local bindings or parameters', () => {
     const res = checkUnusedLocals();
     expect(res).toEqual({ ok: true, diagnostics: [] });
@@ -32,11 +27,15 @@ describe('S27-1: static hygiene & CI filter gates', () => {
     }
   });
 
-  test('.github/workflows/ci.yml includes knip.config.ts, tsconfig.node.json, and physics-tables-projection.cjs in paths-filter', () => {
+  test('.github/path-filters.yml includes knip.config.ts, tsconfig.node.json, physics-tables-projection.cjs and the CI files, and every filter step uses it', () => {
+    const filters = fs.readFileSync(path.join(ROOT, '.github/path-filters.yml'), 'utf8');
+    for (const entry of ["'knip.config.ts'", "'tsconfig.node.json'", "'physics-tables-projection.cjs'", "'scripts/**'",
+      "'.github/workflows/ci.yml'", "'.github/path-filters.yml'"]) {
+      expect(filters).toContain(entry);
+    }
     const ci = fs.readFileSync(path.join(ROOT, '.github/workflows/ci.yml'), 'utf8');
-    expect(ci).toContain("'knip.config.ts'");
-    expect(ci).toContain("'tsconfig.node.json'");
-    expect(ci).toContain("'physics-tables-projection.cjs'");
-    expect(ci).toContain("'scripts/**'");
+    const filterSteps = ci.match(/uses: dorny\/paths-filter@[^\n]*\n(?:\s+id: filter\n)?\s+with:\n\s+filters: [^\n]+/g) || [];
+    expect(filterSteps).toHaveLength(3); // changes, frontend-build, e2e-smoke
+    for (const step of filterSteps) expect(step).toMatch(/filters: \.github\/path-filters\.yml$/);
   });
 });

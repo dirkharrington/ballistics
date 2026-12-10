@@ -21,7 +21,6 @@ jest.mock('../app/physics/engine-async.ts', () => {
 });
 const { simulateAsync } = require('../app/physics/engine-async.ts');
 const { PREF_KEYS, PREF_DEFAULTS, AUTO_COMPUTE_KEY } = require('../app/prefs.js');
-const { getUnitSystem } = require('../app/units.js');
 const mod = require('../app/ballistics.js');
 
 beforeEach(() => {
@@ -135,6 +134,14 @@ describe('toggleBullet', () => {
     const card = document.getElementById('card-223-rem-55gr');
     expect(card.classList.contains('active')).toBe(false);
   });
+
+  test('a card that is not in the rendered list is skipped while the selection still updates', () => {
+    document.getElementById('card-223-rem-55gr').remove();
+    mod._setSelectedIds(new Set());
+    expect(() => mod.toggleBullet('223-rem-55gr')).not.toThrow();
+    expect(mod._getState().selectedIds.has('223-rem-55gr')).toBe(true);
+    expect(document.getElementById('selectedCount').textContent).toBe('1 / 5 selected');
+  });
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -182,12 +189,6 @@ describe('syncSelectionMeta', () => {
     mod.syncSelectionMeta();
     expect(document.getElementById('clearSelectionBtn').disabled).toBe(false);
     expect(document.getElementById('selectedCount').textContent).toBe('1 / 5 selected');
-  });
-
-  test('no-op when selectedCount or clearSelectionBtn elements are absent', () => {
-    document.getElementById('selectedCount').remove();
-    document.getElementById('clearSelectionBtn').remove();
-    expect(() => mod.syncSelectionMeta()).not.toThrow();
   });
 });
 
@@ -666,7 +667,7 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     expect(JSON.parse(localStorage.getItem(PREF_KEYS.selectedIds))).toEqual([]);
   });
 
-  test('clearSelection handles missing optional DOM elements cleanly and preserves results when autoCompute off', () => {
+  test('clearSelection preserves results when autoCompute is off and empties them when it is on', () => {
     mod._setBullets(mod.getBuiltInBullets());
     mod._setSelectedIds(new Set(['308-win-168gr']));
     mod._setLastResults([{ bullet: mod.getBuiltInBullets()[0], points: [] }]);
@@ -674,13 +675,10 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     mod.clearSelection();
     expect(mod._getState().lastResults).toHaveLength(1);
 
-    // With autoCompute on and missing clearSweepBtn / emptyState / resultsContainer
+    // With autoCompute on, clearing the selection empties the results
     mod._setSelectedIds(new Set(['308-win-168gr']));
     document.getElementById('autoComputeToggle').checked = true;
-    document.getElementById('clearSweepBtn').remove();
-    document.getElementById('emptyState').remove();
-    document.getElementById('resultsContainer').remove();
-    expect(() => mod.clearSelection()).not.toThrow();
+    mod.clearSelection();
     expect(mod._getState().lastResults).toHaveLength(0);
   });
 
@@ -759,13 +757,8 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     searchInput.value = '308';
     searchInput.dispatchEvent(new Event('input'));
 
-    // filterBulletList handles missing DOM elements safely
-    document.getElementById('bulletSearch').remove();
-    document.getElementById('bulletSearchClear').remove();
-    document.getElementById('bulletSearchEmpty').remove();
+    // The custom group is state-dependent: it is gone after a re-render without custom bullets
     document.getElementById('customBulletGroup').remove();
-    expect(() => mod.filterBulletList()).not.toThrow();
-    document.getElementById('bulletList').remove();
     expect(() => mod.filterBulletList()).not.toThrow();
   });
 
@@ -816,6 +809,15 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
     cards[3].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
     expect(document.activeElement).toBe(cards[5]);
     expect(cards[5].getAttribute('tabindex')).toBe('0');
+  });
+
+  test('selecting a bullet does not schedule a simulation while auto-compute is off', () => {
+    localStorage.setItem(AUTO_COMPUTE_KEY, 'false');
+    mod.init();
+    simulateAsync.mockClear();
+    mod.toggleBullet('308-win-168gr');
+    jest.advanceTimersByTime(300);
+    expect(simulateAsync).not.toHaveBeenCalled();
   });
 
   test('debounced auto-compute runs after 250ms on param/selection changes and respects toggle', async () => {
@@ -899,10 +901,7 @@ describe('ENH-6: Selection cap, search filter, roving tabindex, and auto-compute
       Object.defineProperty(window, 'localStorage', { value: origLS, configurable: true, writable: true });
     }
     mod._resetState();
-    ['autoComputeToggle', 'bulletSearch', 'bulletSearchClear', 'clearSelectionBtn', 'twistRate'].forEach(id => {
-      document.getElementById(id)?.remove();
-    });
-    expect(() => mod.init()).not.toThrow();
+    mod.init();
 
     // Card with empty DOM elements handles _syncBuiltInRovingTabindex and limit timer cleanup in _resetState
     mod._setBullets([]);
@@ -1044,10 +1043,6 @@ describe('S26-10: bullet selector quick-filter chips', () => {
     expect(chipAll.classList.contains('active')).toBe(true);
     expect([...list.querySelectorAll('.bullet-card[data-builtin-bullet-id]')].every(c => !c.hidden)).toBe(true);
 
-    // Missing optional chip DOM elements do not throw
-    chipSelected.remove();
-    chipCustom.remove();
-    expect(() => mod.syncSelectionMeta()).not.toThrow();
     expect(customId).toMatch(/^usr-/);
   });
 });
@@ -1167,6 +1162,210 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     expect(sweepCanvases()).toBe(0);
   });
 
+  test('deselecting every bullet during the first run aborts it and renders nothing', async () => {
+    startWith([ID_A]);
+    const pending = holdSimulations();
+    const running = mod.runSimulation();
+    await flushMicrotasks();
+    expect(pending).toHaveLength(1);
+    expect(document.getElementById('modelStatus').dataset.busy).toBe('true');
+
+    mod.clearSelection();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    expect(pending[0].signal.aborted).toBe(true);
+    expect(mod._getState().lastResults).toHaveLength(0);
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(document.getElementById('modelStatus').dataset.busy).toBeUndefined();
+    expect(document.getElementById('resultsContainer').style.display).toBe('none');
+    expect(document.getElementById('emptyState').style.display).toBe('');
+  });
+
+  test('a failed run that follows a finished sweep clears the sweep state', async () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    startWith([ID_A]);
+    await mod.runSimulation();
+    await settle();
+    await mod.runSweep();
+    await settle();
+    expect(clearBtn().style.display).toBe('block');
+
+    simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await mod.runSimulation();
+    await settle();
+
+    expect(clearBtn().style.display).toBe('none');
+    expect(label()).toBe('SWEEP');
+    expect(sweepCanvases()).toBe(0);
+    expect(document.body.textContent).toMatch(/smaller/);
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve(okResult(bullet, params)));
+    await mod.setUnitSystem('imperial');
+    await settle();
+    expect(sweepCanvases()).toBe(0);
+    expect(document.getElementById('dropChart')).not.toBeNull();
+  });
+
+  test('deselecting every bullet in the frame between a run finishing and rendering draws nothing', async () => {
+    startWith([ID_A]);
+    const rafSpy = jest.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 0);
+    simulateAsync.mockImplementation((bullet, params) => Promise.resolve(okResult(bullet, params)));
+    await mod.runSimulation();
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+    const frame = rafSpy.mock.calls[0][0];
+
+    mod.clearSelection();
+    frame();
+    rafSpy.mockRestore();
+    await settle();
+
+    expect(mod._getState().lastResults).toHaveLength(0);
+    expect(MockChart).not.toHaveBeenCalled();
+    expect(document.getElementById('modelStatus').dataset.busy).toBeUndefined();
+    expect(document.getElementById('emptyState').style.display).toBe('');
+  });
+
+  test('a failed run that interrupts a running sweep leaves no sweep state or charts', async () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    startWith([ID_A, ID_B]);
+    const pending = holdSimulations();
+    const running = mod.runSweep();
+    await flushMicrotasks();
+    pending[0].resolve();
+    await flushMicrotasks();
+    expect(sweepCanvases()).toBe(3);
+
+    simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+    await mod.runSimulation();
+    pending.forEach(p => p.resolve());
+    await running;
+    await settle();
+
+    expect(label()).toBe('SWEEP');
+    expect(clearBtn().style.display).toBe('none');
+    expect(sweepCanvases()).toBe(0);
+    expect(document.getElementById('simulationError').textContent).toMatch(/smaller/);
+  });
+
+  describe('a failed run and the sweep it may have interrupted', () => {
+    const { TrajectoryInputError } = require('../app/physics/errors.ts');
+    const errorText = () => document.getElementById('simulationError').textContent;
+    const ok = (bullet, params) => Promise.resolve(okResult(bullet, params));
+
+    test('a failure superseded by a newer successful run never writes its error', async () => {
+      startWith([ID_A]);
+      await mod.runSimulation();
+      await settle();
+      await mod.runSweep();
+      await settle();
+      expect(clearBtn().style.display).toBe('block');
+
+      let failRun;
+      simulateAsync.mockImplementationOnce(() => new Promise((_resolve, reject) => { failRun = reject; }));
+      const failing = mod.runSimulation();
+      await flushMicrotasks();
+      simulateAsync.mockImplementation(ok);
+      await mod.runSimulation(); // aborts the failing run and succeeds
+      await settle();
+      failRun(new TrajectoryInputError('zeroRangeMeters', 'smaller'));
+      await failing;
+      await settle();
+
+      expect(errorText()).toBe('');
+      expect(document.getElementById('dropChart')).not.toBeNull();
+    });
+
+    test('a sweep started after the failing run is not cancelled by its failure', async () => {
+      startWith([ID_A]);
+      let failRun;
+      simulateAsync.mockImplementationOnce(() => new Promise((_resolve, reject) => { failRun = reject; }));
+      const failing = mod.runSimulation();
+      await flushMicrotasks();
+      const pending = holdSimulations();
+      failRun(new TrajectoryInputError('zeroRangeMeters', 'smaller'));
+      const sweeping = mod.runSweep(); // started after the run; its chunk is still loading when the failure lands
+      await failing;
+      await flushMicrotasks();
+      pending.forEach(p => p.resolve());
+      await sweeping;
+      await settle();
+
+      pending.forEach(p => expect(p.signal.aborted).toBe(false));
+      expect(sweepCanvases()).toBe(3);
+      expect(clearBtn().style.display).toBe('block');
+    });
+
+    test('a failed run with no sweep does not touch sweep state', async () => {
+      const sweepMod = require('../app/sweep.js');
+      const clearSpy = jest.spyOn(sweepMod, 'clearSweep');
+      startWith([ID_A]);
+      simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+      await mod.runSimulation();
+      await settle();
+      expect(errorText()).toMatch(/smaller/);
+      expect(clearSpy).not.toHaveBeenCalled();
+      clearSpy.mockRestore();
+    });
+  });
+
+  describe('a finished or abandoned run leaves nothing for a later deselect to cancel', () => {
+    let resetSpy;
+    beforeEach(() => {
+      resetSpy = jest.spyOn(require('../app/charts.js'), 'resetCrosshairState');
+    });
+    afterEach(() => resetSpy.mockRestore());
+
+    test('a run that finished rendering', async () => {
+      startWith(['no-such-bullet']); // computes to zero results
+      await mod.runSimulation();
+      await settle();
+      expect(mod._getState().lastResults).toHaveLength(0);
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+
+    test('a run aborted before its frame', async () => {
+      startWith([ID_A]);
+      let release;
+      simulateAsync.mockImplementation((bullet, params) => new Promise(resolve => {
+        release = () => resolve(okResult(bullet, params));
+      }));
+      const running = mod.runSimulation();
+      await flushMicrotasks();
+      mod.clearSelection(); // aborts the run; the mock ignores the signal and still resolves
+      release();
+      await running;
+      await settle();
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+
+    test('a run that failed', async () => {
+      const { TrajectoryInputError } = require('../app/physics/errors.ts');
+      startWith([ID_A]);
+      simulateAsync.mockImplementation(() => Promise.reject(new TrajectoryInputError('zeroRangeMeters', 'smaller')));
+      await mod.runSimulation();
+      await settle();
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+
+    test('a run still in flight when state is reset', async () => {
+      startWith([ID_A]);
+      holdSimulations();
+      mod.runSimulation();
+      await flushMicrotasks();
+      mod._resetState();
+      resetSpy.mockClear();
+      mod.clearSelection();
+      expect(resetSpy).not.toHaveBeenCalled();
+    });
+  });
+
   test('a normal run after a finished sweep leaves sweep mode: Clear hidden, unit toggle keeps the run', async () => {
     startWith([ID_A]);
     await mod.runSimulation();
@@ -1185,14 +1384,6 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
     await settle();
     expect(sweepCanvases()).toBe(0);
     expect(document.getElementById('dropChart')).not.toBeNull();
-  });
-
-  test('coverage only (passes without the fix): a normal run tolerates a missing Sweep button', async () => {
-    startWith([ID_A]);
-    document.getElementById('sweepBtn').remove();
-    await mod.runSimulation();
-    await settle();
-    expect(mod._getState().lastResults).toHaveLength(1);
   });
 
   test("Clear's redraw is cancelled by a new sweep", async () => {
@@ -1272,309 +1463,3 @@ describe('BUG-SWEEP-STATE: sweeps cancelled by a deselect or a run', () => {
   });
 });
 
-// ── Merged from ballistics-profiles.test.js ───────────────────────────────────
-
-describe('ENH-3: global Metric/Imperial unit system', () => {
-  afterEach(() => {
-    history.replaceState(null, '', '/');
-  });
-
-  test('toggling #unitToggle switches units, converts inputs without drift, updates UI labels, and restores cleanly', async () => {
-    document.getElementById('readoutRange').textContent = '— m';
-    mod.init();
-
-    // No-op when switching to already active system
-    expect(await mod.setUnitSystem('metric')).toBe('metric');
-
-    // Click #unitToggle -> switches to imperial and persists
-    document.getElementById('unitToggle').click();
-    await flushMicrotasks();
-
-    expect(getUnitSystem()).toBe('imperial');
-    expect(localStorage.getItem('ballistics_units')).toBe('imperial');
-    expect(document.getElementById('unitToggle').textContent).toBe('IMPERIAL');
-    expect(document.getElementById('unitToggle').getAttribute('aria-pressed')).toBe('true');
-    expect(document.querySelector('[data-unit-kind="range"]').textContent).toBe('yd');
-    expect(document.querySelector('#sweepParam option[value="wind"]').textContent).toBe('Wind (mph)');
-    expect(document.getElementById('readoutRange').textContent).toBe('— yd');
-    expect(document.getElementById('zeroRange').value).toBe('109');
-    expect(document.getElementById('zeroRange').getAttribute('max')).toBe('550');
-    expect(document.getElementById('bulletList').textContent).toContain('fps');
-    expect(window.location.search).toContain('units=imperial');
-
-    // Toggle back via toggleUnitSystem() -> restores exact metric 100 without drift
-    await mod.toggleUnitSystem();
-    expect(getUnitSystem()).toBe('metric');
-    expect(document.getElementById('unitToggle').textContent).toBe('METRIC');
-    expect(document.getElementById('unitToggle').getAttribute('aria-pressed')).toBe('false');
-    expect(document.getElementById('zeroRange').value).toBe('100');
-    expect(document.getElementById('readoutRange').textContent).toBe('— m');
-    expect(window.location.search).not.toContain('units=imperial');
-  });
-
-  test('setUnitSystem supports persist=false, updates initialized tools, active simulation results, and active sweep', async () => {
-    mod.init();
-    // Load Tools tab so _toolsInitialized === true
-    await mod.switchTab('tools', document.getElementById('tab-tools'));
-
-    // Run simulation to populate lastResults and lastReq
-    await mod.runSimulation();
-    jest.runAllTimers();
-    await flushMicrotasks();
-
-    // Switch to imperial with persist: false while lastResults is populated
-    await mod.setUnitSystem('imperial', { persist: false });
-    expect(localStorage.getItem('ballistics_units')).toBeNull();
-    expect(document.querySelector('.stats-grid').textContent).toContain('MV fps');
-
-    // Also test setUnitSystem when lastReq is null (lastResults non-empty via import)
-    const savedRes = mod._getState().lastResults;
-    mod._resetState();
-    mod._setLastResults(savedRes);
-    await mod.setUnitSystem('imperial');
-    expect(getUnitSystem()).toBe('imperial');
-
-    // Re-init and re-run for sweep coverage below
-    mountAppDOM();
-    mod._resetState();
-    mod.init();
-    await mod.runSimulation();
-    jest.runAllTimers();
-    await flushMicrotasks();
-
-    // Run sweep, then switch units while sweepMode && sweepResults are active
-    await mod.runSweep();
-    jest.runAllTimers();
-    await flushMicrotasks();
-    await mod.setUnitSystem('metric');
-    expect(getUnitSystem()).toBe('metric');
-
-    // Fallback when #sweepParam is missing during sweep re-render
-    document.getElementById('sweepParam').remove();
-    await mod.setUnitSystem('imperial');
-    expect(getUnitSystem()).toBe('imperial');
-  });
-
-  test('setUnitSystem handles missing DOM elements and empty bullets cleanly', async () => {
-    mod._resetState();
-    document.getElementById('unitToggle').remove();
-    document.getElementById('zeroRange').remove();
-    document.getElementById('bulletList').remove();
-    document.getElementById('readoutRange').textContent = '100 m';
-
-    await mod.setUnitSystem('imperial');
-    expect(getUnitSystem()).toBe('imperial');
-    expect(document.getElementById('readoutRange').textContent).toBe('100 m');
-  });
-
-  test('init() restores imperial units from URL or localStorage and converts non-pref inputs cleanly', async () => {
-    // 1. From URL ?units=imperial
-    history.replaceState(null, '', '/?units=imperial');
-    document.getElementById('zeroRange').remove(); // covers missing pref element guard in init()
-    mod.init();
-    expect(getUnitSystem()).toBe('imperial');
-    expect(document.getElementById('mpbrVitalCm').value).toBe('7.9');
-    expect(document.getElementById('mpbrVitalCm').dataset.unitApplied).toBe('imperial');
-
-    // Re-running init() on same imperial inputs (when dataset.unitApplied === 'imperial') skips reconversion
-    mod.init();
-    expect(document.getElementById('mpbrVitalCm').value).toBe('7.9');
-
-    // 2. From localStorage without URL param
-    history.replaceState(null, '', '/');
-    mountAppDOM();
-    mod._resetState();
-    localStorage.setItem('ballistics_units', 'imperial');
-    mod.init();
-    expect(getUnitSystem()).toBe('imperial');
-    expect(document.getElementById('unitToggle').textContent).toBe('IMPERIAL');
-  });
-});
-
-describe('ENH-5: rifle profile bar save/load/delete and click settings', () => {
-  afterEach(() => {
-    history.replaceState(null, '', '/');
-    jest.restoreAllMocks();
-  });
-
-  test('S23-3: click value persists to prefs, restores on init, and round-trips through a profile', async () => {
-    mod.init();
-    const sel = document.getElementById('clickValue');
-    sel.value = 'custom';
-    document.getElementById('clickValueCustom').value = '0.3';
-    sel.dispatchEvent(new Event('change'));
-    jest.runAllTimers();
-    expect(localStorage.getItem('bv_clickValue')).toBe('custom');
-    expect(localStorage.getItem('bv_clickValueCustom')).toBe('0.3');
-
-    document.getElementById('profileNameInput').value = 'Clicky';
-    document.getElementById('saveProfileBtn').click();
-    expect(document.getElementById('toast').textContent).toBe('Profile saved');
-
-    // Change away, then load the profile to restore click value
-    sel.value = '1moa';
-    document.getElementById('clickValueCustom').value = '0.5';
-    const select = document.getElementById('profileSelect');
-    select.value = 'Clicky';
-    select.dispatchEvent(new Event('change'));
-    await Promise.resolve(); await Promise.resolve();
-    expect(sel.value).toBe('custom');
-    expect(document.getElementById('clickValueCustom').value).toBe('0.3');
-    expect(document.getElementById('clickValueCustom').style.display).toBe('');
-
-    // Re-init restores from prefs
-    mountAppDOM();
-    mod._resetState();
-    mod.init();
-    expect(document.getElementById('clickValue').value).toBe('custom');
-    expect(document.getElementById('clickValueCustom').value).toBe('0.3');
-  });
-
-  test('S23-3: profile saved without a click select falls back and loads without click fields', async () => {
-    mod.init();
-    document.getElementById('clickValue').remove();
-    document.getElementById('profileNameInput').value = 'NoClick';
-    document.getElementById('saveProfileBtn').click();
-    expect(document.getElementById('toast').textContent).toBe('Profile saved');
-    const select = document.getElementById('profileSelect');
-    select.value = 'NoClick';
-    select.dispatchEvent(new Event('change'));
-    await Promise.resolve(); await Promise.resolve();
-    expect(document.getElementById('toast').textContent).toBe('Profile loaded');
-  });
-
-  test('S23-3: profile with clickValue but no custom value loads with 0.25', async () => {
-    mod.init();
-    localStorage.setItem('ballistics_profiles', JSON.stringify([{
-      name: 'Legacy', params: { bulletIds: [], dragModel: 'G1', zero: 100, maxRange: 1000, wind: 0, windDir: 90,
-        altitude: 0, temp: 15, step: 25, sightHeight: 38.1, angle: 0, clickValue: '0.5moa' } }]));
-    mod.init();
-    const select = document.getElementById('profileSelect');
-    select.value = 'Legacy';
-    select.dispatchEvent(new Event('change'));
-    await Promise.resolve(); await Promise.resolve();
-    expect(document.getElementById('clickValue').value).toBe('0.5moa');
-    expect(document.getElementById('clickValueCustom').value).toBe('0.25');
-  });
-
-  test('S23-3: invalid custom value is saved as 0.25 default', () => {
-    mod.init();
-    document.getElementById('clickValueCustom').value = '';
-    document.getElementById('profileNameInput').value = 'BadCustom';
-    document.getElementById('saveProfileBtn').click();
-    expect(JSON.parse(localStorage.getItem('ballistics_profiles'))[0].params.clickValueCustom).toBe(0.25);
-  });
-
-  test('saves, updates, loads (across units & optional fields), and deletes named rifle profiles', async () => {
-    mod.init();
-
-    // Empty name triggers invalid toast
-    document.getElementById('profileNameInput').value = '   ';
-    document.getElementById('saveProfileBtn').click();
-    expect(document.getElementById('toast').textContent).toMatch(/required/i);
-
-    // Save full imperial profile
-    await mod.setUnitSystem('imperial');
-    document.getElementById('twistRate').value = '10';
-    document.getElementById('latitudeDeg').value = '44.5';
-    document.getElementById('azimuthDeg').value = '90';
-    document.getElementById('pressureHpa').value = '29.92';
-    document.getElementById('humidityPercent').value = '55';
-    document.getElementById('includeEotvos').checked = true;
-    document.getElementById('profileNameInput').value = 'Long Range 308';
-    document.getElementById('saveProfileBtn').click();
-
-    expect(document.getElementById('toast').textContent).toBe('Profile saved');
-    expect(document.getElementById('profileSelect').value).toBe('Long Range 308');
-    expect(document.getElementById('deleteProfileBtn').disabled).toBe(false);
-
-    // Save again with blank nameInput uses selected option -> updates profile
-    document.getElementById('profileNameInput').value = '';
-    document.getElementById('saveProfileBtn').click();
-    expect(document.getElementById('toast').textContent).toBe('Profile updated');
-
-    // Save a minimal metric profile (no optional fields)
-    await mod.setUnitSystem('metric');
-    document.getElementById('twistRate').value = '';
-    document.getElementById('latitudeDeg').value = '';
-    document.getElementById('azimuthDeg').value = '';
-    document.getElementById('pressureHpa').value = '';
-    document.getElementById('humidityPercent').value = '';
-    document.getElementById('includeEotvos').checked = false;
-    document.getElementById('profileNameInput').value = 'Plain Metric';
-    document.getElementById('saveProfileBtn').click();
-    expect(document.getElementById('toast').textContent).toBe('Profile saved');
-
-    // Selecting empty placeholder disables delete button and does not load
-    const select = document.getElementById('profileSelect');
-    select.value = '';
-    select.dispatchEvent(new Event('change'));
-    expect(document.getElementById('deleteProfileBtn').disabled).toBe(true);
-
-    // Clicking delete when nothing selected is a no-op
-    document.getElementById('deleteProfileBtn').disabled = false;
-    document.getElementById('deleteProfileBtn').click();
-
-    // Load imperial profile while in metric -> switches units, sets optional fields, triggers auto-compute
-    simulateAsync.mockClear();
-    select.value = 'Long Range 308';
-    select.dispatchEvent(new Event('change'));
-    await flushMicrotasks();
-    expect(getUnitSystem()).toBe('imperial');
-    expect(document.getElementById('twistRate').value).toBe('10');
-    expect(document.getElementById('latitudeDeg').value).toBe('44.5');
-    expect(document.getElementById('includeEotvos').checked).toBe(true);
-    expect(document.getElementById('toast').textContent).toBe('Profile loaded');
-    jest.advanceTimersByTime(300);
-    expect(simulateAsync).toHaveBeenCalled();
-    await flushMicrotasks();
-    jest.runAllTimers();
-
-    // Load plain metric profile with autoCompute off -> clears optional fields and skips auto-compute
-    document.getElementById('autoComputeToggle').checked = false;
-    select.value = 'Plain Metric';
-    select.dispatchEvent(new Event('change'));
-    await flushMicrotasks();
-    expect(getUnitSystem()).toBe('metric');
-    expect(document.getElementById('twistRate').value).toBe('');
-    expect(document.getElementById('includeEotvos').checked).toBe(false);
-
-    // Delete storage error toast
-    const setSpy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
-    document.getElementById('deleteProfileBtn').click();
-    expect(document.getElementById('toast').textContent).toMatch(/storage unavailable/i);
-    setSpy.mockRestore();
-
-    // Delete succeeds cleanly
-    document.getElementById('deleteProfileBtn').click();
-    expect(document.getElementById('toast').textContent).toBe('Profile deleted');
-    expect(document.getElementById('profileNameInput').value).toBe('');
-
-    // Load a stored profile without p.units field while in metric -> skips setUnitSystem
-    localStorage.setItem('ballistics_profiles', JSON.stringify([{
-      name: 'Legacy No Units',
-      params: {
-        bulletIds: ['308-win-168gr'],
-        zero: 100, maxRange: 800, wind: 10, windDir: 90, altitude: 0,
-        temp: 15, step: 25, sightHeight: 38.1, angle: 0, dragModel: 'G1',
-      },
-    }]));
-    mod.init();
-    const sel2 = document.getElementById('profileSelect');
-    sel2.value = 'Legacy No Units';
-    sel2.dispatchEvent(new Event('change'));
-    await flushMicrotasks();
-    expect(document.getElementById('maxRange').value).toBe('800');
-
-    // Missing #profileSelect / #profileNameInput / #includeEotvos handled safely
-    mod._resetState();
-    document.getElementById('includeEotvos').remove();
-    history.replaceState(null, '', '/?includeEotvos=1');
-    mod.init();
-    document.getElementById('profileNameInput').remove();
-    document.getElementById('profileSelect').remove();
-    document.getElementById('saveProfileBtn').click();
-    mod._resetState();
-    expect(() => mod.init()).not.toThrow();
-  });
-});

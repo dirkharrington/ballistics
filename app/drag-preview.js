@@ -2,6 +2,7 @@
 // Loaded on demand by ballistics.js. The table comes from an untrusted CSV or
 // from localStorage, so it is re-validated here and only ever written to the DOM
 // as text.
+import { requireEl } from './dom.js';
 import { _loadChart, CHART_LOAD_ERROR_MSG, axisStyle, followChartTheme } from './charts.js';
 import { isValidCustomDragTable } from './custom-bullets.js';
 import { REFERENCE_DRAG_MODELS, referenceCdCurve } from './drag-tables.js';
@@ -129,7 +130,7 @@ function _warningTexts(table) {
 
 function _updateCanvasLabel() {
   const unusual = _table.filter(p => isUnusualCd(p.cd)).length;
-  document.getElementById('cbDragPreviewChart').setAttribute(
+  requireEl('cbDragPreviewChart').setAttribute(
     'aria-label',
     `Drag coefficient versus Mach chart: ${_table.length} points from your data with the ${_refModel} reference curve.`
       + (unusual > 0 ? ` ${unusual} unusual.` : ''),
@@ -137,17 +138,17 @@ function _updateCanvasLabel() {
 }
 
 function _renderText(table) {
-  document.getElementById('cbDragPreviewSummary').textContent = _summaryText(table);
+  requireEl('cbDragPreviewSummary').textContent = _summaryText(table);
   const items = _warningTexts(table).map(text => {
     const li = document.createElement('li');
     li.textContent = text;
     return li;
   });
-  const list = document.getElementById('cbDragPreviewWarnings');
+  const list = requireEl('cbDragPreviewWarnings');
   list.replaceChildren(...items);
   list.hidden = items.length === 0;
   _updateCanvasLabel();
-  document.getElementById('cbDragPreviewError').textContent = '';
+  requireEl('cbDragPreviewError').textContent = '';
 }
 
 function _onReferenceChange(e) {
@@ -162,8 +163,7 @@ function _onReferenceChange(e) {
 
 /** Show or refresh the preview for a validated table. Resolves when the chart is drawn, or on failure. */
 export async function showDragPreview(table) {
-  const box = document.getElementById('cbDragPreview');
-  if (!box) return;
+  const box = requireEl('cbDragPreview');
   if (!isValidCustomDragTable(table)) {
     hideDragPreview();
     return;
@@ -182,7 +182,7 @@ export async function showDragPreview(table) {
   try {
     ({ Chart } = await _loadChart());
   } catch {
-    if (seq === _seq) document.getElementById('cbDragPreviewError').textContent = CHART_LOAD_ERROR_MSG;
+    if (seq === _seq) requireEl('cbDragPreviewError').textContent = CHART_LOAD_ERROR_MSG;
     return;
   }
   // A newer show or a hide happened while Chart.js loaded.
@@ -194,7 +194,7 @@ export async function showDragPreview(table) {
     _chart.options.scales.x.max = cfg.options.scales.x.max;
     _chart.update('none');
   } else {
-    _chart = new Chart(document.getElementById('cbDragPreviewChart'), cfg);
+    _chart = new Chart(requireEl('cbDragPreviewChart'), cfg);
     _unfollowTheme = followChartTheme(_chart);
   }
 }
@@ -209,15 +209,14 @@ export function hideDragPreview() {
   }
   _table = null;
   _refModel = 'G1';
-  const box = document.getElementById('cbDragPreview');
-  if (!box) return;
-  document.getElementById('cbDragRefG1').checked = true;
+  const box = requireEl('cbDragPreview');
+  requireEl('cbDragRefG1').checked = true;
   box.hidden = true;
-  document.getElementById('cbDragPreviewSummary').textContent = '';
-  const list = document.getElementById('cbDragPreviewWarnings');
+  requireEl('cbDragPreviewSummary').textContent = '';
+  const list = requireEl('cbDragPreviewWarnings');
   list.replaceChildren();
   list.hidden = true;
-  document.getElementById('cbDragPreviewError').textContent = '';
+  requireEl('cbDragPreviewError').textContent = '';
 }
 
 /** Test seam: hide, abort listeners, reset all module state. */

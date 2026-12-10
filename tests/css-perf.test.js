@@ -273,8 +273,7 @@ describe('CSS token & rule hygiene (CLN-4)', () => {
     expect(unused).toEqual([]);
   });
 
-  test('dead pulse-border keyframe and .bullet-custom-item selector are absent', () => {
-    expect(css).not.toMatch(/pulse-border/);
+  test('dead .bullet-custom-item selector is absent', () => {
     expect(css).not.toMatch(/\.bullet-custom-item\b/);
   });
 

@@ -647,34 +647,9 @@ describe('S26-8 & S26-9: custom bullet cloning/metric mode & prefill wiring', ()
     presetSel.value = '999';
     presetSel.dispatchEvent(new Event('change'));
     expect(document.getElementById('temperature').value).toBe(prevTemp);
-
-    // Missing optional DOM controls do not throw
-    ['atmoActiveBadge', 'atmoAdvancedGroup', 'coriolisActiveBadge', 'coriolisAdvancedGroup',
-     'cbWeightUnit', 'cbDiamUnit', 'cbMvUnit', 'cbBulletWeightGrains',
-     'cbTemplateWrap', 'cbTemplateSelect', 'atmoPreset', 'importNotice', 'cbDragPreview']
-      .forEach(id => document.getElementById(id)?.remove());
-    expect(() => {
-      mod.init();
-      mod.resetParameters();
-      mod.openCustomBulletAdd();
-      mod.openCustomBulletEdit(saved.id);
-    }).not.toThrow();
-    await mod.runSimulation();
   });
 
   test('initBcSolver receives _getBcPrefillContext and selection changes refresh truing state', async () => {
-    document.body.insertAdjacentHTML('beforeend', `
-      <div id="dopeCard"><div id="dopeDistanceRow"></div><table id="dopeTable"></table></div>
-      <div id="bcCalcCard">
-        <button type="button" id="bcCalcPrefillBtn">Prefill</button>
-        <input id="bcCalcWeightG" /><input id="bcCalcMvMps" />
-        <input id="bcCalcDropCm" /><input id="bcCalcRangeM" />
-        <input id="bcCalcAltM" value="0" /><input id="bcCalcTempC" value="15" />
-        <button id="bcCalcBtn"></button><div id="bcCalcResult"></div>
-      </div>
-      <section id="mvTruingCard"><div id="mvTruingTarget"></div><button id="truingCalc"></button><small id="truingError"></small><div id="truingResult"></div></section>
-      <section id="bcTruingCard"><div id="bcTruingTarget"></div><button id="solveBcBtn"></button><small id="bcTruingError"></small><div id="bcTruingResult"><span id="bcTruingValue"></span><span id="bcTruingCatalog"></span><span id="bcTruingDelta"></span><button id="applyBcBtn"></button><span id="bcTruingApplyMsg"></span></div></section>
-    `);
     mod.init();
     await mod.switchTab('tools');
     await flushMicrotasks();

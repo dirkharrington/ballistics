@@ -1,5 +1,6 @@
 // ── Muzzle-velocity temperature sensitivity (S23-1) ───────────────────────────
 // Canonical storage is metric: sensitivity in m/s per °C, MV in m/s, temp in °C.
+import { requireEl } from './dom.js';
 
 /** Reference temperature (°C) at which the nominal MV is quoted. */
 export const MV_REF_TEMP_C = 15;
@@ -49,12 +50,10 @@ export function applyMvSensitivity(bullet, mvSensMps, ambientTempC) {
 
 /** Show/hide the inline error beneath the input. Returns `true` when an error is shown. */
 export function showMvSensError(message) {
-  const el = document.getElementById('mvSens-error');
-  const input = document.getElementById('mvSens');
-  if (el) el.textContent = message || '';
-  if (input) {
-    if (message) input.setAttribute('aria-invalid', 'true');
-    else input.removeAttribute('aria-invalid');
-  }
+  const el = requireEl('mvSens-error');
+  const input = requireEl('mvSens');
+  el.textContent = message || '';
+  if (message) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
   return Boolean(message);
 }

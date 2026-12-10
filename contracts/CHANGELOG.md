@@ -3,6 +3,35 @@
 This file tracks internal interface contract changes. All physics runs in
 the browser; there is no server-side API.
 
+## 2026-12-09: Required-DOM contract records TEST-3 Phase 5 (PR #285)
+
+Documentation only. No rule, API or classification reason changes; every correction records what Phase 5 shipped.
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `required-dom.md` | 1.0.2 | §3 registry example: `OPTIONAL.bulletList` (`boot-probe`) is live, not commented out; `MIGRATED` lists all 17 modules; counts are 17 `MIGRATED`, 9 `RUNTIME`, 2 `OPTIONAL`, 45 `DYNAMIC`. §4.3 `boot-probe` example is `ballistics.js` L1373 `optionalEl('bulletList')`; `focus-fallback` has no current use, because `#importJsonBtn` is static (`index.html` L388) and became `requireEl`. New §5.3 describes contract test 3 (end state: no pending file looks anything up, mentions `requireEl`/`optionalEl` or imports `dom.js`; `getElementById` only in `app/dom.js`). §6.3 and §7 record Phase 5 as done (3 deleted, 4 added, 7 segments rewritten; tests 2,699 → 2,700; ignores stay 17). §1 mentions the third contract test. | No |
+
+---
+
+## 2026-12-09: Required-DOM contract catches up with TEST-3 Phases 1–4
+
+Documentation only. No rule, API or classification reason changes; every correction records what Phases 1–4 shipped in `tests/fixtures/dom-contract.js`.
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `required-dom.md` | 1.0.1 | §3 registry example lists `customBulletGroup` in `OPTIONAL` (`app/bullet-selector.js`, `state-dependent`) as well as `RUNTIME`, matching the registry and §4.2; the `DYNAMIC` example uses the registry's `expr`. §3 adds the current registry counts (9 `RUNTIME`, 1 `OPTIONAL`, 38 `DYNAMIC`). Source line references updated (`charts.js` L1031, L1140, L1164; `ballistics.js` L1390; `tools.js` ignores L274, L319). §6.3 and §7 record the shipped test and `istanbul ignore` counts (28 → 26 → 19 → 19 → 17) and note that Phase 4, not Phase 5, classified the `bullet-selector.js` `card-<id>` lookups. | No |
+
+---
+
+## 2026-12-08: TEST-3 Required-DOM contract (`required-dom.md`, ADR 014)
+
+| Contract | Version | Change | Breaking |
+|---|---|---|---|
+| `required-dom.md` | 1.0.0 | New. Adds `app/dom.js` with `requireEl(id)`, which throws `Required element #<id> is missing from the page`, and `optionalEl(id)`. Adds the registry `tests/fixtures/dom-contract.js` (`MIGRATED`, `REQUIRED`, `RUNTIME`, `OPTIONAL`, `DYNAMIC`) and `tests/dom-contract.test.js` (IDs exist once in `index.html`; every lookup is classified). Defines the classification rules, the test migration rules (`mountAppDOM` / `mountAppFragment`) and a five-phase plan. Phase 1 classifies all 70 `tools.js` IDs as required static. | Internal only. No visible or wire change. Tests that relied on partial DOM fixtures must mount the real shell. |
+| `docs/adr/014-required-dom-elements-throw.md` | ADR 014 | Records the throw decision and why log-and-skip and per-path coverage thresholds were rejected. | n/a |
+
+---
+
 ## 2026-12-06: Contract strings catch up with UX-DOPE-WIND-SIGN (PR #265) and related shipped fixes
 
 Documentation only. Every change records behaviour already on `main`; no builder work follows from it.

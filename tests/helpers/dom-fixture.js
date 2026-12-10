@@ -331,6 +331,28 @@ function mountAppDOM() {
   }
 }
 
+/**
+ * Replace `document.body` with clones of the named subtrees of the real `app/index.html` body.
+ * Use only when every function under test looks up IDs inside those subtrees. `requireEl` throws
+ * on anything else, so a too-small fragment fails loudly (contracts/required-dom.md section 6.1).
+ * @param {...string} rootIds element IDs of the subtree roots to keep
+ */
+function mountAppFragment(...rootIds) {
+  _ensureAppBody();
+  _trackingListeners = false;
+  if (_observer) _observer.disconnect();
+  _pendingRecords.length = 0;
+  _clearTrackedListeners();
+  _liveBody = null;
+  const body = document.createElement('body');
+  for (const id of rootIds) {
+    const root = _cachedBodyNode.querySelector(`[id="${id}"]`);
+    if (root === null) throw new Error(`mountAppFragment: #${id} is not in app/index.html`);
+    body.appendChild(root.cloneNode(true));
+  }
+  document.body.replaceWith(body);
+}
+
 /** Apply standard jsdom globals needed by ballistics test suites and return async flush helper. */
 function setupTestEnv() {
   const { TextEncoder, TextDecoder } = require('util');
@@ -421,6 +443,7 @@ module.exports = {
   makeTableResults,
   getAppBodyHtml,
   mountAppDOM,
+  mountAppFragment,
   setupTestEnv,
   resetBallisticsTestState,
 };
