@@ -97,7 +97,7 @@
     }
   },
   "dependencies": {
-    "chart.js": "^4.6.2",
+    "chart.js": "^4.6.3",
     "three": "0.187.0"
   },
   "overrides": {
